@@ -1,0 +1,133 @@
+import type { MatchFormatId } from '@/domain'
+import type { SurfaceBand } from './pitchGeometry3d'
+
+/**
+ * Visual identity of each 3D environment. Kept as plain data so the colours,
+ * mowing patterns and lighting moods are easy to review and adjust.
+ *
+ * - 11-a-side: evening match under floodlights on a deeply striped natural pitch.
+ * - 7-a-side: brighter afternoon mini-soccer pitch with lighter, warmer grass.
+ * - Futsal: warm timber court inside a cool, dark indoor arena.
+ */
+export interface ScenePalette {
+  venue: 'outdoor' | 'indoor'
+  background: string
+  fogColor: string
+  fogNear: number
+  fogFar: number
+  /** Ground beyond the apron: stadium surround (outdoor) or arena floor (indoor). */
+  ground: string
+  apron: string
+  fieldBands: readonly [string, string]
+  line: string
+  accent: string
+  goalFrame: string
+  net: string
+  flagPole: string
+  flagCloth: string
+  hemisphereSky: string
+  hemisphereGround: string
+  hemisphereIntensity: number
+  sunColor: string
+  sunIntensity: number
+  ambientIntensity: number
+  exposure: number
+}
+
+export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
+  '11-a-side': {
+    venue: 'outdoor',
+    background: '#08130f',
+    fogColor: '#08130f',
+    fogNear: 165,
+    fogFar: 380,
+    ground: '#0a2017',
+    apron: '#1a5e38',
+    fieldBands: ['#1c7442', '#23854c'],
+    line: '#f3f8f4',
+    accent: '#e8c468',
+    goalFrame: '#f4f7f5',
+    net: '#dcebe2',
+    flagPole: '#eef3f0',
+    flagCloth: '#e8c468',
+    hemisphereSky: '#cfe6ff',
+    hemisphereGround: '#1f3a2a',
+    hemisphereIntensity: 0.55,
+    sunColor: '#fff1d6',
+    sunIntensity: 2.2,
+    ambientIntensity: 0.22,
+    exposure: 1.05,
+  },
+  '7-a-side': {
+    venue: 'outdoor',
+    background: '#0d1c15',
+    fogColor: '#0d1c15',
+    fogNear: 110,
+    fogFar: 260,
+    ground: '#123121',
+    apron: '#2c7f47',
+    fieldBands: ['#3b9c56', '#48ad61'],
+    line: '#f7fbf8',
+    accent: '#e8c468',
+    goalFrame: '#f7f9f8',
+    net: '#e4efe8',
+    flagPole: '#f0f4f2',
+    flagCloth: '#f3d68f',
+    hemisphereSky: '#dcefff',
+    hemisphereGround: '#2f4d2c',
+    hemisphereIntensity: 0.68,
+    sunColor: '#fff3d2',
+    sunIntensity: 2.35,
+    ambientIntensity: 0.28,
+    exposure: 1.08,
+  },
+  '5-a-side': {
+    venue: 'indoor',
+    background: '#061218',
+    fogColor: '#061218',
+    fogNear: 75,
+    fogFar: 210,
+    ground: '#081a20',
+    apron: '#0e3b46',
+    fieldBands: ['#b47f45', '#bd8a50'],
+    line: '#f5eddc',
+    accent: '#e8c468',
+    goalFrame: '#f2ede2',
+    net: '#e6ddd0',
+    flagPole: '#eef3f0',
+    flagCloth: '#e8c468',
+    hemisphereSky: '#e2f3ff',
+    hemisphereGround: '#3a2a1c',
+    hemisphereIntensity: 0.8,
+    sunColor: '#fff0d8',
+    sunIntensity: 1.95,
+    ambientIntensity: 0.32,
+    exposure: 1.08,
+  },
+}
+
+/** Number of alternating mowing / plank bands across the pitch length. */
+export const FIELD_BAND_COUNTS: Record<MatchFormatId, number> = {
+  '11-a-side': 20,
+  '7-a-side': 12,
+  '5-a-side': 20,
+}
+
+export function getScenePalette(format: MatchFormatId): ScenePalette {
+  return SCENE_PALETTES[format]
+}
+
+/** Alternating band geometry inputs for the playing surface. */
+export function buildFieldBands(format: MatchFormatId, length: number): SurfaceBand[] {
+  const count = FIELD_BAND_COUNTS[format]
+  const [first, second] = SCENE_PALETTES[format].fieldBands
+  const bands: SurfaceBand[] = []
+  for (let index = 0; index < count; index += 1) {
+    bands.push({
+      startX: (length * index) / count,
+      endX: (length * (index + 1)) / count,
+      color: index % 2 === 0 ? first : second,
+    })
+  }
+  return bands
+}

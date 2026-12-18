@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_AWAY_COLORS, DEFAULT_HOME_COLORS, getDefaultFormation, MATCH_FORMAT_IDS } from '@/domain'
+import type { MatchFormatId, Squad } from '@/domain'
+import { createInitialStudioState } from '@/store/studioState'
+import { createTeamSetupForSquad } from '@/store/studioTeamSetup'
+import { createSimulationScenario, validateSimulationScenario } from '../scenario'
+import { compareSimulationRuns, simulateScenario } from '../engine'
+import { distance } from '../geometry'
+
+const date = '2026-12-18T00:00:00.000Z'
+function fixture(format: MatchFormatId = '11-a-side') {
+  const formation = getDefaultFormation(format)
+  const squads: Squad[] = (['home', 'away'] as const).map((side) => ({
+    id: `squad-${side}`, name: `${side} test squad`, shortName: side === 'home' ? 'HOM' : 'AWY', formatScope: 'all',
+    colors: side === 'home' ? DEFAULT_HOME_COLORS : DEFAULT_AWAY_COLORS, notes: '', createdAt: date, updatedAt: date,
+    players: formation.slots.map((slot, index) => ({ id: `${side}-player-${index}`, teamId: `squad-${side}`, fullName: `${side} player ${index}`, shirtNumber: index + 1,
+      mainPosition: slot.position, secondaryPosition: null, tacticalRole: '', photoUrl: null, attributes: {} })),
+  }))
+  const workspace = createInitialStudioState({ initialFormat: format }).session.workspaces[format]!
+  workspace.home = createTeamSetupForSquad(format, squads[0]!)
+  workspace.away = createTeamSetupForSquad(format, squads[1]!)
+  return createSimulationScenario(workspace, squads, { id: 'scenario-test', name: 'Rehearsal', createdAt: date, ballStart: { x: 0.5, y: 0.5 }, possession: 'home', duration: 30, tickSeconds: 0.5, seed: 42 })
+}
+
+describe('deterministic tactical rehearsal', () => {
+  it('produces identical frames and events without mutating the snapshot', () => {
+    const scenario = fixture()
+    const before = JSON.stringify(scenario)
+    const first = simulateScenario(scenario)
+    expect(simulateScenario(scenario)).toEqual(first)
+    expect(JSON.stringify(scenario)).toBe(before)
+    expect(first.frames).toHaveLength(61)
+    expect(first.events.some((event) => event.kind === 'pass')).toBe(true)
+  })
+
+  it.each(MATCH_FORMAT_IDS)('keeps every position in bounds and respects speed for %s', (format) => {
+    const scenario = fixture(format)
+    const run = simulateScenario(scenario)
+    const { length, width } = scenario.workspace.pitch.dimensions
+    expect(run.frames[0]!.ball).toEqual({ x: length / 2, y: width / 2 })
+    for (const [index, frame] of run.frames.entries()) {
+      for (const position of [...frame.players, frame.ball]) {
+        expect(Number.isFinite(position.x) && Number.isFinite(position.y)).toBe(true)
+        expect(position.x).toBeGreaterThanOrEqual(0); expect(position.x).toBeLessThanOrEqual(length)
+        expect(position.y).toBeGreaterThanOrEqual(0); expect(position.y).toBeLessThanOrEqual(width)
+      }
+      if (!index) continue
+      const previous = run.frames[index - 1]!
+      for (const player of frame.players) expect(distance(player, previous.players.find((p) => p.id === player.id)!)).toBeLessThanOrEqual(scenario.parameters.playerSpeed * (frame.time - previous.time) + 1e-8)
+    }
+  })
+
+  it('derives possession, passes, turnovers and player distances from the produced run', () => {
+    const scenario = fixture('5-a-side')
+    const run = simulateScenario(scenario)
+    expect(run.metrics.home.possessionSeconds + run.metrics.away.possessionSeconds).toBeCloseTo(scenario.duration, 7)
+    for (const side of ['home', 'away'] as const) {
+      expect(run.metrics[side].attemptedPasses).toBe(run.events.filter((e) => e.side === side && e.kind === 'pass').length)
+      expect(run.metrics[side].completedPasses).toBe(run.events.filter((e) => e.side === side && e.kind === 'reception').length)
+      expect(run.metrics[side].turnoversWon).toBe(run.events.filter((e) => e.side === side && e.kind === 'turnover').length)
+    }
+    for (const player of scenario.participants) {
+      let travelled = 0
+      for (let index = 1; index < run.frames.length; index += 1) travelled += distance(run.frames[index - 1]!.players.find((p) => p.id === player.id)!, run.frames[index]!.players.find((p) => p.id === player.id)!)
+      expect(run.playerDistances[player.id]).toBeCloseTo(travelled, 7)
+    }
+    expect(run.events.every((e) => !e.actorId || scenario.participants.some((p) => p.id === e.actorId))).toBe(true)
+  })
+
+  it('high pressing and a coach-drawn pressing zone trigger earlier engagement', () => {
+    const low = fixture()
+    low.duration = 5
+    low.workspace.away.tactics.pressing = 'low'
+    low.participants = low.participants.map((player) => ({ ...player, goalkeeper: false, start: { x: player.side === 'home' ? 0.5 : 0.5 + 12 / low.workspace.pitch.dimensions.length, y: 0.5 } }))
+    for (const player of low.participants) {
+      const slot = low.workspace[player.side].lineup.find((item) => item.id === player.slotId)!
+      slot.position = 'CM'
+      slot.x = player.side === 'home' ? player.start.x : 1 - player.start.x
+      slot.y = 0.5
+      player.start.x = player.side === 'home' ? slot.x : 1 - slot.x
+    }
+    const high = structuredClone(low)
+    high.workspace.away.tactics.pressing = 'high'
+    const zone = structuredClone(low)
+    zone.workspace.drawings.push({ id: 'press-zone', kind: 'pressing-zone', team: 'away', label: null, createdAt: date,
+      points: [{ x: 0.4, y: 0.4 }, { x: 0.6, y: 0.4 }, { x: 0.6, y: 0.6 }, { x: 0.4, y: 0.6 }], style: { color: '#ff0000', lineWidthMeters: 0.1, dashed: false, opacity: 0.3 } })
+    const firstPress = (scenario: typeof low) => simulateScenario(scenario).events.find((e) => e.kind === 'press' && e.side === 'away')?.time ?? Infinity
+    expect(firstPress(high)).toBe(0.5)
+    expect(firstPress(zone)).toBe(0.5)
+    expect(firstPress(low)).toBeGreaterThan(0.5)
+  })
+
+  it('preserves all formats and rejects empty teams or invalid run parameters', () => {
+    const scenario = fixture()
+    expect(() => validateSimulationScenario({ ...scenario, duration: 10000 })).toThrow(/duration/)
+    expect(() => validateSimulationScenario({ ...scenario, seed: NaN })).toThrow(/Seed/)
+    expect(() => validateSimulationScenario({ ...scenario, ballStart: { x: -1, y: 0.5 } })).toThrow(/inside/)
+    expect(() => validateSimulationScenario({ ...scenario, participants: [] })).toThrow(/real players/)
+    expect(() => validateSimulationScenario({ ...scenario, parameters: { ...scenario.parameters, playerSpeed: Infinity } })).toThrow(/physical ranges/)
+  })
+
+  it('compares actual runs and rejects unequal time bases', () => {
+    const scenario = fixture()
+    const baseline = simulateScenario(scenario)
+    const changed = structuredClone(scenario)
+    changed.workspace.home.tactics.width = 'wide'
+    changed.workspace.home.tactics.mentality = 'very-attacking'
+    const alternative = simulateScenario(changed)
+    expect(alternative.frames).not.toEqual(baseline.frames)
+    const comparison = compareSimulationRuns(baseline, alternative)
+    expect(comparison.delta.home.distanceMeters).toBe(alternative.metrics.home.distanceMeters - baseline.metrics.home.distanceMeters)
+    expect(compareSimulationRuns(baseline, baseline).delta.home.distanceMeters).toBe(0)
+    changed.duration = 5
+    expect(() => compareSimulationRuns(baseline, simulateScenario(changed))).toThrow(/equal durations/)
+  })
+
+  it('runs the maximum tick budget without unbounded frames', () => {
+    const scenario = fixture()
+    scenario.duration = 180
+    scenario.tickSeconds = 0.1
+    const start = performance.now()
+    const run = simulateScenario(scenario)
+    expect(run.frames).toHaveLength(1801)
+    expect(run.frames.at(-1)!.time).toBe(180)
+    expect(performance.now() - start).toBeLessThan(5000)
+  })
+})

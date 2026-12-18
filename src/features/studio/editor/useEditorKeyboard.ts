@@ -1,0 +1,35 @@
+import { useEffect } from 'react'
+import { useStudioStore } from '@/store'
+import { EDITOR_TOOLS } from './editorTools'
+
+export function useEditorKeyboard() {
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.repeat) return
+      if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"],[role="dialog"]')) return
+      const state = useStudioStore.getState()
+      const key = event.key.toLowerCase()
+      if (event.ctrlKey || event.metaKey) {
+        if (key === 'z' || key === 'y') {
+          event.preventDefault()
+          if (key === 'y' || event.shiftKey) state.redo()
+          else state.undo()
+        }
+        return
+      }
+      if (key === 'escape') { state.setEditorTool('select'); return }
+      if (key === 'delete' || key === 'backspace') {
+        if (state.selectedDrawingId) { event.preventDefault(); state.deleteSelectedDrawing() }
+        return
+      }
+      const tool = EDITOR_TOOLS.find((item) => item.key.toLowerCase() === key)
+      if (tool) { event.preventDefault(); state.setEditorTool(tool.id) }
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      window.removeEventListener('keydown', handleKey)
+      useStudioStore.getState().cancelEditGroup()
+      useStudioStore.getState().setEditorTool('select')
+    }
+  }, [])
+}

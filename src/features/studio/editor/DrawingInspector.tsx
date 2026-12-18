@@ -1,0 +1,49 @@
+import { useState } from 'react'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { TextField } from '@/components/ui/TextField'
+import { DRAWING_KIND_INFO } from '@/domain'
+import type { TacticalDrawing } from '@/domain'
+import { useStudioStore } from '@/store'
+
+export function DrawingInspector() {
+  const drawings = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.drawings)
+  const selectedId = useStudioStore((state) => state.selectedDrawingId)
+  const select = useStudioStore((state) => state.selectDrawing)
+  const selected = drawings.find((drawing) => drawing.id === selectedId)
+  return <Card className="p-4" data-drawing-inspector="">
+    <h2 className="text-[12px] font-semibold text-ink">Tactical drawings</h2>
+    {!drawings.length ? <p className="mt-2 text-[11.5px] leading-5 text-ink-subtle">Choose a drawing tool above the pitch to add your first annotation.</p> :
+      <div className="mt-2 grid max-h-40 gap-1 overflow-y-auto" aria-label="Drawings">
+        {drawings.map((drawing, index) => <button key={drawing.id} type="button" data-drawing-item={drawing.id} onClick={() => select(drawing.id)} aria-pressed={selectedId === drawing.id}
+          className="rounded-md border border-line px-2 py-1.5 text-left text-[11px] text-ink-muted aria-pressed:border-gold-300/50 aria-pressed:text-gold-200">
+          {index + 1}. {DRAWING_KIND_INFO[drawing.kind].label}{drawing.label ? ` · ${drawing.label}` : ''}
+        </button>)}
+      </div>}
+    {selected ? <DrawingStyleForm key={`${selected.id}:${JSON.stringify(selected.style)}:${selected.label}`} drawing={selected} /> : null}
+  </Card>
+}
+
+function DrawingStyleForm({ drawing }: { drawing: TacticalDrawing }) {
+  const [style, setStyle] = useState(drawing.style)
+  const [label, setLabel] = useState(drawing.label ?? '')
+  const [error, setError] = useState('')
+  const update = useStudioStore((state) => state.updateDrawing)
+  const remove = useStudioStore((state) => state.deleteSelectedDrawing)
+  return <form data-drawing-style-form="" className="mt-3 space-y-3 border-t border-line pt-3" onSubmit={(event) => {
+    event.preventDefault()
+    if (!update(drawing.id, { style, label: label.trim() || null })) setError('Use a six-digit hex colour, valid stroke values and a non-empty text note.')
+  }}>
+    <TextField label={drawing.kind === 'note' ? 'Note text' : 'Caption'} value={label} onChange={setLabel} maxLength={240} data-drawing-label-input="" />
+    <TextField label="Drawing colour" value={style.color} onChange={(color) => setStyle({ ...style, color })} maxLength={7} data-drawing-color-input="" />
+    <label className="block text-[11px] text-ink-muted">Stroke width · {style.lineWidthMeters} m
+      <input aria-label="Stroke width" type="range" min="0.05" max="1.5" step="0.05" value={style.lineWidthMeters} onChange={(event) => setStyle({ ...style, lineWidthMeters: Number(event.target.value) })} className="mt-1 block w-full accent-emerald-400" />
+    </label>
+    <label className="block text-[11px] text-ink-muted">Opacity · {Math.round(style.opacity * 100)}%
+      <input aria-label="Drawing opacity" type="range" min="0.1" max="1" step="0.05" value={style.opacity} onChange={(event) => setStyle({ ...style, opacity: Number(event.target.value) })} className="mt-1 block w-full accent-emerald-400" />
+    </label>
+    <label className="flex items-center gap-2 text-[11px] text-ink-muted"><input type="checkbox" checked={style.dashed} onChange={(event) => setStyle({ ...style, dashed: event.target.checked })} />Dashed line</label>
+    {error ? <p role="alert" className="text-[11px] text-red-300">{error}</p> : null}
+    <div className="flex flex-wrap gap-2"><Button type="submit" data-apply-drawing-style="">Apply style</Button><Button type="button" variant="danger" onClick={remove} data-delete-drawing="">Delete</Button></div>
+  </form>
+}

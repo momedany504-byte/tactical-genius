@@ -1,0 +1,185 @@
+import { useState } from 'react'
+import { Button } from '@/components/ui/Button'
+import { Dialog } from '@/components/ui/Dialog'
+import { Select } from '@/components/ui/Select'
+import { TextField } from '@/components/ui/TextField'
+import { validateSquadDraft } from '@/domain'
+import type { Squad } from '@/domain'
+import { cn } from '@/lib/cn'
+import { useStudioStore } from '@/store'
+import {
+  FORMAT_SCOPE_OPTIONS,
+  KIT_COLOR_FIELDS,
+  swatchColor,
+  type SquadDraft,
+} from './squadUi'
+
+interface SquadFormDialogProps {
+  mode: 'create' | 'edit' | 'duplicate'
+  squad: Squad | null
+  initialDraft: SquadDraft
+  onSubmit: (draft: SquadDraft) => boolean
+  onClose: () => void
+}
+
+const COPY = {
+  create: { title: 'New squad', description: 'Create a reusable squad profile. Players are added to the roster afterwards.', submit: 'Create squad' },
+  edit: { title: 'Edit squad', description: 'Update the squad profile. Linked Studio teams pick up the new name and kit colours.', submit: 'Save changes' },
+  duplicate: { title: 'Duplicate squad', description: 'Copy the profile and kit colours into a new empty squad. Players are not copied.', submit: 'Duplicate squad' },
+} as const
+
+/**
+ * Create / edit / duplicate dialog for a squad profile: name, short name, kit
+ * colours, format scope and notes. Validation mirrors the domain draft rules.
+ */
+export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }: SquadFormDialogProps) {
+  const squads = useStudioStore((state) => state.squads)
+  const [draft, setDraft] = useState<SquadDraft>(() => ({
+    ...initialDraft,
+    colors: { ...initialDraft.colors },
+  }))
+  const [touched, setTouched] = useState<Record<string, boolean>>({})
+  const [submitted, setSubmitted] = useState(false)
+
+  const validation = validateSquadDraft(draft, squads, mode === 'edit' ? (squad?.id ?? undefined) : undefined)
+  const errors = validation.errors
+  const show = (field: string) => submitted || touched[field] === true
+  const copy = COPY[mode]
+
+  const mark = (field: string) => setTouched((current) => ({ ...current, [field]: true }))
+  const patch = (partial: Partial<SquadDraft>) => setDraft((current) => ({ ...current, ...partial }))
+  const patchColor = (key: keyof SquadDraft['colors'], value: string) =>
+    setDraft((current) => ({ ...current, colors: { ...current.colors, [key]: value } }))
+
+  const handleSubmit = () => {
+    setSubmitted(true)
+    if (!validation.valid) return
+    if (onSubmit(draft)) onClose()
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={copy.title}
+      description={copy.description}
+      size="md"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={handleSubmit} data-save-squad={mode}>
+            {copy.submit}
+          </Button>
+        </>
+      }
+    >
+      <div data-squad-form={mode} className="grid gap-3.5">
+        <div className="grid gap-3.5 sm:grid-cols-[minmax(0,1fr)_140px]">
+          <TextField
+            label="Squad name"
+            value={draft.name}
+            onChange={(value) => {
+              mark('name')
+              patch({ name: value })
+            }}
+            placeholder="e.g. Northside First Team"
+            maxLength={60}
+            autoFocus
+            error={show('name') ? errors.name : undefined}
+            data-field="squad-name"
+          />
+          <TextField
+            label="Short name"
+            value={draft.shortName}
+            onChange={(value) => {
+              mark('shortName')
+              patch({ shortName: value.toUpperCase() })
+            }}
+            placeholder="HOM"
+            maxLength={4}
+            hint="2–4 letters"
+            error={show('shortName') ? errors.shortName : undefined}
+            data-field="squad-short-name"
+          />
+        </div>
+
+        <div data-field="squad-scope">
+          <Select
+            label="Format scope"
+            value={draft.formatScope}
+            onChange={(value) => patch({ formatScope: value })}
+            options={FORMAT_SCOPE_OPTIONS}
+          />
+        </div>
+
+        <fieldset>
+          <legend className="text-[11px] font-semibold text-ink-muted">Kit colours</legend>
+          <div className="mt-2 grid gap-2.5 sm:grid-cols-3">
+            {KIT_COLOR_FIELDS.map((field) => {
+              const value = draft.colors[field.key]
+              const invalid = !/^#[0-9a-fA-F]{6}$/.test(value.trim())
+              return (
+                <div key={field.key} className="rounded-xl border border-line/80 bg-canvas/40 p-2.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      aria-label={`${field.label} colour picker`}
+                      value={swatchColor(value)}
+                      onChange={(event) => {
+                        mark('colors')
+                        patchColor(field.key, event.target.value.toUpperCase())
+                      }}
+                      data-color-picker={field.key}
+                      className="size-7 shrink-0 cursor-pointer rounded-md border border-line bg-transparent p-0"
+                    />
+                    <span className="min-w-0 truncate text-[10.5px] font-semibold text-ink-muted">
+                      {field.label}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    aria-label={`${field.label} hex colour`}
+                    value={value}
+                    maxLength={7}
+                    spellCheck={false}
+                    onChange={(event) => {
+                      mark('colors')
+                      patchColor(field.key, event.target.value)
+                    }}
+                    data-color-text={field.key}
+                    className={cn(
+                      'mt-2 h-8 w-full rounded-lg border border-line bg-canvas/70 px-2 font-mono text-[11.5px] uppercase text-ink outline-none focus:border-turf-400/50',
+                      invalid && 'border-red-400/60',
+                    )}
+                  />
+                </div>
+              )
+            })}
+          </div>
+          {show('colors') && errors.colors ? (
+            <p className="mt-1.5 text-[11px] leading-4 text-red-300">{errors.colors}</p>
+          ) : null}
+        </fieldset>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="squad-notes" className="text-[11px] font-semibold text-ink-muted">
+            Notes (optional)
+          </label>
+          <textarea
+            id="squad-notes"
+            value={draft.notes}
+            rows={3}
+            maxLength={300}
+            onChange={(event) => patch({ notes: event.target.value })}
+            placeholder="Playing style, training night, coach notes…"
+            data-field="squad-notes"
+            className="w-full resize-y rounded-lg border border-line bg-canvas/70 px-3 py-2 text-[13px] leading-5 text-ink placeholder:text-ink-subtle transition-colors duration-200 hover:border-line-strong focus:border-turf-400/50"
+          />
+          <p className="text-[11px] leading-4 text-ink-subtle">{draft.notes.length}/300 characters</p>
+        </div>
+      </div>
+    </Dialog>
+  )
+}
