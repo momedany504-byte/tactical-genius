@@ -39,19 +39,22 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     payload = JSON.parse(body)
   } catch { return json({ error: 'invalid_json' }, 400) }
   if (!payload || typeof payload !== 'object' || (payload as { schemaVersion?: unknown }).schemaVersion !== 1 || !Array.isArray((payload as { facts?: unknown }).facts)) return json({ error: 'unsupported_payload' }, 400)
-  const response = await fetch(env.AI_PROVIDER_URL, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.AI_PROVIDER_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: env.AI_PROVIDER_MODEL,
-      temperature: 0,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: 'Return only JSON matching the supplied analysis schema. Use only entities and numeric facts in the payload. Do not invent player names, figures or events. Cite evidence IDs, state uncertainty and return an empty findings array when evidence is insufficient.' },
-        { role: 'user', content: JSON.stringify(payload) },
-      ],
-    }),
-  })
+  let response: Response
+  try {
+    response = await fetch(env.AI_PROVIDER_URL, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.AI_PROVIDER_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: env.AI_PROVIDER_MODEL,
+        temperature: 0,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: `Return one JSON object with this exact structure: {"schemaVersion":1,"analysisId":"string","createdAt":"ISO-8601 timestamp","provider":{"model":"string","version":"string"},"disclaimer":"string","findings":[{"id":"string","category":"spatial-weakness|positioning|defensive-gap|pressing-structure|transition|set-up-suggestion","severity":"info|low|medium|high","title":"string","explanation":"string","recommendation":"string","evidence":[{"kind":"player|slot|drawing|fact|workspace","id":"an id from the supplied payload","label":"string"}],"assumptions":["string"]}],"facts":[]}. Use only supplied entities and evidence IDs; do not invent player names, figures, or events. Keep findings evidence-linked, state uncertainty in assumptions, and return an empty findings array when evidence is insufficient. The server replaces facts with the original validated numeric facts and supplies trusted analysis metadata.` },
+          { role: 'user', content: JSON.stringify(payload) },
+        ],
+      }),
+    })
+  } catch { return json({ error: 'provider_unavailable' }, 502) }
   if (response.status === 429) return json({ error: 'rate_limited' }, 429)
   if (!response.ok) return json({ error: 'provider_error' }, 502)
   let provider: unknown
@@ -61,7 +64,18 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   try {
     const analysisPayload = payload as AnalysisPayload
     const providerResult = JSON.parse(content) as Record<string, unknown>
-    const result = validateAnalysisResult({ ...providerResult, facts: analysisPayload.facts }, analysisEvidenceIds(analysisPayload), analysisPayload.facts)
+    const actualModel = (provider as { model?: unknown }).model
+    const result = validateAnalysisResult({
+      schemaVersion: 1,
+      analysisId: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      provider: { model: env.AI_PROVIDER_MODEL, version: typeof actualModel === 'string' && actualModel ? actualModel : env.AI_PROVIDER_MODEL },
+      disclaimer: typeof providerResult.disclaimer === 'string' && providerResult.disclaimer.trim()
+        ? providerResult.disclaimer
+        : 'AI-generated decision support based only on the supplied workspace evidence. Verify findings before acting.',
+      findings: providerResult.findings,
+      facts: analysisPayload.facts,
+    }, analysisEvidenceIds(analysisPayload), analysisPayload.facts)
     return json(result)
   } catch { return json({ error: 'analysis_schema_invalid' }, 502) }
 }

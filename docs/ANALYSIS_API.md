@@ -2,14 +2,25 @@
 
 Phase 7 keeps provider credentials in a server runtime. The browser sends a versioned `AnalysisPayload` to `POST /api/analyze`; it never receives or bundles `AI_PROVIDER_API_KEY`.
 
-## Runtime configuration
+## Deploy on Vercel
 
-Mount `server/analysisHandler.ts` in the host's serverless or edge adapter and provide:
+`api/analyze.ts` exposes `POST /api/analyze` as a Vercel Node.js Function and delegates to `server/analysisHandler.ts`. In the Vercel project dashboard, open **Settings → Environment Variables** and add these server-side variables for the environments you deploy (Production, Preview, and/or Development):
 
-- `AI_PROVIDER_URL`: an OpenAI-compatible chat completion endpoint.
-- `AI_PROVIDER_API_KEY`: a server secret.
-- `AI_PROVIDER_MODEL`: the approved model identifier.
-- `SUPABASE_URL` and `SUPABASE_ANON_KEY`: server runtime settings used to validate the caller's Supabase access token against the Auth service. The endpoint rejects unauthenticated requests.
+- `AI_PROVIDER_URL`: `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`.
+- `AI_PROVIDER_API_KEY`: a Gemini API key. Store it only in Vercel's encrypted environment settings; never use a `VITE_` prefix.
+- `AI_PROVIDER_MODEL`: the Gemini model ID enabled for your project, for example `gemini-2.5-flash`.
+- `SUPABASE_URL`: the Supabase project URL.
+- `SUPABASE_ANON_KEY`: the project's public anon key, used server-side with the caller's bearer token to validate identity through Supabase Auth. Do not use the service-role key.
+
+Add each value directly in Vercel's dashboard or with `vercel env add`, then redeploy so the function receives the settings. For local Vercel development, add the same values to `.env.local` (which must remain untracked) or retrieve them with `vercel env pull .env.local`. Do not commit real credentials or put any of these server variables in browser code. The app's separate `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` settings remain public client configuration and do not replace the server variables above.
+
+The function uses Gemini's OpenAI-compatible chat completions endpoint with JSON-object response mode. The handler's prompt specifies the `AnalysisResult` structure, then the server attaches the validated request facts and trusted provider/timestamp metadata before running the existing result validator. Supabase authentication, request validation, evidence checks, and safe provider error responses remain in `server/analysisHandler.ts`.
+
+Vercel automatically routes `/api/analyze` to this function while `vercel.json` continues to provide the SPA fallback for client routes.
+
+## Other hosts
+
+Mount `server/analysisHandler.ts` in the host's serverless or edge adapter and provide the same five server-side environment variables. Use an OpenAI-compatible chat completions endpoint; the documented Gemini endpoint is the configured default for this deployment.
 
 The Vite client accepts `VITE_TG_ANALYSIS_ENDPOINT` for a deployed endpoint and otherwise requests `/api/analyze`. It sends the signed-in user's access token; the server validates it with Supabase Auth before calling the provider. A missing endpoint or signed-in session returns an explicit unavailable state. It does not fall back to canned findings.
 
