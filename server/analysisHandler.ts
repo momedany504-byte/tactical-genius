@@ -56,7 +56,18 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     })
   } catch { return json({ error: 'provider_unavailable' }, 502) }
   if (response.status === 429) return json({ error: 'rate_limited' }, 429)
-  if (!response.ok) return json({ error: 'provider_error' }, 502)
+  if (!response.ok) {
+    let providerErrorText = ''
+    try { providerErrorText = await response.text() } catch { providerErrorText = '[provider error response could not be read]' }
+    for (const secret of [env.AI_PROVIDER_API_KEY, env.SUPABASE_ANON_KEY, authorization]) {
+      if (secret) providerErrorText = providerErrorText.replaceAll(secret, '[REDACTED]')
+    }
+    console.error('Analysis provider returned an error response', {
+      status: response.status,
+      responseText: providerErrorText.slice(0, 4000),
+    })
+    return json({ error: 'provider_error' }, 502)
+  }
   let provider: unknown
   try { provider = await response.json() } catch { return json({ error: 'provider_invalid_json' }, 502) }
   const content = (provider as { choices?: Array<{ message?: { content?: unknown } }> }).choices?.[0]?.message?.content
