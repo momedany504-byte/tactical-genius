@@ -1,7 +1,6 @@
 interface Environment {
   SUPABASE_URL?: string
   SUPABASE_ANON_KEY?: string
-  SUPABASE_SERVICE_ROLE_KEY?: string
   APP_ORIGIN?: string
   VERCEL_URL?: string
 }
@@ -43,10 +42,8 @@ async function handle(request: Request, env: Environment, fetcher: Fetcher): Pro
   } catch { return json({ error: 'invalid_request' }, 400) }
   const base = env.SUPABASE_URL.replace(/\/$/, '')
   const userHeaders = { apikey: env.SUPABASE_ANON_KEY, authorization, 'content-type': 'application/json' }
-  const rpc = (name: string, args: unknown, service = false) => fetcher(`${base}/rest/v1/rpc/${name}`, {
-    method: 'POST', headers: service
-      ? { apikey: env.SUPABASE_SERVICE_ROLE_KEY!, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, 'content-type': 'application/json' }
-      : userHeaders,
+  const rpc = (name: string, args: unknown) => fetcher(`${base}/rest/v1/rpc/${name}`, {
+    method: 'POST', headers: userHeaders,
     body: JSON.stringify(args), signal: AbortSignal.timeout(15000),
   })
   const identityResponse = await fetcher(`${base}/auth/v1/user`, { headers: userHeaders, signal: AbortSignal.timeout(15000) })
@@ -58,7 +55,7 @@ async function handle(request: Request, env: Environment, fetcher: Fetcher): Pro
     if (typeof body.invitationId !== 'string' || !uuid.test(body.invitationId) || typeof body.token !== 'string' || !/^[a-f0-9]{64}$/.test(body.token)) return json({ error: 'invalid_request' }, 400)
     if (!identity.email_confirmed_at) return json({ error: 'email_not_confirmed' }, 403)
     // Atomic, authenticated DB transaction checks the current confirmed email,
-    // token hash, delivery, expiry and cancellation before creating membership.
+    // token hash, invited email, expiry and cancellation before creating membership.
     const result = await rpc('tg_accept_workspace_invitation', { invitation_id: body.invitationId, invitation_hash: await hashToken(body.token) })
     if (!result.ok) return json({ error: 'invitation_unavailable' }, result.status >= 500 ? 502 : 403)
     const workspaceId: unknown = await result.json()
@@ -76,13 +73,13 @@ async function handle(request: Request, env: Environment, fetcher: Fetcher): Pro
       || typeof body.email !== 'string' || !['coach', 'analyst'].includes(String(body.role))) return json({ error: 'invalid_request' }, 400)
   const email = body.email.trim().toLowerCase()
   if (email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === identity.email.toLowerCase()) return json({ error: 'invalid_invitation_email' }, 400)
-  // Explicit authorization precedes all privileged Auth/email operations.
+  // Check manager access before creating a shareable invitation.
   const permission = await rpc('tg_is_team_org', { target_organization: body.organizationId })
   if (!permission.ok || await permission.json() !== true) return json({ error: 'not_authorized' }, 403)
   let origin: URL
-  try { origin = new URL(env.VERCEL_URL ? `https://${env.VERCEL_URL}` : (env.APP_ORIGIN || '')) }
+  try { origin = new URL(env.APP_ORIGIN || (env.VERCEL_URL ? `https://${env.VERCEL_URL}` : '')) }
   catch { return json({ error: 'invitation_service_not_configured' }, 503) }
-  if (!env.SUPABASE_SERVICE_ROLE_KEY || origin.protocol !== 'https:') return json({ error: 'invitation_service_not_configured' }, 503)
+  if (origin.protocol !== 'https:') return json({ error: 'invitation_service_not_configured' }, 503)
 
   const tokenBytes = crypto.getRandomValues(new Uint8Array(32))
   const token = [...tokenBytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -98,34 +95,14 @@ async function handle(request: Request, env: Environment, fetcher: Fetcher): Pro
   }
   const invitation = await created.json() as { id?: unknown; workspaceName?: unknown }
   if (typeof invitation.id !== 'string' || !uuid.test(invitation.id)) return json({ error: 'invitation_create_failed' }, 502)
-  const finish = (sent: boolean) => rpc('tg_finish_workspace_invitation', { invitation_id: invitation.id, invitation_hash: tokenHash, email_sent: sent }, true)
   const redirect = new URL('/workspace', origin)
-  redirect.search = new URLSearchParams({ invitation: invitation.id, invite_token: token }).toString()
-  let emailSent = false
-  try {
-    const inviteResponse = await fetcher(`${base}/auth/v1/invite?redirect_to=${encodeURIComponent(redirect.href)}`, {
-      method: 'POST',
-      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ email, data: { workspace_name: invitation.workspaceName } }), signal: AbortSignal.timeout(15000),
-    })
-    emailSent = inviteResponse.ok
-    if (!emailSent) {
-      const failure = await inviteResponse.json().catch(() => ({})) as { error_code?: unknown; code?: unknown }
-      // Only fall back for the documented existing-account case. A general
-      // Auth/SMTP failure must never be disguised as a successful invitation.
-      if (failure.error_code === 'email_exists' || failure.error_code === 'user_already_exists' || failure.code === 'email_exists' || failure.code === 'user_already_exists') {
-        const magicLink = await fetcher(`${base}/auth/v1/otp?redirect_to=${encodeURIComponent(redirect.href)}`, {
-          method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
-          body: JSON.stringify({ email, create_user: false }), signal: AbortSignal.timeout(15000),
-        })
-        emailSent = magicLink.ok
-      }
-    }
-  } catch { /* Delivery is unconfirmed; remove the pending invitation below. */ }
-  const finished = await finish(emailSent)
-  if (!emailSent) return json({ error: 'invitation_email_failed' }, 502)
-  if (!finished.ok || await finished.json() !== true) return json({ error: 'invitation_unavailable' }, 409)
-  return json({ sent: true })
+  redirect.search = new URLSearchParams({ invite: `${invitation.id}.${token}` }).toString()
+  const ready = await rpc('tg_mark_workspace_invitation_link_ready', { invitation_id: invitation.id, invitation_hash: tokenHash })
+  if (!ready.ok || await ready.json() !== true) {
+    await rpc('tg_cancel_workspace_invitation', { invitation_id: invitation.id }).catch(() => undefined)
+    return json({ error: 'invitation_link_failed' }, 502)
+  }
+  return json({ inviteUrl: redirect.href })
 }
 
 export async function handleWorkspaceInvitationRequest(request: Request, env: Environment, fetcher: Fetcher = fetch): Promise<Response> {

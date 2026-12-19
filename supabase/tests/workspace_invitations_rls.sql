@@ -82,11 +82,12 @@ begin
   end;
 end $$;
 
--- Only the service role can mark mail delivered. The invitee must then accept.
-set local role service_role;
-select public.tg_finish_workspace_invitation(invitation_id, encode(digest('single-use-test-token', 'sha256'), 'hex'), true)
+-- The owner marks the link ready without sending email. The invitee then accepts.
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', owner_id::text, 'role', 'authenticated')::text, true) from tg_invite_test;
+select set_config('request.jwt.claim.sub', owner_id::text, true) from tg_invite_test;
+select public.tg_mark_workspace_invitation_link_ready(invitation_id, encode(digest('single-use-test-token', 'sha256'), 'hex'))
 from tg_invite_test;
-reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', json_build_object('sub', invitee_id::text, 'role', 'authenticated')::text, true) from tg_invite_test;
 select set_config('request.jwt.claim.sub', invitee_id::text, true) from tg_invite_test;

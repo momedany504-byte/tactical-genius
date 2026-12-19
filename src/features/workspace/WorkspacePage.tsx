@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { downloadJson } from '@/services/export/download'
+import { copyText } from '@/lib/clipboard'
 import { currentProject, saveProject, useProjectStore } from '@/store/projectStore'
 import { flushSimulationSaves } from '@/services/simulation/storage'
 import { buildProjectReport } from '@/services/cloud/report'
@@ -67,6 +68,7 @@ export function WorkspacePage() {
   const [organizationName, setOrganizationName] = useState('')
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<'analyst' | 'coach'>('analyst')
+  const [inviteUrl, setInviteUrl] = useState('')
   const [memberState, setMemberState] = useState<{ organizationId: string; members: WorkspaceMember[]; invitations: WorkspaceInvitation[] } | null>(null)
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>(() => searchParams.get('mode') === 'sign-up' ? 'sign-up' : 'sign-in')
   const [online, setOnline] = useState(() => navigator.onLine)
@@ -342,23 +344,32 @@ export function WorkspacePage() {
 
             {selectedOrganization ? (
               <Card className="p-5 sm:p-6" data-workspace-members={selectedOrganization.id}>
-                <SectionHeader eyebrow="Team access" title={`Members · ${selectedOrganization.name}`} headingLevel="h2" description="Invite by email. The person must accept the email and sign in with that same address before access is granted." />
+                <SectionHeader eyebrow="Team access" title={`Members · ${selectedOrganization.name}`} headingLevel="h2" description="Create a one-time invite link for the invited email. They must sign in with that confirmed address before access is granted." />
                 {canManageSelected ? <form className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto]" onSubmit={(event) => {
                   event.preventDefault()
                   void run(async () => {
-                    await inviteWorkspaceMember(selectedOrganization.id, inviteEmail, inviteRole)
+                    const createdInviteUrl = await inviteWorkspaceMember(selectedOrganization.id, inviteEmail, inviteRole)
+                    setInviteUrl(createdInviteUrl)
                     setInviteEmail('')
                     setReloadKey((value) => value + 1)
-                    setMessage('Invitation email sent. Membership will be added after the invitee signs in with the invited email and accepts.')
+                    setMessage('One-time invite link created and ready to copy and share. It expires after 7 days and works once for the invited email.')
                   })
                 }}>
-                  <input aria-label="Invite email" type="email" required maxLength={320} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="name@example.com" className="h-10 min-w-0 rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" />
+                  <input aria-label="Invite email" type="email" required maxLength={320} value={inviteEmail} onChange={(event) => { setInviteEmail(event.target.value); setInviteUrl('') }} placeholder="name@example.com" className="h-10 min-w-0 rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" />
                   <select aria-label="Invitation role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as 'analyst' | 'coach')} className="h-10 rounded-lg border border-line bg-canvas/70 px-3 text-[12px] text-ink">
                     <option value="analyst">Analyst (read-only)</option>
                     <option value="coach">Coach (editor)</option>
                   </select>
-                  <Button type="submit" disabled={busy || !inviteEmail.trim()}><UserPlus className="size-3.5" />Send invitation</Button>
+                  <Button type="submit" disabled={busy || !inviteEmail.trim()}><UserPlus className="size-3.5" />Create invite link</Button>
                 </form> : null}
+                {canManageSelected && inviteUrl ? <div className="mt-3 rounded-lg border border-turf-400/25 bg-turf-400/[0.04] p-3">
+                  <p className="text-[11px] font-semibold text-ink">One-time invite link ready to copy and share</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <input aria-label="Created invite link" readOnly value={inviteUrl} onFocus={(event) => event.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-md border border-line bg-canvas/70 px-2 text-[11px] text-ink-muted" />
+                    <Button size="sm" variant="secondary" onClick={() => void copyText(inviteUrl).then((copied) => setMessage(copied ? 'Invite link copied. It can be accepted once by the signed-in invited email before it expires.' : 'Select and copy the invite link above.'))}>Copy link</Button>
+                  </div>
+                  <p className="mt-2 text-[10px] leading-4 text-ink-subtle">Anyone with this link can attempt acceptance, but only the invited email can join. The link expires in 7 days and is consumed after acceptance.</p>
+                </div> : null}
                 {canManageSelected ? <p className="mt-2 text-[10px] leading-5 text-ink-muted">Analysts can view sessions, squads and formations and use Tactical Analyst. Coaches can also edit shared coaching data. Neither role can manage members or workspace settings.</p> : null}
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   {canManageSelected ? <section>
@@ -375,7 +386,7 @@ export function WorkspacePage() {
                   <section>
                     <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">Pending invitations</h3>
                     <ul className="mt-2 space-y-2">
-                      {(memberState?.organizationId === selectedOrganization.id ? memberState.invitations.filter((invitation) => invitation.delivered_at) : []).map((invitation) => (
+                      {(memberState?.organizationId === selectedOrganization.id ? memberState.invitations.filter((invitation) => invitation.link_ready_at || invitation.delivered_at) : []).map((invitation) => (
                         <li key={invitation.id} className="flex items-center justify-between gap-2 rounded-lg border border-line p-2.5 text-[11px]">
                           <span className="min-w-0"><span className="block truncate text-ink">{invitation.email}</span><span className="text-ink-subtle">{invitation.role === 'analyst' ? 'Analyst (read-only)' : 'Coach (editor)'}</span></span>
                           <Button size="sm" variant="ghost" aria-label={`Cancel invitation for ${invitation.email}`} disabled={busy} onClick={() => void run(async () => {

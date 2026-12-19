@@ -8,19 +8,19 @@ describe('workspace invitation acceptance link', () => {
     const data = new Map<string, string>()
     const history = { replaceState: vi.fn() }
     vi.stubGlobal('window', {
-      location: { pathname: '/workspace', search: '?invitation=11111111-1111-4111-8111-111111111111&invite_token=' + 'a'.repeat(64), hash: '#access_token=session' },
+      location: { pathname: '/workspace', search: '?invite=11111111-1111-4111-8111-111111111111.' + 'a'.repeat(64), hash: '#access_token=session' },
       sessionStorage: { setItem: (key: string, value: string) => data.set(key, value), getItem: (key: string) => data.get(key) ?? null, removeItem: (key: string) => data.delete(key) },
       history,
     })
     expect(readInvitationLink()).toEqual({ id: '11111111-1111-4111-8111-111111111111', token: 'a'.repeat(64) })
-    expect(history.replaceState).toHaveBeenCalledWith(null, '', '/workspace?invitation=11111111-1111-4111-8111-111111111111#access_token=session')
+    expect(history.replaceState).toHaveBeenCalledWith(null, '', '/workspace?#access_token=session')
     forgetInvitationLink()
     expect(data.size).toBe(0)
   })
 
   it('rejects malformed or incomplete invite tokens', () => {
     vi.stubGlobal('window', {
-      location: { pathname: '/workspace', search: '?invitation=bad&invite_token=short', hash: '' },
+      location: { pathname: '/workspace', search: '?invite=bad.short', hash: '' },
       sessionStorage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() }, history: { replaceState: vi.fn() },
     })
     expect(readInvitationLink()).toBeNull()

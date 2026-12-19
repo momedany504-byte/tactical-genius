@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { handleWorkspaceInvitationRequest } from '../../../../server/workspaceInvitationsHandler'
 
-const env = { SUPABASE_URL: 'https://supa.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'server-only', APP_ORIGIN: 'https://app.test' }
+const env = { SUPABASE_URL: 'https://supa.test', SUPABASE_ANON_KEY: 'anon', APP_ORIGIN: 'https://app.test' }
 const ids = { organization: '11111111-1111-4111-8111-111111111111', invitation: '22222222-2222-4222-8222-222222222222', memberWorkspace: '33333333-3333-4333-8333-333333333333' }
 const request = (body: unknown) => new Request('https://app.test/api/workspace-invitations', {
   method: 'POST', headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -9,12 +9,11 @@ const request = (body: unknown) => new Request('https://app.test/api/workspace-i
 const identity = (email = 'owner@example.test', confirmed = true) => new Response(JSON.stringify({ id: 'user-owner', email, email_confirmed_at: confirmed ? '2026-01-01T00:00:00Z' : null }), { status: 200 })
 const allowed = () => new Response('true', { status: 200 })
 const created = () => new Response(JSON.stringify({ id: ids.invitation, workspaceName: 'Northside' }), { status: 200 })
-const finish = () => new Response('true', { status: 200 })
 const rpcBody = (call: number, fetcher: ReturnType<typeof vi.fn>) => JSON.parse(String(fetcher.mock.calls[call]?.[1]?.body))
 const sha256 = async (value: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 
 describe('workspace invitation server authorization', () => {
-  it('authorizes workspace owners/admins before creating an invite or sending email', async () => {
+  it('authorizes workspace owners/admins before creating an invite link', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(identity()).mockResolvedValueOnce(new Response('false', { status: 200 }))
     const denied = await handleWorkspaceInvitationRequest(request({ action: 'invite', organizationId: ids.organization, email: 'coach@example.test', role: 'analyst' }), env, fetcher)
     expect(denied.status).toBe(403)
@@ -26,51 +25,29 @@ describe('workspace invitation server authorization', () => {
     expect(invalidRole.status).toBe(400)
   })
 
-  it('records exactly the selected role, emails a one-use token and confirms delivery before success', async () => {
+  it('records exactly the selected role and returns a full one-time invite URL without email delivery', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(identity())
       .mockResolvedValueOnce(allowed())
       .mockResolvedValueOnce(created())
-      .mockResolvedValueOnce(new Response('{}', { status: 200 }))
-      .mockResolvedValueOnce(finish())
+      .mockResolvedValueOnce(new Response('true', { status: 200 }))
     const response = await handleWorkspaceInvitationRequest(request({ action: 'invite', organizationId: ids.organization, email: 'Analyst@Example.test', role: 'analyst' }), env, fetcher)
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ sent: true })
+    const responseBody = await response.json() as { inviteUrl: string }
     expect(rpcBody(2, fetcher)).toMatchObject({ target_organization: ids.organization, invited_email: 'analyst@example.test', invited_role: 'analyst' })
     const tokenHash = rpcBody(2, fetcher).invitation_hash as string
     expect(tokenHash).toMatch(/^[a-f0-9]{64}$/)
-    const authInvite = JSON.parse(String(fetcher.mock.calls[3]?.[1]?.body)) as { email: string }
-    const authUrl = new URL(String(fetcher.mock.calls[3]?.[0]))
-    const redirect = new URL(authUrl.searchParams.get('redirect_to')!)
-    const token = redirect.searchParams.get('invite_token')!
-    expect(authInvite.email).toBe('analyst@example.test')
-    expect(await sha256(token)).toBe(tokenHash)
-    expect(redirect.searchParams.get('invitation')).toBe(ids.invitation)
-    expect(rpcBody(4, fetcher)).toMatchObject({ invitation_id: ids.invitation, invitation_hash: tokenHash, email_sent: true })
-    expect(fetcher.mock.calls[4]?.[1]?.headers).toMatchObject({ authorization: 'Bearer server-only' })
-  })
-
-  it('does not conceal email delivery failures as successful invitations', async () => {
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce(identity()).mockResolvedValueOnce(allowed()).mockResolvedValueOnce(created())
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'smtp_error' }), { status: 500 }))
-      .mockResolvedValueOnce(finish())
-    const response = await handleWorkspaceInvitationRequest(request({ action: 'invite', organizationId: ids.organization, email: 'coach@example.test', role: 'coach' }), env, fetcher)
-    expect(response.status).toBe(502)
-    expect(await response.json()).toEqual({ error: 'invitation_email_failed' })
-    expect(fetcher).toHaveBeenCalledTimes(5)
-  })
-
-  it('falls back to an email sign-in link only for an existing account', async () => {
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce(identity()).mockResolvedValueOnce(allowed()).mockResolvedValueOnce(created())
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error_code: 'email_exists' }), { status: 422 }))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
-      .mockResolvedValueOnce(finish())
-    const response = await handleWorkspaceInvitationRequest(request({ action: 'invite', organizationId: ids.organization, email: 'coach@example.test', role: 'coach' }), env, fetcher)
-    expect(response.status).toBe(200)
-    expect(String(fetcher.mock.calls[4]?.[0])).toContain('/auth/v1/otp?redirect_to=')
-    expect(JSON.parse(String(fetcher.mock.calls[4]?.[1]?.body))).toEqual({ email: 'coach@example.test', create_user: false })
+    const redirect = new URL(responseBody.inviteUrl)
+    expect(redirect.origin).toBe('https://app.test')
+    expect(redirect.pathname).toBe('/workspace')
+    const [invitationId, token] = redirect.searchParams.get('invite')!.split('.')
+    expect(invitationId).toBe(ids.invitation)
+    expect(token).toMatch(/^[a-f0-9]{64}$/)
+    expect(await sha256(token!)).toBe(tokenHash)
+    expect(String(fetcher.mock.calls.map(([url]) => url)).includes('/auth/v1/invite')).toBe(false)
+    expect(String(fetcher.mock.calls.map(([url]) => url)).includes('/auth/v1/otp')).toBe(false)
+    expect(String(fetcher.mock.calls[3]?.[0])).toContain('/rpc/tg_mark_workspace_invitation_link_ready')
+    expect(rpcBody(3, fetcher)).toEqual({ invitation_id: ids.invitation, invitation_hash: tokenHash })
   })
 
   it('accepts only the signed-in confirmed email, invitation id and one-use secret', async () => {

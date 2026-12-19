@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import migration from '../../../../supabase/migrations/202612190002_private_account_workspaces.sql?raw'
 import invitationMigration from '../../../../supabase/migrations/202612200001_workspace_invitations.sql?raw'
+import inviteLinksMigration from '../../../../supabase/migrations/202612200002_shareable_workspace_invitation_links.sql?raw'
 
 /**
  * Static regression checks for the additive RLS migration. These do NOT execute
@@ -192,5 +193,15 @@ describe('workspace invitation migration (static)', () => {
     expect(flatInvitations).toContain("m.role in ('owner', 'admin', 'coach', 'analyst')")
     expect(flatInvitations).toContain('grant execute on function public.tg_can_analyze_workspace(uuid) to authenticated;')
     expect(flatInvitations).toContain('revoke all on function public.tg_cancel_workspace_invitation(uuid) from public, anon, authenticated;')
+  })
+
+  it('allows link-ready invitations to be accepted without email delivery', () => {
+    const flatLinks = inviteLinksMigration.replace(/--[^\n]*/g, ' ').replace(/\s+/g, ' ').trim()
+    expect(flatLinks).toContain('add column if not exists link_ready_at timestamptz')
+    expect(flatLinks).toContain('create function public.tg_mark_workspace_invitation_link_ready(invitation_id uuid, invitation_hash text)')
+    expect(flatLinks).toContain('invitation.token_hash is distinct from invitation_hash')
+    expect(flatLinks).toContain('coalesce(invitation.link_ready_at, invitation.delivered_at) is null')
+    expect(flatLinks).toContain('grant execute on function public.tg_mark_workspace_invitation_link_ready(uuid, text) to authenticated;')
+    expect(flatLinks).not.toMatch(/grant\s+execute\s+on\s+function\s+public\.tg_mark_workspace_invitation_link_ready\([^;]+\)\s+to\s+(anon|public)/i)
   })
 })

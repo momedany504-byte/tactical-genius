@@ -17,7 +17,7 @@ export interface CloudOrganization {
 }
 export interface CloudProjectRecord { project: ProjectEnvelope; revision: number; simulations: unknown[]; legacy?: boolean }
 export interface WorkspaceMember { user_id: string; role: string; created_at: string; display_name: string; email: string | null }
-export interface WorkspaceInvitation { id: string; email: string; role: 'coach' | 'analyst'; created_at: string; expires_at: string; delivered_at: string | null }
+export interface WorkspaceInvitation { id: string; email: string; role: 'coach' | 'analyst'; created_at: string; expires_at: string; delivered_at: string | null; link_ready_at: string | null }
 
 export class CloudClientError extends Error {
   readonly code: 'not-configured' | 'network' | 'unauthorized' | 'conflict' | 'server'
@@ -123,12 +123,12 @@ export async function listWorkspaceMembers(organizationId: string): Promise<Work
 
 export async function listWorkspaceInvitations(organizationId: string): Promise<WorkspaceInvitation[]> {
   const session = await activeSession()
-  const query = new URLSearchParams({ select: 'id,email,role,created_at,expires_at,delivered_at', organization_id: `eq.${organizationId}`, order: 'created_at.asc' })
+  const query = new URLSearchParams({ select: 'id,email,role,created_at,expires_at,delivered_at,link_ready_at', organization_id: `eq.${organizationId}`, order: 'created_at.asc' })
   const value = await request(`/rest/v1/workspace_invitations?${query}`, {}, session.access_token)
   return Array.isArray(value) ? value as WorkspaceInvitation[] : []
 }
 
-async function invitationAction(body: Record<string, unknown>): Promise<{ sent?: boolean; workspaceId?: string; cancelled?: boolean }> {
+async function invitationAction(body: Record<string, unknown>): Promise<{ inviteUrl?: string; workspaceId?: string; cancelled?: boolean }> {
   const session = await activeSession()
   let response: Response
   try {
@@ -137,24 +137,25 @@ async function invitationAction(body: Record<string, unknown>): Promise<{ sent?:
     })
   } catch { throw new CloudClientError('The invitation service could not be reached. The action was not confirmed; refresh before retrying.', 'network') }
   if (readCloudSession()?.user.id !== session.user.id) throw new CloudClientError('The signed-in account changed. Reload before continuing.', 'conflict')
-  const value = await response.json().catch(() => null) as { error?: string; sent?: boolean; workspaceId?: string; cancelled?: boolean } | null
+  const value = await response.json().catch(() => null) as { error?: string; inviteUrl?: string; workspaceId?: string; cancelled?: boolean } | null
   if (!response.ok) {
     const messages: Record<string, string> = {
-      invitation_service_not_configured: 'Invitation email is not configured. Deploy /api/workspace-invitations with server-only SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY and APP_ORIGIN (or VERCEL_URL), apply the invitation migration, and configure Supabase Auth SMTP and redirect URLs.',
+      invitation_service_not_configured: 'Invite links are not configured. Deploy /api/workspace-invitations with SUPABASE_URL, SUPABASE_ANON_KEY and APP_ORIGIN (or VERCEL_URL), then apply the invitation migrations.',
       not_authorized: 'Only workspace owners and admins can manage invitations.',
-      invitation_email_failed: 'Supabase did not confirm sending the invitation. Check Auth SMTP, email templates, rate limits and redirect URLs. No membership was added.',
+      invitation_link_failed: 'The invite link could not be made ready. Refresh pending invitations before trying again.',
       email_not_confirmed: 'Confirm the invited email address before accepting the workspace invitation.',
       invitation_unavailable: 'This invitation is invalid, expired, cancelled, already accepted, or for a different confirmed email address.',
-      invitation_exists: 'This person is already a member or has a pending invitation. Cancel an existing invitation before sending another.',
+      invitation_exists: 'This person is already a member or has a pending invitation. Cancel the existing invitation before creating another link.',
     }
     throw new CloudClientError(messages[value?.error ?? ''] ?? (response.status === 404 ? 'The server invitation endpoint is not deployed. See docs/DEPLOYMENT.md for Vercel and Supabase setup.' : 'The invitation request could not be completed. Refresh and check server configuration.'), response.status === 401 || response.status === 403 ? 'unauthorized' : 'server')
   }
   return value ?? {}
 }
 
-export async function inviteWorkspaceMember(organizationId: string, email: string, role: 'coach' | 'analyst'): Promise<void> {
+export async function inviteWorkspaceMember(organizationId: string, email: string, role: 'coach' | 'analyst'): Promise<string> {
   const result = await invitationAction({ action: 'invite', organizationId, email, role })
-  if (!result.sent) throw new CloudClientError('The invitation service did not confirm email delivery.', 'server')
+  if (typeof result.inviteUrl !== 'string') throw new CloudClientError('The invitation service did not return an invite link.', 'server')
+  return result.inviteUrl
 }
 
 export async function acceptWorkspaceInvitation(invitationId: string, token: string): Promise<string> {
