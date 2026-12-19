@@ -3,6 +3,7 @@ import { ToastProvider } from '@/components/ui/toast/ToastProvider'
 import { AppRoutes } from './AppRoutes'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PersistenceBoundary } from '@/features/sessions/PersistenceBoundary'
+import { LocalizedContent } from '@/services/localization'
 
 /**
  * Application entry component.
@@ -15,7 +16,7 @@ export default function App() {
     <ErrorBoundary>
       <BrowserRouter>
         <ToastProvider>
-          <PersistenceBoundary><AppRoutes /></PersistenceBoundary>
+          <PersistenceBoundary><LocalizedContent><AppRoutes /></LocalizedContent></PersistenceBoundary>
         </ToastProvider>
       </BrowserRouter>
     </ErrorBoundary>

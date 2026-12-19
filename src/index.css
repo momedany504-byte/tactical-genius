@@ -88,6 +88,11 @@
   }
 }
 
+@layer utilities {
+  html[dir='rtl'] .text-left { text-align: right; }
+  html[dir='rtl'] .text-right { text-align: left; }
+}
+
 /* ------------------------------------------------------------------ */
 /* Foundation screen atmosphere                                        */
 /* ------------------------------------------------------------------ */

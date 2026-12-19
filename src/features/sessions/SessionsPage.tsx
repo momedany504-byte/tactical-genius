@@ -13,8 +13,10 @@ import { createProjectSession, deleteProjectSession, duplicateProjectSession, op
 import { useStudioStore } from '@/store'
 import { ProjectStatus } from './ProjectStatus'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useLanguage } from '@/services/localization'
 
 export function SessionsPage() {
+  const { language } = useLanguage()
   useDocumentTitle('Sessions')
   const sessions = useProjectStore((s) => s.sessions)
   const active = useStudioStore((s) => s.session.id)
@@ -40,9 +42,9 @@ export function SessionsPage() {
     </form></Card>
     <div className="grid gap-3 sm:grid-cols-2"><TextField label="Search sessions" value={query} onChange={setQuery} /><Select label="Sort sessions" value={sort} onChange={setSort} options={[{ value: 'updated', label: 'Recently updated' }, { value: 'name', label: 'Name' }]} /></div>
     <div className="grid gap-3 lg:grid-cols-2">{filtered.map((session) => <Card key={session.id} className="space-y-3 p-4" data-session-card={session.id}>
-      <h2 className="font-semibold text-ink">{session.name}{session.id === active ? ' · Active' : ''}</h2>
-      <p className="text-xs text-ink-muted">{session.description}</p>
-      <p className="text-[11px] text-ink-subtle">{Object.keys(session.workspaces).map((key) => MATCH_FORMATS[key as MatchFormatId].name).join(' · ')} · Updated {new Date(session.updatedAt).toLocaleString()}</p>
+      <h2 className="font-semibold text-ink"><span data-user-content="">{session.name}</span>{session.id === active ? ' · Active' : ''}</h2>
+      <p data-user-content="" className="text-xs text-ink-muted">{session.description}</p>
+      <p className="text-[11px] text-ink-subtle">{Object.keys(session.workspaces).map((key) => MATCH_FORMATS[key as MatchFormatId].name).join(' · ')} · Updated {new Date(session.updatedAt).toLocaleString(language === 'ar' ? 'ar' : 'en')}</p>
       <RenameSession id={session.id} name={session.name} />
       <div className="flex flex-wrap gap-2"><Link className="rounded-lg border border-line px-3 py-2 text-xs text-turf-200" to="/studio" onClick={() => openProjectSession(session.id)} data-open-session="">Open Studio</Link><Button variant="secondary" onClick={() => duplicateProjectSession(session.id)} data-duplicate-session="">Duplicate</Button><Button variant="danger" onClick={() => setRemove(session.id)} data-delete-session="">Delete</Button></div>
     </Card>)}</div>

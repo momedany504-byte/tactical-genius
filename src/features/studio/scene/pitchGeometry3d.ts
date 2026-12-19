@@ -8,6 +8,7 @@ import {
   Matrix4,
   Quaternion,
   RepeatWrapping,
+  RGBAFormat,
   SRGBColorSpace,
   Vector3,
 } from 'three'
@@ -43,6 +44,7 @@ export function createBandedSurfaceGeometry(
   const positions: number[] = []
   const normals: number[] = []
   const colors: number[] = []
+  const uvs: number[] = []
   const indices: number[] = []
   const colour = new Color()
 
@@ -58,6 +60,8 @@ export function createBandedSurfaceGeometry(
       end, height, halfWidth,
       start, height, halfWidth,
     )
+    const tileScale = 0.55
+    uvs.push(start * tileScale, -halfWidth * tileScale, end * tileScale, -halfWidth * tileScale, end * tileScale, halfWidth * tileScale, start * tileScale, halfWidth * tileScale)
     for (let index = 0; index < 4; index += 1) normals.push(0, 1, 0)
     colour.set(band.color)
     for (let index = 0; index < 4; index += 1) colors.push(colour.r, colour.g, colour.b)
@@ -69,9 +73,50 @@ export function createBandedSurfaceGeometry(
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
   geometry.computeBoundingSphere()
   return geometry
+}
+
+/** Small local procedural grain tile; its subtle contrast adds surface detail at negligible render cost. */
+export function createSurfaceTexture(indoor: boolean): CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  const size = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const context = canvas.getContext('2d')
+  if (!context) return null
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, size, size)
+  let seed = indoor ? 0x5eeda : 0x71a55
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0x100000000 }
+  if (indoor) {
+    for (let y = 0; y < size; y += 8) {
+      context.fillStyle = `rgba(48,30,12,${0.025 + random() * 0.025})`
+      context.fillRect(0, y, size, 1)
+    }
+    for (let index = 0; index < 260; index += 1) {
+      context.fillStyle = `rgba(64,43,20,${0.015 + random() * 0.025})`
+      context.fillRect(random() * size, random() * size, 1 + random() * 3, 1)
+    }
+  } else {
+    for (let index = 0; index < 1150; index += 1) {
+      const alpha = 0.012 + random() * 0.035
+      context.fillStyle = random() > 0.5 ? `rgba(8,40,18,${alpha})` : `rgba(225,255,224,${alpha * 0.55})`
+      const width = 1 + Math.floor(random() * 2)
+      context.fillRect(random() * size, random() * size, width, 1)
+    }
+  }
+  const texture = new CanvasTexture(canvas)
+  texture.format = RGBAFormat
+  texture.wrapS = RepeatWrapping
+  texture.wrapT = RepeatWrapping
+  texture.colorSpace = SRGBColorSpace
+  texture.anisotropy = 4
+  texture.needsUpdate = true
+  return texture
 }
 
 interface PlanVector {

@@ -4,6 +4,7 @@ import {
   createApronGeometry,
   createBandedSurfaceGeometry,
   createRibbonGeometry,
+  createSurfaceTexture,
 } from './pitchGeometry3d'
 import { buildFieldBands, getScenePalette } from './scenePalette'
 
@@ -18,6 +19,7 @@ interface PitchProps {
  */
 export function Pitch({ plan }: PitchProps) {
   const palette = getScenePalette(plan.format)
+  const texture = useMemo(() => createSurfaceTexture(plan.format === '5-a-side'), [plan.format])
 
   const geometries = useMemo(() => {
     const { dimensions } = plan
@@ -39,8 +41,9 @@ export function Pitch({ plan }: PitchProps) {
       geometries.apron.dispose()
       geometries.lines.dispose()
       geometries.accent?.dispose()
+      texture?.dispose()
     },
-    [geometries],
+    [geometries, texture],
   )
 
   const groundSize = Math.max(560, Math.round(plan.dimensions.length * 4))
@@ -57,7 +60,7 @@ export function Pitch({ plan }: PitchProps) {
       </mesh>
 
       <mesh geometry={geometries.field} receiveShadow>
-        <meshStandardMaterial vertexColors roughness={0.94} metalness={0} />
+        <meshStandardMaterial vertexColors map={texture ?? undefined} roughness={plan.format === '5-a-side' ? 0.72 : 0.92} metalness={0} />
       </mesh>
 
       <mesh geometry={geometries.lines} receiveShadow>
