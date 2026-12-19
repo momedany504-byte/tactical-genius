@@ -38,6 +38,8 @@ export interface AnalysisFinding {
 
 export interface AnalysisPayload {
   schemaVersion: typeof ANALYSIS_SCHEMA_VERSION
+  /** Selected cloud workspace, checked against the signed-in role by the analysis server. */
+  organizationId?: string
   sessionId: string
   sessionName: string
   format: MatchFormatId

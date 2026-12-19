@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStudioSession } from '@/store/studioState'
-import { CloudClientError, loadCloudProject, migrateProject } from '../client'
+import { CloudClientError, listOrganizations, loadCloudProject, migrateProject } from '../client'
 
 describe('cloud project adapter', () => {
   const storage = new Map<string, string>()
@@ -23,6 +23,13 @@ describe('cloud project adapter', () => {
     expect(record?.revision).toBe(4)
     expect(record?.project.data.activeSessionId).toBe('ses-1')
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ authorization: 'Bearer access-token', apikey: 'public-anon-key' })
+  })
+
+  it('shows explicitly accepted team workspaces returned for the signed-in account', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([{
+      role: 'analyst', organization: { id: 'team-1', name: 'Northside', kind: 'team', owner_id: 'owner-1', created_at: '2026-12-20T00:00:00Z' },
+    }]), { status: 200 })))
+    await expect(listOrganizations()).resolves.toMatchObject([{ id: 'team-1', name: 'Northside', role: 'analyst', kind: 'team' }])
   })
 
   it('uses a revision-checked update and reports a stale cloud record', async () => {

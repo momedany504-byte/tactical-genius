@@ -39,6 +39,17 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     payload = JSON.parse(body)
   } catch { return json({ error: 'invalid_json' }, 400) }
   if (!payload || typeof payload !== 'object' || (payload as { schemaVersion?: unknown }).schemaVersion !== 1 || !Array.isArray((payload as { facts?: unknown }).facts)) return json({ error: 'unsupported_payload' }, 400)
+  const organizationId = (payload as { organizationId?: unknown }).organizationId
+  if (typeof organizationId !== 'string' || !/^[a-f0-9-]{36}$/i.test(organizationId)) return json({ error: 'workspace_required' }, 403)
+  let analysisAccess: Response
+  try {
+    analysisAccess = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/tg_can_analyze_workspace`, {
+      method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ target_organization: organizationId }),
+    })
+  } catch { return json({ error: 'authorization_unavailable' }, 502) }
+  if (!analysisAccess.ok) return json({ error: 'workspace_access_denied' }, analysisAccess.status >= 500 ? 502 : 403)
+  if (await analysisAccess.json() !== true) return json({ error: 'workspace_access_denied' }, 403)
   let response: Response
   try {
     response = await fetch(env.AI_PROVIDER_URL, {

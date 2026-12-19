@@ -8,13 +8,15 @@ describe('analysis provider request', () => {
     const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
     const providerKey = 'provider-test-secret'
     const supabaseToken = 'supabase-user-test-secret'
-    const payload = { schemaVersion: 1, facts: [] }
+    const payload = { schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', facts: [] }
     const providerErrorPrefix = `provider rejected request; key=${providerKey}; auth=Bearer ${supabaseToken}; `
     const providerError = `${providerErrorPrefix}${'x'.repeat(1400)}`
     const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
       String(input).endsWith('/auth/v1/user')
         ? new Response('{}', { status: 200 })
-        : new Response(providerError, { status: 400 }),
+        : String(input).includes('/rpc/tg_can_analyze_workspace')
+          ? new Response('true', { status: 200 })
+          : new Response(providerError, { status: 400 }),
     )
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.stubGlobal('fetch', fetchMock)
@@ -40,7 +42,7 @@ describe('analysis provider request', () => {
     expect(JSON.stringify(errorBody)).not.toContain(providerKey)
     expect(JSON.stringify(errorBody)).not.toContain(supabaseToken)
 
-    const [providerUrl, providerInit] = fetchMock.mock.calls[1] ?? []
+    const [providerUrl, providerInit] = fetchMock.mock.calls[2] ?? []
     expect(providerUrl).toBe(endpoint)
     expect(providerInit?.method).toBe('POST')
     const body = JSON.parse(String(providerInit?.body)) as {
@@ -68,13 +70,14 @@ describe('analysis provider request', () => {
   })
 
   it('requests complete Arabic analysis when Arabic is selected', async () => {
-    const payload = { schemaVersion: 1, sessionId: 'session-1', language: 'ar', workspace: { id: 'workspace-1' }, teamPrinciples: [{ squadName: 'First Team', principles: 'Protect the centre' }], facts: [] }
+    const payload = { schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', language: 'ar', workspace: { id: 'workspace-1' }, teamPrinciples: [{ squadName: 'First Team', principles: 'Protect the centre' }], facts: [] }
     const arabicResponse = {
       disclaimer: 'يستند هذا التحليل إلى أدلة مساحة العمل المقدمة فقط.',
       findings: [{ id: 'finding-1', category: 'positioning', severity: 'medium', title: 'تباعد بين الخطوط', explanation: 'تظهر المسافة في الإعداد المقدم.', recommendation: 'قرّب خط الوسط من الدفاع.', evidence: [{ kind: 'workspace', id: 'workspace-1', label: 'مساحة العمل' }], assumptions: ['لا تتوفر بيانات أحداث المباراة.'] }],
     }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       if (String(input).endsWith('/auth/v1/user')) return new Response('{}', { status: 200 })
+      if (String(input).includes('/rpc/tg_can_analyze_workspace')) return new Response('true', { status: 200 })
       return new Response(JSON.stringify({ model: 'configured-model', choices: [{ message: { content: JSON.stringify(arabicResponse) } }] }), { status: 200 })
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -93,9 +96,22 @@ describe('analysis provider request', () => {
     expect(response.status).toBe(200)
     const result = await response.json()
     expect(result.findings[0].title).toBe('تباعد بين الخطوط')
-    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as { messages: Array<{ role: string; content: string }> }
+    const body = JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body)) as { messages: Array<{ role: string; content: string }> }
     expect(body.messages[0]?.content).toContain('entirely in that language')
     expect(body.messages[0]?.content).toContain('natural, complete Arabic')
     expect(body.messages[1]?.content).toBe(JSON.stringify(payload))
+  })
+
+  it('denies workspace analysis when the signed-in role lacks analyst access', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/auth/v1/user')
+      ? new Response('{}', { status: 200 })
+      : new Response('false', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const response = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
+      method: 'POST', headers: { authorization: 'Bearer viewer-token', 'content-type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', facts: [] }),
+    }), { AI_PROVIDER_URL: 'https://provider.test', AI_PROVIDER_API_KEY: 'key', AI_PROVIDER_MODEL: 'model', SUPABASE_URL: 'https://supabase.example.test', SUPABASE_ANON_KEY: 'anon' })
+    expect(response.status).toBe(403)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

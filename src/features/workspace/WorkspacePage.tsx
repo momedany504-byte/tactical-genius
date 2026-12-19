@@ -1,6 +1,6 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Cloud, Download, FolderSync, LockKeyhole, LogOut, Network, Plus, ShieldCheck, Wifi, WifiOff } from 'lucide-react'
+import { Cloud, Download, FolderSync, LockKeyhole, LogOut, Network, Plus, ShieldCheck, UserPlus, Wifi, WifiOff, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -15,7 +15,13 @@ import { cloudConfigured } from '@/services/cloud/config'
 import {
   CloudClientError,
   createOrganization,
+  acceptWorkspaceInvitation,
+  cancelWorkspaceInvitation,
+  completeInvitationSignIn,
   ensurePersonalWorkspace,
+  inviteWorkspaceMember,
+  listWorkspaceInvitations,
+  listWorkspaceMembers,
   listOrganizations,
   loadCloudProject,
   readCloudSession,
@@ -24,7 +30,8 @@ import {
   signUp,
   subscribeCloudSession,
 } from '@/services/cloud/client'
-import type { CloudOrganization, CloudProjectRecord } from '@/services/cloud/client'
+import { forgetInvitationLink, readInvitationLink } from '@/services/cloud/invitationLink'
+import type { CloudOrganization, CloudProjectRecord, WorkspaceInvitation, WorkspaceMember } from '@/services/cloud/client'
 import {
   getCloudSyncSnapshot,
   recoverInterruptedInstall,
@@ -58,12 +65,16 @@ export function WorkspacePage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [organizationName, setOrganizationName] = useState('')
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteRole, setInviteRole] = useState<'analyst' | 'coach'>('analyst')
+  const [memberState, setMemberState] = useState<{ organizationId: string; members: WorkspaceMember[]; invitations: WorkspaceInvitation[] } | null>(null)
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>(() => searchParams.get('mode') === 'sign-up' ? 'sign-up' : 'sign-in')
   const [online, setOnline] = useState(() => navigator.onLine)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [allowLocalOnlySignOut, setAllowLocalOnlySignOut] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  const acceptingInvitation = useRef(false)
   const [legacyState, setLegacyState] = useState<{ userId: string; data: LegacyLocalData | null } | null>(null)
   const userId = session?.user.id ?? null
   // State from another account is never rendered while a new account is loading.
@@ -110,6 +121,42 @@ export function WorkspacePage() {
     })()
     return () => { current = false }
   }, [userId, reloadKey])
+  useEffect(() => {
+    const invitationLink = readInvitationLink()
+    if (!invitationLink || acceptingInvitation.current) return
+    acceptingInvitation.current = true
+    void (async () => {
+      try {
+        await completeInvitationSignIn()
+        if (!readCloudSession()) {
+          setMessage('Sign in with the email address that received the invitation to accept workspace access.')
+          acceptingInvitation.current = false
+          return
+        }
+        await acceptWorkspaceInvitation(invitationLink.id, invitationLink.token)
+        forgetInvitationLink()
+        window.history.replaceState(null, '', window.location.pathname)
+        setReloadKey((value) => value + 1)
+        setMessage('Invitation accepted. The team workspace is now in your workspace list.')
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'The invitation could not be accepted.')
+        acceptingInvitation.current = false
+      }
+    })()
+  }, [userId, searchParams])
+  const selectedOrganization = organizations.find((organization) => organization.id === cloudSync.workspaceId && organization.kind === 'team')
+  const canManageSelected = Boolean(selectedOrganization && /^(owner|admin)$/.test(selectedOrganization.role))
+  useEffect(() => {
+    if (!selectedOrganization) return
+    let current = true
+    void Promise.all([
+      listWorkspaceMembers(selectedOrganization.id),
+      canManageSelected ? listWorkspaceInvitations(selectedOrganization.id) : Promise.resolve([]),
+    ])
+      .then(([members, invitations]) => { if (current) setMemberState({ organizationId: selectedOrganization.id, members, invitations }) })
+      .catch((error) => { if (current) setMessage(error instanceof Error ? error.message : 'Workspace members could not be loaded.') })
+    return () => { current = false }
+  }, [selectedOrganization, canManageSelected, reloadKey])
   useEffect(() => {
     // Older unscoped local data is only ever inspected inside a signed-in account context.
     if (!userId) return
@@ -292,6 +339,58 @@ export function WorkspacePage() {
                 <Button size="sm" variant="ghost" onClick={downloadReport}><Download className="size-3.5" />Export coaching report</Button>
               </div>
             </Card>
+
+            {selectedOrganization ? (
+              <Card className="p-5 sm:p-6" data-workspace-members={selectedOrganization.id}>
+                <SectionHeader eyebrow="Team access" title={`Members · ${selectedOrganization.name}`} headingLevel="h2" description="Invite by email. The person must accept the email and sign in with that same address before access is granted." />
+                {canManageSelected ? <form className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto]" onSubmit={(event) => {
+                  event.preventDefault()
+                  void run(async () => {
+                    await inviteWorkspaceMember(selectedOrganization.id, inviteEmail, inviteRole)
+                    setInviteEmail('')
+                    setReloadKey((value) => value + 1)
+                    setMessage('Invitation email sent. Membership will be added after the invitee signs in with the invited email and accepts.')
+                  })
+                }}>
+                  <input aria-label="Invite email" type="email" required maxLength={320} value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="name@example.com" className="h-10 min-w-0 rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" />
+                  <select aria-label="Invitation role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as 'analyst' | 'coach')} className="h-10 rounded-lg border border-line bg-canvas/70 px-3 text-[12px] text-ink">
+                    <option value="analyst">Analyst (read-only)</option>
+                    <option value="coach">Coach (editor)</option>
+                  </select>
+                  <Button type="submit" disabled={busy || !inviteEmail.trim()}><UserPlus className="size-3.5" />Send invitation</Button>
+                </form> : null}
+                {canManageSelected ? <p className="mt-2 text-[10px] leading-5 text-ink-muted">Analysts can view sessions, squads and formations and use Tactical Analyst. Coaches can also edit shared coaching data. Neither role can manage members or workspace settings.</p> : null}
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                  {canManageSelected ? <section>
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">Active members</h3>
+                    <ul className="mt-2 space-y-2">
+                      {(memberState?.organizationId === selectedOrganization.id ? memberState.members : []).map((member) => (
+                        <li key={member.user_id} className="flex items-center justify-between rounded-lg border border-line p-2.5 text-[11px]">
+                          <span className="min-w-0 truncate text-ink-muted">{member.user_id === userId ? `${(session?.user.email ?? member.display_name) || member.user_id} · you` : (member.email ?? member.display_name) || member.user_id}</span>
+                          <Badge tone={member.role === 'owner' || member.role === 'admin' ? 'gold' : 'neutral'}>{member.role}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  </section> : null}
+                  <section>
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">Pending invitations</h3>
+                    <ul className="mt-2 space-y-2">
+                      {(memberState?.organizationId === selectedOrganization.id ? memberState.invitations.filter((invitation) => invitation.delivered_at) : []).map((invitation) => (
+                        <li key={invitation.id} className="flex items-center justify-between gap-2 rounded-lg border border-line p-2.5 text-[11px]">
+                          <span className="min-w-0"><span className="block truncate text-ink">{invitation.email}</span><span className="text-ink-subtle">{invitation.role === 'analyst' ? 'Analyst (read-only)' : 'Coach (editor)'}</span></span>
+                          <Button size="sm" variant="ghost" aria-label={`Cancel invitation for ${invitation.email}`} disabled={busy} onClick={() => void run(async () => {
+                            await cancelWorkspaceInvitation(invitation.id)
+                            setReloadKey((value) => value + 1)
+                            setMessage(`Invitation for ${invitation.email} cancelled.`)
+                          })}><X className="size-3.5" />Cancel</Button>
+                        </li>
+                      ))}
+                      {memberState?.organizationId === selectedOrganization.id && memberState.invitations.length === 0 ? <li className="text-[11px] text-ink-subtle">No pending invitations.</li> : null}
+                    </ul>
+                  </section>
+                </div>
+              </Card>
+            ) : null}
 
             {cloudSync.review ? (
               <Card className="border-gold-300/20 p-5 sm:p-6">

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import migration from '../../../../supabase/migrations/202612190002_private_account_workspaces.sql?raw'
+import invitationMigration from '../../../../supabase/migrations/202612200001_workspace_invitations.sql?raw'
 
 /**
  * Static regression checks for the additive RLS migration. These do NOT execute
@@ -153,5 +154,43 @@ describe('private workspace RLS migration (static)', () => {
     expect(squashed).toContain('revokeallonfunctionpublic.tg_is_org_member(uuid)frompublic,anon;')
     expect(squashed).toContain('grantexecuteonfunctionpublic.tg_is_org_member(uuid)toauthenticated;')
     expect(flat).not.toMatch(/grant\s+execute\s+on\s+function\s+[^;]+\s+to\s+(anon|public)/i)
+  })
+})
+
+describe('workspace invitation migration (static)', () => {
+  const flatInvitations = invitationMigration.replace(/--[^\n]*/g, ' ').replace(/\s+/g, ' ').trim()
+
+  it('keeps email-bound invitation secrets inaccessible to browser roles', () => {
+    expect(flatInvitations).toContain("check (role in ('coach', 'analyst'))")
+    expect(flatInvitations).toContain('alter table public.workspace_invitations enable row level security;')
+    expect(flatInvitations).toContain('revoke all on table public.workspace_invitations from public, anon, authenticated;')
+    expect(flatInvitations).toContain('grant select (id, organization_id, email, role, invited_by, created_at, expires_at, delivered_at) on public.workspace_invitations to authenticated;')
+    expect(flatInvitations).not.toMatch(/grant\s+[^;]*\bto\s+(anon|public)\b/i)
+    expect(flatInvitations).toContain('token_hash text not null')
+    expect(flatInvitations).toContain('create policy workspace_invitation_select_admin on public.workspace_invitations for select to authenticated using (public.tg_is_team_org(organization_id));')
+  })
+
+  it('applies the editor role to legacy project writes as well as shared snapshots', () => {
+    expect(flatInvitations).toContain('create policy project_insert_member_owner on public.projects')
+    expect(flatInvitations).toContain('owner_id = (select auth.uid()) and public.tg_can_edit_workspace(organization_id)')
+    expect(flatInvitations).toContain('create policy project_update_editor on public.projects for update to authenticated using (public.tg_can_edit_workspace(organization_id)) with check (public.tg_can_edit_workspace(organization_id));')
+    expect(flatInvitations).toContain('create policy project_delete_editor on public.projects for delete to authenticated using (public.tg_can_edit_workspace(organization_id));')
+    expect(flat).toContain("m.role in ('owner', 'admin', 'coach')")
+    expect(flat).not.toContain("m.role in ('owner', 'admin', 'coach', 'analyst')")
+  })
+
+  it('accepts only a delivered, unexpired one-use invite matching the confirmed auth email', () => {
+    expect(flatInvitations).toContain('lower(actor.email) is distinct from invitation.email')
+    expect(flatInvitations).toContain('invitation.token_hash is distinct from invitation_hash')
+    expect(flatInvitations).toContain('invitation.expires_at <= now() or invitation.delivered_at is null')
+    expect(flatInvitations).toContain('select * into invitation from public.workspace_invitations where id = invitation_id for update;')
+    expect(flatInvitations).toContain('delete from public.workspace_invitations where id = invitation.id;')
+    expect(flatInvitations).toContain('grant execute on function public.tg_accept_workspace_invitation(uuid, text) to authenticated;')
+  })
+
+  it('provides analysis only to analyst, coach, owner and admin memberships', () => {
+    expect(flatInvitations).toContain("m.role in ('owner', 'admin', 'coach', 'analyst')")
+    expect(flatInvitations).toContain('grant execute on function public.tg_can_analyze_workspace(uuid) to authenticated;')
+    expect(flatInvitations).toContain('revoke all on function public.tg_cancel_workspace_invitation(uuid) from public, anon, authenticated;')
   })
 })
