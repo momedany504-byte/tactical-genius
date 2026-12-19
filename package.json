@@ -17,6 +17,7 @@
     "smoke:phase6": "node scripts/smoke-phase6.mjs",
     "smoke:phase7": "node scripts/smoke-phase7.mjs",
     "smoke:phase8": "node scripts/smoke-phase8.mjs",
+    "smoke:performance": "node scripts/smoke-performance.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

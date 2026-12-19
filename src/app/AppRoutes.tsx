@@ -12,12 +12,12 @@ import { LibraryPage } from '@/features/library/LibraryPage'
 import { SimulatorPage } from '@/features/simulator/SimulatorPage'
 import { AnalystPage } from '@/features/analyst/AnalystPage'
 import { WorkspacePage } from '@/features/workspace/WorkspacePage'
+import { PerformancePage } from '@/features/performance/PerformancePage'
 
 /**
- * Route table. The dashboard, Tactical Studio, Squads & Players and Formations
- * routes are live where implemented; remaining planned destinations render an
- * honest planned-module page inside the same application shell, and unknown
- * paths fall through to a designed 404.
+ * Implemented product modules render inside the shared application shell;
+ * remaining planned destinations show their honest status, and unknown paths
+ * fall through to a designed 404.
  */
 export function AppRoutes() {
   return (
@@ -32,6 +32,8 @@ export function AppRoutes() {
         <Route path="simulator" element={<SimulatorPage />} />
         <Route path="analyst" element={<AnalystPage />} />
         <Route path="workspace" element={<WorkspacePage />} />
+        <Route path="performance" element={<PerformancePage />} />
+        <Route path="performance-analysis" element={<PerformancePage />} />
         {PLANNED_MODULES.map((module) => (
           <Route
             key={module.id}

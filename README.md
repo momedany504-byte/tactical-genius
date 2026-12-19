@@ -71,7 +71,8 @@ Future modules remain clearly labelled **Planned** until they are genuinely func
 | `/library` | Tactical Library | **Live — Phase 5 complete** |
 | `/simulator` | Match Simulator | **Live — Phase 6 complete** |
 | `/analyst` | AI Tactical Analyst | **Live — Phase 7 complete** |
-| `/performance` | Performance Analysis | Planned — Phase 7–8 |
+| `/performance` | Performance Analysis | **Live — saved runs and coach-entered data** |
+| `/performance-analysis` | Performance Analysis alias | **Live** |
 | `/workspace` | Coach Workspace | **Live — Phase 8 verification in progress** |
 | any other path | Not found (404) | Live |
 

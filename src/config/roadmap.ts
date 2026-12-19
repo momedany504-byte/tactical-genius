@@ -88,7 +88,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     phase: 8,
     code: 'P8',
     title: 'Professional workspace & launch',
-    scope: 'Supabase auth, database and RLS, team collaboration, sharing, performance and deployment.',
+    scope: 'Supabase auth, database and RLS, team collaboration, sharing and deployment.',
     status: 'current',
     statusLabel: 'Current build',
     targetLabel: 'Live now · Phase 8',

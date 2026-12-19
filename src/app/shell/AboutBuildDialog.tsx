@@ -22,11 +22,11 @@ const INCLUDED = [
   'Studio lineups with draggable 3D player tokens, bench swaps, captains and label modes',
   'Eight tactical drawing kinds, player/team instructions, keyboard shortcuts and grouped undo/redo',
   'Local autosave, session management, reusable libraries, JSON projects, PNG export and deterministic simulation',
-  'Honest planned-module views and a filterable nine-phase delivery roadmap',
+  'Rule-based simulation, grounded analysis, saved-run performance summaries and a filterable nine-phase delivery roadmap',
 ] as const
 
 const NOT_INCLUDED =
-  'Match simulation, AI analysis, authentication and cloud sync.'
+  'Live cloud deployment and cross-user RLS verification, external match-data imports, invitations, scoped sharing and real-time collaboration.'
 
 export function AboutBuildDialog({ open, onClose }: AboutBuildDialogProps) {
   const { notify } = useToast()
@@ -61,19 +61,18 @@ export function AboutBuildDialog({ open, onClose }: AboutBuildDialogProps) {
     >
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="turf" icon={CircleCheck}>
-          Phase 0–5 live
+          Phases 0–7 complete
         </Badge>
         <Badge tone="gold" icon={Clock}>
-          Next: Phase 6 — match simulation engine
+          Phase 8 in progress · external launch checks pending
         </Badge>
       </div>
 
       <p className="mt-4 text-[13px] leading-6 text-ink-muted">
-        Tactical Genius is delivered in nine gated phases. This build contains the tested technical
-        foundation, the Phase 1 interface shell, the Phase 2 3D multi-format pitch engine and the
-        Phase 3 players, squads &amp; formations workspace, plus Phase 4 tactical drawings, instructions
-        and undo/redo, with Phase 5 local persistence, project exports and Phase 6 rule-based simulation. Every later module stays clearly labelled
-        as planned until it is genuinely functional.
+        Tactical Genius is delivered in nine gated phases. Phases 0–7 are complete, including the
+        multi-format studio, local project management, deterministic simulation, grounded analysis and
+        saved-run performance summaries. Phase 8 adds the local-first Coach Workspace; live cloud and
+        hosting checks still need operator configuration.
       </p>
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">

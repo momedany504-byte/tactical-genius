@@ -60,11 +60,12 @@ const VIEWPORTS = [
 const ACTIVE_VIEWPORTS = VIEWPORTS.filter((item) => !process.env.SMOKE_VIEWPORT || item.name === process.env.SMOKE_VIEWPORT)
 if (ACTIVE_VIEWPORTS.length === 0) throw new Error('SMOKE_VIEWPORT must be desktop, laptop, tablet or mobile')
 
-const PLANNED_ROUTES = [
-  { path: '/simulator', label: 'Match Simulator', phase: 'Phase 6' },
-  { path: '/analyst', label: 'AI Tactical Analyst', phase: 'Phase 7' },
-  { path: '/performance', label: 'Performance Analysis', phase: 'Phase 7–8' },
-  { path: '/workspace', label: 'Coach Workspace', phase: 'Phase 8' },
+const LIVE_ROUTES = [
+  { path: '/simulator', label: 'Match Simulator' },
+  { path: '/analyst', label: 'AI Tactical Analyst' },
+  { path: '/performance', label: 'Performance Analysis' },
+  { path: '/performance-analysis', label: 'Performance Analysis' },
+  { path: '/workspace', label: 'Coach Workspace' },
 ]
 
 const DASHBOARD_TITLE = 'Tactical Genius — Football Intelligence Platform'
@@ -387,11 +388,11 @@ async function runViewport(viewport) {
     check((await p1.textContent()).includes('Complete'), 'P1 should be marked Complete')
     check((await p2.textContent()).includes('Complete'), 'P2 should be marked Complete')
     check((await p3.textContent()).includes('Complete'), 'P3 should be marked Complete')
-    check((await page.locator('[data-phase="P5"]').textContent()).includes('Current build'), 'P5 should be current')
-    check((await page.locator('[data-phase="P5"]').textContent()).includes('Live now · Phase 5'), 'P5 should state it is live now')
+    check((await page.locator('[data-phase="P8"]').textContent()).includes('Current build'), 'P8 should be current')
+    check((await page.locator('[data-phase="P8"]').textContent()).includes('Live now · Phase 8'), 'P8 should state it is in progress')
     const heroText = await hero.innerText()
-    check(heroText.includes('Phases 0–5 live'), 'hero should report Phases 0–5 live')
-    check(heroText.includes('Next: Phase 6'), 'hero should name the next planned phase')
+    check(heroText.includes('Phases 0–7 complete'), 'hero should report completed phases')
+    check(heroText.includes('Phase 8'), 'hero should identify Phase 8 as in progress')
     screenshots.push(await snapshot(page, `dashboard-${viewport.name}`))
   })
 
@@ -465,7 +466,7 @@ async function runViewport(viewport) {
       `roadmap count should read "Showing 1 of 9 phases" (got "${countText}")`,
     )
 
-    await status.selectOption('complete')
+    await status.selectOption('planned')
     check(
       await page.getByRole('heading', { name: 'No phases match those filters' }).isVisible(),
       'empty filter state should show',
@@ -478,11 +479,11 @@ async function runViewport(viewport) {
     await status.selectOption('current')
     check((await list.count()) === 1, 'status filter "current" should match one phase')
     const currentText = await list.first().innerText()
-    check(currentText.includes('Data & project management'), 'current filter should return P5')
+    check(currentText.includes('Professional workspace & launch'), 'current filter should return P8')
     check(currentText.includes('Current build'), 'current filter should show the current-build label')
 
     await status.selectOption('complete')
-    check((await list.count()) === 5, 'status filter "complete" should match P0 through P4')
+    check((await list.count()) === 8, 'status filter "complete" should match P0 through P7')
 
     await status.selectOption('all')
     await search.fill('pitch')
@@ -1007,20 +1008,25 @@ async function runViewport(viewport) {
     )
   })
 
-  await step('planned module sibling navigation', async () => {
+  await step('live module sibling navigation', async () => {
     await page.goto(urlFor('/simulator'), { waitUntil: 'networkidle' })
     await page.evaluate(() => document.fonts.ready)
     await settle(page, 350)
     check(
-      (await page.title()) === 'Match Simulator (Planned) — Tactical Genius',
+      (await page.title()) === 'Match Simulator — Tactical Genius',
       `simulator title mismatch "${await page.title()}"`,
     )
-    await page.getByRole('link', { name: /Next planned module/ }).click()
+    if (isDesktopNav) {
+      await page.locator('[data-sidebar] a[href="/analyst"]').click()
+    } else {
+      await page.getByRole('button', { name: 'Open navigation' }).click()
+      await page.locator('#mobile-navigation a[href="/analyst"]').click()
+    }
     await page.getByRole('heading', { level: 1, name: 'AI Tactical Analyst' }).waitFor()
     check(new URL(page.url()).pathname === '/analyst', 'next planned module link should open /analyst')
     check(
-      (await page.locator('main').innerText()).includes('Planned · Phase 7'),
-      'analyst page should be labelled Planned · Phase 7',
+      !(await page.locator('main').innerText()).includes('Not built yet'),
+      'analyst page should not show a planned placeholder',
     )
     await page.goBack()
     await page.getByRole('heading', { level: 1, name: 'Match Simulator' }).waitFor()
@@ -1168,10 +1174,10 @@ async function runViewport(viewport) {
     await dialog.waitFor({ state: 'visible' })
     await settle(page, 300)
     const dialogText = await dialog.innerText()
-    check(dialogText.includes('v0.6.0 · Phase 5'), 'About dialog should show version and phase')
+    check(dialogText.includes('v0.9.0 · Phase 8'), 'About dialog should show current version and phase')
     check(dialogText.includes('Live 3D Tactical Studio'), 'About dialog should list the live 3D studio')
-    check(dialogText.includes('Phase 0–5 live'), 'About dialog should report Phases 0–5 live')
-    check(dialogText.includes('Next: Phase 6'), 'About dialog should name the next phase')
+    check(dialogText.includes('Phases 0–7 complete'), 'About dialog should report completed phases')
+    check(dialogText.includes('Phase 8 in progress'), 'About dialog should report Phase 8 in progress')
     check(
       !dialogText.includes('3D rendering, player or squad editing'),
       'About dialog should no longer list 3D rendering as not included',
@@ -1191,12 +1197,12 @@ async function runViewport(viewport) {
     if (/copied/i.test(toastText)) {
       const clipboardText = await page.evaluate(() => navigator.clipboard.readText())
       check(
-        clipboardText.includes('Tactical Genius v0.6.0 — Phase 5'),
-        'clipboard should contain the Phase 5 build summary',
+        clipboardText.includes('Tactical Genius v0.9.0 — Phase 8: Professional Workspace & Launch'),
+        'clipboard should contain the current build summary',
       )
       check(
-        clipboardText.includes('Live modules: Dashboard, Tactical Studio, Sessions, Squads, Formations, Tactical Library.'),
-        'clipboard build summary should list all six live modules',
+        clipboardText.includes('Live modules: Dashboard, Tactical Studio, Sessions, Squads, Formations, Tactical Library, Match Simulator, AI Tactical Analyst, Performance Analysis, Coach Workspace.'),
+        'clipboard build summary should list all live modules',
       )
     }
     await toast.getByRole('button', { name: 'Dismiss notification' }).click()
@@ -1234,8 +1240,8 @@ async function runViewport(viewport) {
     check(formatsTop >= 0 && formatsTop < viewport.height, 'hash link should scroll the studio formats section into view')
   })
 
-  await step('direct planned route loads', async () => {
-    for (const route of PLANNED_ROUTES) {
+  await step('direct live route loads', async () => {
+    for (const route of LIVE_ROUTES) {
       const errorsBefore = consoleErrors.length
       await page.goto(urlFor(route.path), { waitUntil: 'networkidle' })
       await page.evaluate(() => document.fonts.ready)
@@ -1252,14 +1258,8 @@ async function runViewport(viewport) {
         info.h1s.length === 1 && info.h1s[0] === route.label,
         `${route.path} h1 should be "${route.label}", got ${JSON.stringify(info.h1s)}`,
       )
-      check(info.title === `${route.label} (Planned) — Tactical Genius`, `${route.path} title mismatch: "${info.title}"`)
-      check(info.text.includes(`Planned · ${route.phase}`), `${route.path} should show badge "Planned · ${route.phase}"`)
-      check(
-        info.text.includes(`Not built yet — arriving in ${route.phase}`),
-        `${route.path} should explain it is not built yet`,
-      )
-      check(info.text.includes('What this module will deliver'), `${route.path} should list planned scope`)
-      check(info.text.includes('Already in place'), `${route.path} should list existing foundation`)
+      check(info.title === `${route.label} — Tactical Genius`, `${route.path} title mismatch: "${info.title}"`)
+      check(!info.text.includes('Not built yet'), `${route.path} should not show a planned placeholder`)
       check(
         info.overflow <= 1,
         `${route.path} horizontal overflow ${info.overflow}px (${info.scrollWidth} > ${info.clientWidth}) at ${viewport.width}px`,
@@ -1268,7 +1268,7 @@ async function runViewport(viewport) {
         consoleErrors.length === errorsBefore,
         `${route.path} logged console errors: ${consoleErrors.slice(errorsBefore).join(' | ')}`,
       )
-      check(info.text.includes('View full roadmap'), `${route.path} should link back to the roadmap`)
+      check((await page.locator('[data-sidebar] a').count()) > 0, `${route.path} should retain navigation chrome`)
     }
   })
 

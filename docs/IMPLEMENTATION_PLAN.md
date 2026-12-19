@@ -68,7 +68,7 @@ Estimates are planning ranges for one experienced full-stack/3D developer, assum
 2. Build the shell: persistent left sidebar (collapsible, responsive drawer on mobile), top bar with session/workspace context, page header, content canvas, keyboard/focus skip link.
 3. Navigation sections:
    - Workspace: Dashboard, Tactical Studio (route reserved; honest "arrives in Phase 2" state), Sessions, Squads, Formations, Tactical Library (planned).
-   - Intelligence: Match Simulator (Live — Phase 6), AI Tactical Analyst (Live — Phase 7), Performance Analysis (Planned — Phase 7/8).
+   - Intelligence: Match Simulator (Live — Phase 6), AI Tactical Analyst (Live — Phase 7), Performance Analysis (Live — saved simulation and coach-entered data).
    - Organisation: Coach Workspace (Planned — Phase 8).
    - Each planned route renders a designed, honest status view with what will arrive and why it is not interactive yet. No fake charts, metrics, or buttons that do nothing.
 4. Build reusable UI primitives: Button, IconButton, Badge/Pill, Card/Panel, SectionHeader, Tabs, Dialog/Sheet, Dropdown menu, TextField/Select, EmptyState, Toast, Tooltip. Keep accessible names, focus states, keyboard behaviour.

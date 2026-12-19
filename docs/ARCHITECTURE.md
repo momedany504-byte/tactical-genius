@@ -251,7 +251,8 @@ Route table (top-level layout route `AppShell`; all children render inside its `
 | `/library` | Tactical Library | Live — Phase 5 complete | Shared local squad/formation library |
 | `/simulator` | Match Simulator | Live — Phase 6 complete | Deterministic rule-based rehearsal |
 | `/analyst` | AI Tactical Analyst | Live — Phase 7 complete | Grounded facts and validated server analysis |
-| `/performance` | Performance Analysis | Planned — Phase 7–8 | Planned page |
+| `/performance` | Performance Analysis | Live | Saved simulation passing, zone and workload analysis |
+| `/performance-analysis` | Performance Analysis | Live alias | Same module route |
 | `/workspace` | Coach Workspace | Live — Phase 8 in progress | Local-first account and project migration controls |
 | `*` | Not found | — | Designed 404 inside the shell |
 

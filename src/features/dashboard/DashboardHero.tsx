@@ -20,7 +20,10 @@ const HERO_STEPS: readonly HeroStep[] = [
   { code: 'P2', label: '3D multi-format pitch engine', state: 'complete', meta: 'Complete' },
   { code: 'P3', label: 'Players, squads & formations', state: 'complete', meta: 'Complete' },
   { code: 'P4', label: 'Tactical editing system', state: 'complete', meta: 'Complete' },
-  { code: 'P5', label: 'Data & project management', state: 'current', meta: 'Live now' },
+  { code: 'P5', label: 'Data & project management', state: 'complete', meta: 'Complete' },
+  { code: 'P6', label: 'Match simulation engine', state: 'complete', meta: 'Complete' },
+  { code: 'P7', label: 'AI tactical intelligence', state: 'complete', meta: 'Complete' },
+  { code: 'P8', label: 'Professional workspace & launch', state: 'current', meta: 'In progress' },
 ]
 
 const STEP_STYLES: Record<HeroStepState, string> = {
@@ -55,11 +58,10 @@ export function DashboardHero() {
           </h1>
 
           <p className="mt-5 max-w-xl text-pretty text-[14px] leading-7 text-ink-muted sm:text-[15px]">
-            The command centre, the live 3D studio and squad &amp; formation management are in place:
-            a responsive shell, an accessible design system, three format-accurate environments built
-            from official pitch data, real player rosters and a custom formation editor. Draw tactical
-            plans, set player and team instructions, and undo or redo your edits. Sessions and libraries
-            save locally, with JSON backups and PNG export. Intelligence modules arrive in later phases.
+            Build lineups and tactical plans, rehearse them in the deterministic simulator, and review
+            grounded analysis and saved-run performance summaries. Sessions and libraries save locally,
+            with JSON backups, PNG export and an optional cloud workspace whose live deployment is still
+            being verified.
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-2.5">
@@ -75,12 +77,12 @@ export function DashboardHero() {
           <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-ink-subtle">
             <span className="inline-flex items-center gap-1.5">
               <Check className="size-3.5 text-turf-300" strokeWidth={2.2} aria-hidden="true" />
-              Phases 0–5 live
+              Phases 0–7 complete
             </span>
             <span className="hidden h-3.5 w-px bg-line sm:block" aria-hidden="true" />
             <span className="inline-flex items-center gap-1.5">
               <Clock className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
-              Next: Phase 6 — match simulation engine (planned)
+              Phase 8 — professional workspace &amp; launch in progress
             </span>
           </div>
         </div>

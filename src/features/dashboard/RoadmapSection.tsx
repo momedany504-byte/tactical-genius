@@ -53,7 +53,7 @@ export function RoadmapSection() {
           id="roadmap-heading"
           eyebrow="Delivery roadmap"
           title="One phase at a time. Every phase reviewed."
-          description="Phases 0–5 are live in this build. Phases 6–8 are planned and arrive only after review — every planned module stays clearly labelled until then."
+          description="Phases 0–7 are complete. Phase 8 is in progress while live cloud and launch checks are pending."
           actions={
             <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-ink-subtle" aria-label="Status legend">
               {LEGEND.map((item) => (
@@ -113,7 +113,7 @@ export function RoadmapSection() {
             compact
             icon={Search}
             title="No phases match those filters"
-            description="Try a different keyword or reset the status filter to see all nine phases."
+            description="Try another keyword or reset the filters to see all nine phases."
             action={
               <Button variant="secondary" size="sm" onClick={resetFilters}>
                 Reset filters
@@ -124,9 +124,8 @@ export function RoadmapSection() {
       )}
 
       <div className="border-t border-line/80 px-5 py-4 text-[11.5px] leading-5 text-ink-subtle sm:px-6">
-        Planned modules — Match Simulator, AI Tactical Analyst,
-        Performance Analysis and Coach Workspace — are not interactive yet. No simulated statistics,
-        fake players or AI insights are shown anywhere in this build.
+        Performance Analysis uses completed saved simulations; external match-data imports are not connected.
+        Match Simulator, AI Tactical Analyst and Coach Workspace are live. No sample metrics or fabricated AI insights are shown.
       </div>
     </section>
   )

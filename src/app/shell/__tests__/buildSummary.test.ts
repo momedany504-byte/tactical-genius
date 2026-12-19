@@ -14,11 +14,11 @@ describe('build summary', () => {
 
   it('lists the live modules and names every planned module with its phase', () => {
     const liveLine = summary.split('\n')[1]
-    expect(liveLine).toBe('Live modules: Dashboard, Tactical Studio, Sessions, Squads, Formations, Tactical Library, Match Simulator, AI Tactical Analyst, Coach Workspace.')
+    expect(liveLine).toBe('Live modules: Dashboard, Tactical Studio, Sessions, Squads, Formations, Tactical Library, Match Simulator, AI Tactical Analyst, Performance Analysis, Coach Workspace.')
     for (const module of PLANNED_MODULES) {
       expect(summary).toContain(`${module.label} (${module.targetPhase})`)
     }
-    expect(PLANNED_MODULES.length).toBe(MODULES.length - 9)
+    expect(PLANNED_MODULES.length).toBe(MODULES.length - 10)
   })
 
   it('summarises roadmap counts that add up to nine phases', () => {

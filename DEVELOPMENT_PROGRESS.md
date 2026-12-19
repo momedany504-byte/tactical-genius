@@ -1,7 +1,7 @@
 # Tactical Genius — Development Progress
 
 **Last updated:** 2026-12-18
-**Current status:** Phases 6–7 complete (v0.7.0–v0.8.0); Phase 8 — Professional Workspace & Launch implemented locally, external cloud launch verification pending.
+**Current status:** Phases 6–7 complete (v0.7.0–v0.8.0); Phase 8 — Professional Workspace & Launch implemented locally, external cloud launch verification pending. Performance Analysis is live for saved simulation runs and coach-entered data.
 **Next phase:** Complete the Phase 8 external Supabase and hosting gates when project credentials are available. No further product phase is planned.
 
 > This file is updated after every phase and is the source of truth for what actually works. Planned modules are not functional until listed under "Completed phases" / "Implemented features".
@@ -79,6 +79,12 @@ The `/workspace` route now provides explicit local-only mode, sign-up/sign-in/si
 **Repository gate: PASS.** `cmd /c npm run check` passed typecheck, lint, 244 tests across 33 files and production build. `cmd /c npm run smoke:phase8` passed 40 browser checks on development and 40 on production preview across desktop, laptop, tablet and mobile. Updated Phase 7 workflow runs also passed 36 checks per environment. The Phase 8 checks cover unconfigured local mode, absence of cloud requests, project/report downloads, offline status, no horizontal overflow and no console errors. All four viewport screenshots were reviewed. The existing 971.74 kB lazy Studio chunk warning remains; Phase 8 did not close a bundle-size budget.
 
 **Launch gate remains open.** No Supabase project, credentials, deployed AI function, hosting account or second-user test identities are available in this workspace. Therefore live auth, migration/restore against Postgres, RLS isolation between tenants, invite delivery, shared library/storage behavior, live production deployment, and Chrome/Edge/Firefox comparison have not been verified. Invite delivery, scoped sharing links, cloud library sync, Storage uploads, Realtime collaboration and offline write queues are not implemented. The shipped migration is a reviewable starting schema and must be applied and tested in an operator-owned project before production use. Phase 8 remains in progress until those gates pass; there is no Phase 9 to advance to.
+
+### Performance Analysis module implementation (2026-12-18)
+
+`/performance` and `/performance-analysis` now open the live Performance Analysis page. It loads completed saved runs from the simulation IndexedDB store and reproduces their versioned engine outputs, then aggregates pass completion, saved drawing zone-entry events and participant distance. Equal-duration runs can be compared by team and metric. The page separately labels coach-entered squad attributes and distinguishes active session, format, squad and formation context from simulated output. With no saved run or imported dataset, it shows empty states with direct links to Match Simulator and Tactical Studio; no external dataset importer is currently configured. The HTML coaching report uses the shared download service and contains only local project counts and saved run output.
+
+Browser verification exercises both empty and populated states: it creates real squads in an isolated browser context, assigns those squads in Studio, saves two equal-duration runs, compares their outputs and downloads the report. The responsive check covers desktop, laptop, tablet and mobile. The general suite retains the existing route and shell regressions; focused phase suites cover Simulator, Analyst and Workspace.
 
 ### Phase 5 completion report (2026-12-18)
 
