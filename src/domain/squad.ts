@@ -43,6 +43,8 @@ export interface Squad {
   formatScope: SquadFormatScope
   players: Player[]
   notes: string
+  /** Optional coaching principles used as context for analysis requests. */
+  teamPrinciples?: string
   createdAt: ISODateString
   updatedAt: ISODateString
 }

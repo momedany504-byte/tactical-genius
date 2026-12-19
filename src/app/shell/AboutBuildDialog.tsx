@@ -1,4 +1,4 @@
-import { CircleCheck, Clock, Copy, Database, ShieldCheck } from 'lucide-react'
+import { CircleCheck, Copy, ShieldCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
@@ -24,9 +24,6 @@ const INCLUDED = [
   'Local autosave, session management, reusable libraries, JSON projects, PNG export and deterministic simulation',
   'Rule-based simulation, grounded analysis, saved-run performance summaries and a filterable nine-phase delivery roadmap',
 ] as const
-
-const NOT_INCLUDED =
-  'Live cloud deployment and cross-user RLS verification, external match-data imports, invitations, scoped sharing and real-time collaboration.'
 
 export function AboutBuildDialog({ open, onClose }: AboutBuildDialogProps) {
   const { notify } = useToast()
@@ -63,9 +60,6 @@ export function AboutBuildDialog({ open, onClose }: AboutBuildDialogProps) {
         <Badge tone="turf" icon={CircleCheck}>
           Phases 0–7 complete
         </Badge>
-        <Badge tone="gold" icon={Clock}>
-          Phase 8 in progress · external launch checks pending
-        </Badge>
       </div>
 
       <p className="mt-4 text-[13px] leading-6 text-ink-muted">
@@ -91,18 +85,6 @@ export function AboutBuildDialog({ open, onClose }: AboutBuildDialogProps) {
           </ul>
         </section>
 
-        <section className="rounded-xl border border-line bg-canvas/45 p-4">
-          <h3 className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
-            <Database className="size-4 text-ink-subtle" strokeWidth={1.8} aria-hidden="true" />
-            Not in this build
-          </h3>
-          <p className="mt-3 text-[12px] leading-5 text-ink-muted">{NOT_INCLUDED}</p>
-          <p className="mt-3 border-t border-line/80 pt-3 text-[11.5px] leading-5 text-ink-subtle">
-            Session and library data are saved in this browser using IndexedDB. Nothing is uploaded.
-            Check save status and keep JSON backups; browser storage can be cleared or unavailable.
-            Planned modules contain no placeholder charts, fake players or canned AI insights.
-          </p>
-        </section>
       </div>
 
       <section className="mt-4 rounded-xl border border-line bg-canvas/45 p-4">

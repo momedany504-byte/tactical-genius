@@ -237,7 +237,7 @@ export function SquadsPage() {
                 })}
               </ul>
               <p className="mt-2 border-t border-line/70 px-1.5 pb-1 pt-2.5 text-[10.5px] leading-4 text-ink-subtle">
-                Squads autosave in this browser and are shared by all sessions. Check save status in Sessions and export JSON for a backup.
+                Squads autosave in this browser and are shared by all sessions.
               </p>
             </Card>
 

@@ -32,7 +32,7 @@ export function SessionsPage() {
   const filtered = sessions.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt))
   return <div className="mx-auto max-w-[1240px] space-y-5 p-4 sm:p-6" data-sessions-page="">
     <h1 className="text-2xl font-semibold text-ink">Sessions</h1>
-    <p className="text-sm text-ink-muted">Your sessions and reusable libraries save in this browser. Export JSON for a portable backup.</p>
+    <p className="text-sm text-ink-muted">Your sessions and reusable libraries save in this browser.</p>
     <ProjectStatus />
     <Card className="p-4"><form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (createProjectSession(name, description, format)) { setName(''); setDescription(''); setError('') } else setError('Enter a name (up to 200 characters). The library supports up to 500 sessions.') }}>
       <TextField label="Session name" value={name} onChange={setName} maxLength={200} data-session-name="" />

@@ -49,7 +49,7 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
         temperature: 0,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: `Return one JSON object with this exact structure: {"schemaVersion":1,"analysisId":"string","createdAt":"ISO-8601 timestamp","provider":{"model":"string","version":"string"},"disclaimer":"string","findings":[{"id":"string","category":"spatial-weakness|positioning|defensive-gap|pressing-structure|transition|set-up-suggestion","severity":"info|low|medium|high","title":"string","explanation":"string","recommendation":"string","evidence":[{"kind":"player|slot|drawing|fact|workspace","id":"an id from the supplied payload","label":"string"}],"assumptions":["string"]}],"facts":[]}. Use only supplied entities and evidence IDs; do not invent player names, figures, or events. Keep findings evidence-linked, state uncertainty in assumptions, and return an empty findings array when evidence is insufficient. The server replaces facts with the original validated numeric facts and supplies trusted analysis metadata.` },
+          { role: 'system', content: `Return one JSON object with this exact structure: {"schemaVersion":1,"analysisId":"string","createdAt":"ISO-8601 timestamp","provider":{"model":"string","version":"string"},"disclaimer":"string","findings":[{"id":"string","category":"spatial-weakness|positioning|defensive-gap|pressing-structure|transition|set-up-suggestion","severity":"info|low|medium|high","title":"string","explanation":"string","recommendation":"string","evidence":[{"kind":"player|slot|drawing|fact|workspace","id":"an id from the supplied payload","label":"string"}],"assumptions":["string"]}],"facts":[]}. The payload language is the required response language: write every human-readable field, including disclaimer, titles, explanations, recommendations, evidence labels and assumptions, entirely in that language. For Arabic, use natural, complete Arabic. Preserve player names, position abbreviations and numeric values exactly as supplied. Analyze only the supplied workspace evidence. Rank actionable findings by tactical importance; explain the observed pattern, why it matters, likely trade-offs, and a specific adjustment or coaching action. Cite evidence IDs for every finding. Use team principles as coaching intent: assess alignment and explain conflicts, without treating principles as proof of what happened. Distinguish a configured workspace from simulation output and real-match evidence: simulation evidence describes only that simulation, and workspace structure alone is not evidence of match events or outcomes. State missing information and uncertainty in assumptions. Never invent names, metrics, events, causes, or outcomes. Return no findings when evidence cannot support a useful conclusion. The server replaces facts with the original validated numeric facts and supplies trusted analysis metadata.` },
           { role: 'user', content: JSON.stringify(payload) },
         ],
       }),
@@ -83,7 +83,9 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
       provider: { model: env.AI_PROVIDER_MODEL, version: typeof actualModel === 'string' && actualModel ? actualModel : env.AI_PROVIDER_MODEL },
       disclaimer: typeof providerResult.disclaimer === 'string' && providerResult.disclaimer.trim()
         ? providerResult.disclaimer
-        : 'AI-generated decision support based only on the supplied workspace evidence. Verify findings before acting.',
+        : analysisPayload.language === 'ar'
+          ? 'يستند هذا التحليل إلى أدلة مساحة العمل المقدمة فقط.'
+          : 'This analysis uses only the supplied workspace evidence.',
       findings: providerResult.findings,
       facts: analysisPayload.facts,
     }, analysisEvidenceIds(analysisPayload), analysisPayload.facts)

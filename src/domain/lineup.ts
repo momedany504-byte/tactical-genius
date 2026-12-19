@@ -34,6 +34,7 @@ export interface SquadDraft {
   colors: TeamColors
   formatScope: SquadFormatScope
   notes: string
+  teamPrinciples?: string
 }
 
 export interface SquadDraftErrors {
@@ -42,6 +43,7 @@ export interface SquadDraftErrors {
   colors?: string
   formatScope?: string
   notes?: string
+  teamPrinciples?: string
 }
 
 export function validateSquadDraft(
@@ -79,6 +81,7 @@ export function validateSquadDraft(
   if (!validScope) errors.formatScope = 'Choose a valid format scope.'
 
   if (draft.notes.length > 300) errors.notes = 'Notes must be 300 characters or fewer.'
+  if ((draft.teamPrinciples?.length ?? 0) > 1000) errors.teamPrinciples = 'Team principles must be 1000 characters or fewer.'
 
   return { valid: Object.keys(errors).length === 0, errors }
 }

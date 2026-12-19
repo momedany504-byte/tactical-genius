@@ -29,6 +29,7 @@ export type SquadDraft = {
   colors: { primary: string; secondary: string; goalkeeper: string }
   formatScope: SquadFormatScope
   notes: string
+  teamPrinciples: string
 }
 
 export type PlayerDraft = {
@@ -101,6 +102,7 @@ export function emptySquadDraft(): SquadDraft {
     colors: { ...DEFAULT_HOME_COLORS },
     formatScope: 'all',
     notes: '',
+    teamPrinciples: '',
   }
 }
 
@@ -128,6 +130,7 @@ export function buildSquadDraft(
     colors: { ...squad.colors },
     formatScope: squad.formatScope,
     notes: squad.notes,
+    teamPrinciples: squad.teamPrinciples ?? '',
   }
 }
 

@@ -182,6 +182,7 @@ describe('squad library transitions', () => {
         shortName: 'crm',
         colors: AWAY_COLORS,
         notes: '  Press high  ',
+        teamPrinciples: '  Protect the centre  ',
       },
       LATER,
     )
@@ -189,6 +190,7 @@ describe('squad library transitions', () => {
     expect(saved.name).toBe('Crimson')
     expect(saved.shortName).toBe('CRM')
     expect(saved.notes).toBe('Press high')
+    expect(saved.teamPrinciples).toBe('Protect the centre')
     expect(saved.colors).toEqual(AWAY_COLORS)
     expect(saved.updatedAt).toBe(LATER)
     expect(saved.players).toBe(state.squads[0]!.players)

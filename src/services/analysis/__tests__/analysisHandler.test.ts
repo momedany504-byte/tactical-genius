@@ -66,4 +66,36 @@ describe('analysis provider request', () => {
     expect(serializedLog).not.toContain(supabaseToken)
     expect(serializedLog).not.toContain('Bearer ')
   })
+
+  it('requests complete Arabic analysis when Arabic is selected', async () => {
+    const payload = { schemaVersion: 1, sessionId: 'session-1', language: 'ar', workspace: { id: 'workspace-1' }, teamPrinciples: [{ squadName: 'First Team', principles: 'Protect the centre' }], facts: [] }
+    const arabicResponse = {
+      disclaimer: 'يستند هذا التحليل إلى أدلة مساحة العمل المقدمة فقط.',
+      findings: [{ id: 'finding-1', category: 'positioning', severity: 'medium', title: 'تباعد بين الخطوط', explanation: 'تظهر المسافة في الإعداد المقدم.', recommendation: 'قرّب خط الوسط من الدفاع.', evidence: [{ kind: 'workspace', id: 'workspace-1', label: 'مساحة العمل' }], assumptions: ['لا تتوفر بيانات أحداث المباراة.'] }],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      if (String(input).endsWith('/auth/v1/user')) return new Response('{}', { status: 200 })
+      return new Response(JSON.stringify({ model: 'configured-model', choices: [{ message: { content: JSON.stringify(arabicResponse) } }] }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const response = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    }), {
+      AI_PROVIDER_URL: 'https://provider.example.test/chat/completions',
+      AI_PROVIDER_API_KEY: 'provider-key',
+      AI_PROVIDER_MODEL: 'configured-model',
+      SUPABASE_URL: 'https://supabase.example.test',
+      SUPABASE_ANON_KEY: 'anon-key',
+    })
+
+    expect(response.status).toBe(200)
+    const result = await response.json()
+    expect(result.findings[0].title).toBe('تباعد بين الخطوط')
+    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as { messages: Array<{ role: string; content: string }> }
+    expect(body.messages[0]?.content).toContain('entirely in that language')
+    expect(body.messages[0]?.content).toContain('natural, complete Arabic')
+    expect(body.messages[1]?.content).toBe(JSON.stringify(payload))
+  })
 })

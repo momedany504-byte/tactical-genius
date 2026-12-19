@@ -32,6 +32,7 @@ export interface SquadDraft {
   colors: TeamColors
   formatScope: SquadFormatScope
   notes: string
+  teamPrinciples?: string
 }
 
 export interface PlayerDraft {
@@ -51,6 +52,7 @@ export function squadToDraft(squad: Squad): SquadDraft {
     colors: { ...squad.colors },
     formatScope: squad.formatScope,
     notes: squad.notes,
+    teamPrinciples: squad.teamPrinciples ?? '',
   }
 }
 
@@ -90,6 +92,7 @@ export function squadFromDraft(
     formatScope: draft.formatScope,
     players,
     notes: draft.notes.trim(),
+    teamPrinciples: draft.teamPrinciples?.trim() ?? '',
     createdAt: now,
     updatedAt: now,
   }
@@ -153,6 +156,7 @@ export function addSquad(
       attributes: { ...player.attributes },
     })),
     notes: squad.notes.trim(),
+    teamPrinciples: squad.teamPrinciples?.trim() ?? '',
     updatedAt: now,
   }
   return { ...state, squads: [...state.squads, clean] }
@@ -176,6 +180,7 @@ export function updateSquad(
     colors: { ...draft.colors },
     formatScope: draft.formatScope,
     notes: draft.notes.trim(),
+    teamPrinciples: draft.teamPrinciples?.trim() ?? '',
     updatedAt: now,
   }
   const withSquad: StudioState = {

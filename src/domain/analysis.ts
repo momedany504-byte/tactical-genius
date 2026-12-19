@@ -43,6 +43,8 @@ export interface AnalysisPayload {
   format: MatchFormatId
   workspace: unknown
   facts: TacticalFact[]
+  language?: 'en' | 'ar'
+  teamPrinciples?: { squadName: string; principles: string }[]
   runSummary?: unknown
 }
 

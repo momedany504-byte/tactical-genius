@@ -201,7 +201,7 @@ export function StudioInspector({ format, workspace, quality, metrics }: StudioI
         </ul>
         <p className="mt-3 border-t border-line/70 pt-2.5 text-[11px] leading-5 text-ink-subtle">
           Sessions, squads, formations, lineups and drawings autosave locally. Check the toolbar's
-          save status before closing; export JSON to keep a portable backup. Camera changes are temporary.
+          save status before closing. Camera changes are temporary.
         </p>
       </Card>
 

@@ -58,7 +58,7 @@ export function EditorToolbar() {
       <span className="text-[10px] text-ink-subtle">Ctrl/Cmd+Z · Shift+Z or Ctrl+Y</span>
     </div>
     <p role="status" className="mt-2.5 text-[11.5px] leading-5 text-ink-muted">{message ?? EDITOR_TOOLS.find((item) => item.id === tool)?.hint}</p>
-    <p className="mt-1 text-[10.5px] text-ink-subtle">Up to 200 drawings; zones support 64 corners. Export JSON to keep a portable backup.</p>
+    <p className="mt-1 text-[10.5px] text-ink-subtle">Up to 200 drawings; zones support 64 corners.</p>
     <ConfirmDialog open={confirmClear} title="Clear all drawings?" description={`Remove all ${count} drawings from this ${MATCH_FORMATS[format].name} workspace. You can undo this action.`}
       confirmLabel="Clear drawings" confirmDataAttr="confirm-clear-drawings"
       onClose={() => setConfirmClear(false)} onConfirm={() => { clear(); setConfirmClear(false) }} />

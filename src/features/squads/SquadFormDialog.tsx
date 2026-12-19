@@ -179,6 +179,22 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
           />
           <p className="text-[11px] leading-4 text-ink-subtle">{draft.notes.length}/300 characters</p>
         </div>
+        <details className="rounded-xl border border-line/80 bg-canvas/35 p-3" data-team-principles-settings="">
+          <summary className="cursor-pointer text-[12px] font-semibold text-ink">Team principles (optional)</summary>
+          <p className="mt-2 text-[11px] leading-4 text-ink-subtle">Describe the ideas your team wants to follow. These can guide analysis when enabled.</p>
+          <textarea
+            aria-label="Team principles"
+            value={draft.teamPrinciples}
+            rows={4}
+            maxLength={1000}
+            onChange={(event) => patch({ teamPrinciples: event.target.value })}
+            placeholder="e.g. Protect the centre, press together after a backwards pass…"
+            data-field="team-principles"
+            className="mt-2 w-full resize-y rounded-lg border border-line bg-canvas/70 px-3 py-2 text-[13px] leading-5 text-ink placeholder:text-ink-subtle focus:border-turf-400/50"
+          />
+          <p className="mt-1 text-[11px] leading-4 text-ink-subtle">{draft.teamPrinciples.length}/1000 characters</p>
+          {show('teamPrinciples') && errors.teamPrinciples ? <p className="mt-1 text-[11px] text-red-300">{errors.teamPrinciples}</p> : null}
+        </details>
       </div>
     </Dialog>
   )

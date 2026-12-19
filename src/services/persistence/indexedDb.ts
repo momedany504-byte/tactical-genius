@@ -22,7 +22,7 @@ export class IndexedDbAdapter implements PersistenceAdapter {
   private open(): Promise<IDBDatabase> {
     if (this.connection) return this.connection
     this.connection = new Promise((resolve, reject) => {
-      if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB is unavailable. Work in memory and export JSON backups; local saving is disabled.')); return }
+      if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB is unavailable. Work in memory; local saving is disabled.')); return }
       let rejected = false
       const opening = indexedDB.open(this.name, 1)
       opening.onupgradeneeded = () => {
