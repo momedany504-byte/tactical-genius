@@ -18,6 +18,22 @@ describe('project persistence boundary', () => {
     expect(parseProjectJson(JSON.stringify(project))).toEqual(project)
     expect(migrateProject(project)).toEqual(project)
   })
+  it('persists optional squad team principles while accepting older squads without them', () => {
+    const withPrinciples = fixture()
+    withPrinciples.data.squads.push({
+      id: 'sqd_principles', name: 'First Team', shortName: 'FST',
+      colors: { primary: '#2FBF7A', secondary: '#0B1F16', goalkeeper: '#F2C14E' },
+      formatScope: 'all', players: [], notes: '', teamPrinciples: 'Protect the centre',
+      createdAt: withPrinciples.savedAt, updatedAt: withPrinciples.savedAt,
+    })
+    expect(validateProject(JSON.parse(JSON.stringify(withPrinciples))).data.squads[0]?.teamPrinciples).toBe('Protect the centre')
+
+    const legacySquad = { ...withPrinciples.data.squads[0]! }
+    delete legacySquad.teamPrinciples
+    const withoutPrinciples = fixture()
+    withoutPrinciples.data.squads.push(legacySquad)
+    expect(validateProject(JSON.parse(JSON.stringify(withoutPrinciples))).data.squads[0]).not.toHaveProperty('teamPrinciples')
+  })
   it('rejects missing nested structures and preserves the raw input', () => {
     const raw = { ...fixture(), data: { sessions: [null] } }
     const before = JSON.stringify(raw)

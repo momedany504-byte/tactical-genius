@@ -25,6 +25,7 @@ const number = (min: number, max: number, integer = false): Validator => (value,
 }
 const choice = (values: readonly unknown[]): Validator => (value, path) => { if (!values.includes(value)) fail(path, 'unsupported value') }
 const nullable = (check: Validator): Validator => (value, path) => { if (value !== null) check(value, path) }
+const optional = (check: Validator): Validator => (value, path) => { if (value !== undefined) check(value, path) }
 const list = (check: Validator, max: number, min = 0): Validator => (value, path) => {
   if (!Array.isArray(value) || value.length < min || value.length > max) fail(path, `expected ${min}–${max} items`)
   value.forEach((item, index) => check(item, `${path}[${index}]`))
@@ -58,7 +59,7 @@ const attributes: Validator = (value, path) => {
   }
 }
 const player = shape({ id, teamId: nullable(id), fullName: text(200, 1), shirtNumber: number(1, 99, true), mainPosition: choice(PLAYER_POSITIONS), secondaryPosition: nullable(choice(PLAYER_POSITIONS)), tacticalRole: text(500), photoUrl: photo, attributes })
-const squad = shape({ id, name: text(200, 1), shortName: text(40, 1), colors, formatScope: choice([...MATCH_FORMAT_IDS, 'all']), players: list(player, 99), notes: text(10000), createdAt: date, updatedAt: date })
+const squad = shape({ id, name: text(200, 1), shortName: text(40, 1), colors, formatScope: choice([...MATCH_FORMAT_IDS, 'all']), players: list(player, 99), notes: text(10000), teamPrinciples: optional(text(1000)), createdAt: date, updatedAt: date })
 const formation = shape({ id, name: text(200, 1), format: choice(MATCH_FORMAT_IDS), description: text(10000), slots: list(shape(slot), 11, 5), isBuiltIn: choice([false]), createdAt: date, updatedAt: date })
 const drawing: Validator = (value, path) => {
   shape({ id, kind: choice(DRAWING_KINDS), points: list(shape(point), 256, 1), style: shape({ color: colour, lineWidthMeters: number(0.05, 1.5), dashed: choice([true, false]), opacity: number(0.1, 1) }), label: nullable(text(240)), team: choice(['home', 'away', null]), createdAt: date })(value, path)
