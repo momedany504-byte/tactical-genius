@@ -1,5 +1,5 @@
 import type { ProjectEnvelope } from '@/services/persistence/project'
-import { validateProject } from '@/services/persistence/validation'
+import { normalizeOfficialPitchMarkings, validateProject } from '@/services/persistence/validation'
 import { parseSavedSimulation } from '@/services/simulation/storage'
 import { DEFAULT_AWAY_COLORS, DEFAULT_HOME_COLORS, DEFAULT_SCENE_DISPLAY, createDefaultTeamTactics, createPitchConfiguration } from '@/domain'
 
@@ -7,7 +7,7 @@ export interface WorkspaceBundle { schemaVersion: 1; project: ProjectEnvelope; s
 export function validateBundle(raw: unknown): WorkspaceBundle {
   const value = raw as WorkspaceBundle | null
   if (!value || value.schemaVersion !== 1 || !Array.isArray(value.simulations) || value.simulations.length > 100) throw new Error('Unsupported workspace backup. Your current work has been kept.')
-  const project = validateProject(value.project)
+  const project = validateProject(normalizeOfficialPitchMarkings(value.project))
   const simulations = value.simulations.map(parseSavedSimulation)
   if (new Set(simulations.map((record) => record.id)).size !== simulations.length) throw new Error('Duplicate simulation records in workspace backup.')
   return structuredClone({ schemaVersion: 1, project, simulations })

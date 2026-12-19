@@ -4,6 +4,7 @@ import {
   TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS,
   TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, DRAWING_KINDS,
   validatePitchConfiguration, validateFormation, validateSquadDraft, validatePlayerDraft,
+  createPitchConfiguration,
 } from '@/domain'
 import type { Formation, MatchFormatId, PitchConfiguration, TacticalDrawing, TeamSetup } from '@/domain'
 import { validDrawing } from '@/domain/drawing'
@@ -161,11 +162,23 @@ export function validateProject(raw: unknown): ProjectEnvelope {
   return parsed
 }
 
+/** Canonicalize official markings from older persisted format definitions before migration or sync. */
+export function normalizeOfficialPitchMarkings(project: ProjectEnvelope): ProjectEnvelope {
+  const normalized = structuredClone(project)
+  for (const session of normalized.data.sessions) {
+    for (const workspace of Object.values(session.workspaces)) {
+      if (!workspace || workspace.pitch.standard !== 'official') continue
+      workspace.pitch.markings = createPitchConfiguration(workspace.format, { standard: 'official' }).markings
+    }
+  }
+  return normalized
+}
+
 /** Version dispatch is explicit. No pre-v1 disk schema shipped; future versions must add a migration here. */
 export function migrateProject(raw: unknown): ProjectEnvelope {
   const version = object(raw, 'project').schemaVersion
   if (version !== 1) fail('schemaVersion', `unsupported version ${String(version)}; keep a raw backup and open it with a compatible app`)
-  return validateProject(raw)
+  return validateProject(normalizeOfficialPitchMarkings(raw as ProjectEnvelope))
 }
 export function parseProjectJson(text: string): ProjectEnvelope {
   if (text.length > 50_000_000) throw new Error('Project exceeds the 50 MB import limit.')

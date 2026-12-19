@@ -4,6 +4,7 @@ import { migrateProject, parseProjectJson, validateProject } from '../validation
 import type { ProjectEnvelope } from '../project'
 import { IndexedDbAdapter } from '../indexedDb'
 import { storageErrorMessage } from '../project'
+import { createPitchConfiguration } from '@/domain'
 
 function fixture(): ProjectEnvelope {
   let state = createInitialStudioState({ sessionId: 'ses_test', now: '2026-12-18T00:00:00.000Z' })
@@ -15,7 +16,7 @@ describe('project persistence boundary', () => {
   it('round-trips all three formats with their original marking families', () => {
     const project = fixture()
     expect(parseProjectJson(JSON.stringify(project))).toEqual(project)
-    expect(migrateProject(project)).toBe(project)
+    expect(migrateProject(project)).toEqual(project)
   })
   it('rejects missing nested structures and preserves the raw input', () => {
     const raw = { ...fixture(), data: { sessions: [null] } }
@@ -41,6 +42,20 @@ describe('project persistence boundary', () => {
     const other = fixture()
     other.data.sessions[0]!.workspaces['5-a-side']!.format = '11-a-side'
     expect(() => validateProject(other)).toThrow()
+  })
+  it('normalizes legacy official 7-a-side markings when loading a project', () => {
+    const project = fixture()
+    const seven = project.data.sessions[0]!.workspaces['7-a-side']!
+    seven.pitch.markings.penaltyArea = { kind: 'box', depth: 11, width: 20 }
+    seven.pitch.markings.goal.width = 4
+
+    const loaded = migrateProject(project)
+    expect(loaded.data.sessions[0]!.workspaces['7-a-side']!.pitch.markings).toEqual(
+      createPitchConfiguration('7-a-side', { standard: 'official' }).markings,
+    )
+    expect(project.data.sessions[0]!.workspaces['7-a-side']!.pitch.markings.penaltyArea).toEqual({
+      kind: 'box', depth: 11, width: 20,
+    })
   })
   it('rejects malformed drawings and duplicate session ids', () => {
     const project = fixture()

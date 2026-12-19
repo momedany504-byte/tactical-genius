@@ -5,7 +5,7 @@ import { useStudioStore } from './studioStore'
 import { emptyHistory } from './editorHistory'
 import { createId, nowIso } from '@/lib/id'
 import { IndexedDbAdapter } from '@/services/persistence/indexedDb'
-import { migrateProject, validateProject } from '@/services/persistence/validation'
+import { migrateProject, normalizeOfficialPitchMarkings, validateProject } from '@/services/persistence/validation'
 import { reconcileSessions } from '@/services/persistence/reconcile'
 import { storageErrorMessage } from '@/services/persistence/project'
 import type { ProjectData, ProjectEnvelope } from '@/services/persistence/project'
@@ -85,7 +85,7 @@ function cloudAdapterFor(rt: ScopeRuntime) {
       if (rt.storageBlocked || useProjectStore.getState().status === 'error' || useStudioStore.getState().history.group) throw new Error('Finish editing and confirm the device save before syncing. Local recovery data has been kept.')
       if (rt.generation !== rt.persistedGeneration && !await saveProject()) throw new Error('Device storage could not confirm the save. Export a backup before syncing.')
       assertCurrent()
-      return { schemaVersion: 1, project: validateProject(currentProject()), simulations: await readValidSimulationRecords(rt.scope) }
+      return { schemaVersion: 1, project: validateProject(normalizeOfficialPitchMarkings(currentProject())), simulations: await readValidSimulationRecords(rt.scope) }
     },
     install: async (bundle: WorkspaceBundle) => {
       assertCurrent()
