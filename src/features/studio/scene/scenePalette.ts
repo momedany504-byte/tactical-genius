@@ -18,6 +18,12 @@ export interface ScenePalette {
   /** Ground beyond the apron: stadium surround (outdoor) or arena floor (indoor). */
   ground: string
   apron: string
+  stand: string
+  boundary: string
+  boardGlow: string
+  roofGlow: string
+  boardColors: readonly [string, string]
+  seatColors: readonly [string, string, string]
   fieldBands: readonly [string, string]
   line: string
   accent: string
@@ -29,6 +35,7 @@ export interface ScenePalette {
   hemisphereGround: string
   hemisphereIntensity: number
   sunColor: string
+  fillColor: string
   sunIntensity: number
   ambientIntensity: number
   exposure: number
@@ -43,6 +50,12 @@ export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
     fogFar: 380,
     ground: '#0a2017',
     apron: '#1a5e38',
+    stand: '#263a31',
+    boundary: '#10241c',
+    boardGlow: '#194b35',
+    roofGlow: '#d7e9df',
+    boardColors: ['#10251e', '#172c24'],
+    seatColors: ['#244b3a', '#315b45', '#253f3a'],
     fieldBands: ['#1c7442', '#23854c'],
     line: '#f3f8f4',
     accent: '#e8c468',
@@ -54,6 +67,7 @@ export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
     hemisphereGround: '#1f3a2a',
     hemisphereIntensity: 0.55,
     sunColor: '#fff1d6',
+    fillColor: '#a8d7ff',
     sunIntensity: 2.2,
     ambientIntensity: 0.22,
     exposure: 1.05,
@@ -66,6 +80,12 @@ export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
     fogFar: 260,
     ground: '#123121',
     apron: '#2c7f47',
+    stand: '#32433a',
+    boundary: '#15291d',
+    boardGlow: '#275d35',
+    roofGlow: '#e4f0df',
+    boardColors: ['#13281d', '#1b3523'],
+    seatColors: ['#315a3c', '#426447', '#354d42'],
     fieldBands: ['#3b9c56', '#48ad61'],
     line: '#f7fbf8',
     accent: '#e8c468',
@@ -77,6 +97,7 @@ export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
     hemisphereGround: '#2f4d2c',
     hemisphereIntensity: 0.68,
     sunColor: '#fff3d2',
+    fillColor: '#d5eeff',
     sunIntensity: 2.35,
     ambientIntensity: 0.28,
     exposure: 1.08,
@@ -89,6 +110,12 @@ export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
     fogFar: 210,
     ground: '#081a20',
     apron: '#0e3b46',
+    stand: '#1b3035',
+    boundary: '#0b2229',
+    boardGlow: '#1b6973',
+    roofGlow: '#c9edf2',
+    boardColors: ['#0b242c', '#12333b'],
+    seatColors: ['#1d4650', '#285661', '#243c49'],
     fieldBands: ['#b47f45', '#bd8a50'],
     line: '#f5eddc',
     accent: '#e8c468',
@@ -100,6 +127,7 @@ export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
     hemisphereGround: '#3a2a1c',
     hemisphereIntensity: 0.8,
     sunColor: '#fff0d8',
+    fillColor: '#95dce6',
     sunIntensity: 1.95,
     ambientIntensity: 0.32,
     exposure: 1.08,

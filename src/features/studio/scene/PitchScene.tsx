@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useThree } from '@react-three/fiber'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import type { CameraPresetId, DisplayQuality } from '@/config/studio'
+import type { CameraPresetId } from '@/config/studio'
 import { buildPitchPlan } from '@/domain'
 import type {
   EntityId,
@@ -22,17 +22,20 @@ import type { SelectedLineupSlot } from './PlayerTokens'
 import { SceneMetrics } from './SceneMetrics'
 import { TacticalDrawings } from './TacticalDrawings'
 import { SnapshotBridge } from './SnapshotBridge'
+import { Stadium } from './Stadium'
 import { getScenePalette } from './scenePalette'
 import type { CameraTelemetry, RenderMetrics } from './sceneTelemetry'
 import type { SimulationFrame } from '@/domain/simulation'
+import type { SceneRenderBudget } from './renderBudget'
 
 interface SceneLightsProps {
   format: MatchFormatId
   highQuality: boolean
+  shadowMapSize: number
   shadowExtent: number
 }
 
-function SceneLights({ format, highQuality, shadowExtent }: SceneLightsProps) {
+function SceneLights({ format, highQuality, shadowExtent, shadowMapSize }: SceneLightsProps) {
   const palette = getScenePalette(format)
   return (
     <>
@@ -41,12 +44,17 @@ function SceneLights({ format, highQuality, shadowExtent }: SceneLightsProps) {
       />
       <ambientLight intensity={palette.ambientIntensity} />
       <directionalLight
+        position={[shadowExtent * 0.55, shadowExtent * 0.48, -shadowExtent * 0.62]}
+        intensity={0.42}
+        color={palette.fillColor}
+      />
+      <directionalLight
         position={[-shadowExtent * 0.45, shadowExtent * 1.15, shadowExtent * 0.55]}
         intensity={palette.sunIntensity}
         color={palette.sunColor}
         castShadow={highQuality}
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={shadowMapSize}
+        shadow-mapSize-height={shadowMapSize}
         shadow-camera-near={1}
         shadow-camera-far={shadowExtent * 4}
         shadow-camera-left={-shadowExtent}
@@ -65,7 +73,7 @@ export interface PitchSceneProps {
   pitch: PitchConfiguration
   preset: CameraPresetId
   resetNonce: number
-  quality: DisplayQuality
+  renderBudget: SceneRenderBudget
   homeTeam: TeamSetup
   awayTeam: TeamSetup
   homeSquad: Squad | null
@@ -89,7 +97,7 @@ export function PitchScene({
   pitch,
   preset,
   resetNonce,
-  quality,
+  renderBudget,
   homeTeam,
   awayTeam,
   homeSquad,
@@ -111,8 +119,9 @@ export function PitchScene({
     setToneMappingExposure(gl, palette.exposure)
   }, [gl, palette.exposure])
 
-  const shadowExtent =
-    Math.max(plan.dimensions.length, plan.dimensions.width) / 2 + plan.runOff + 5
+  const venueMargin = plan.format === '5-a-side' ? 5 : 7
+  const framingRunOff = plan.runOff + venueMargin
+  const shadowExtent = Math.max(plan.dimensions.length, plan.dimensions.width) / 2 + framingRunOff + 5
 
   const tokenProps = {
     format,
@@ -120,6 +129,7 @@ export function PitchScene({
     selectedSlot,
     dimensions: plan.dimensions,
     controlsRef,
+    shadows: renderBudget.shadows,
     onSelectSlot,
     onMoveSlot,
     simulationPositions: simulationFrame ? Object.fromEntries(simulationFrame.players.map(({ id, x, y }) => [id, { x, y }])) : undefined,
@@ -129,20 +139,26 @@ export function PitchScene({
     <>
       <color attach="background" args={[palette.background]} />
       <fog attach="fog" args={[palette.fogColor, palette.fogNear, palette.fogFar]} />
-      <SceneLights format={format} highQuality={quality === 'high'} shadowExtent={shadowExtent} />
-      <Pitch plan={plan} />
-      <Goals plan={plan} quality={quality} />
+      <SceneLights
+        format={format}
+        highQuality={renderBudget.shadows}
+        shadowMapSize={renderBudget.shadowMapSize}
+        shadowExtent={shadowExtent}
+      />
+      <Pitch plan={plan} textureAnisotropy={renderBudget.textureAnisotropy} />
+      <Stadium plan={plan} shadows={renderBudget.shadows} />
+      <Goals plan={plan} shadows={renderBudget.shadows} textureAnisotropy={renderBudget.textureAnisotropy} />
       <CornerFlags plan={plan} />
       <TacticalDrawings dimensions={plan.dimensions} />
       <PlayerTokens {...tokenProps} side="home" team={homeTeam} squad={homeSquad} />
       <PlayerTokens {...tokenProps} side="away" team={awayTeam} squad={awaySquad} />
-      {simulationFrame ? <SimulationBall position={simulationFrame.ball} length={plan.dimensions.length} width={plan.dimensions.width} /> : null}
+      {simulationFrame ? <SimulationBall position={simulationFrame.ball} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} /> : null}
       <CameraRig
         preset={preset}
         resetNonce={resetNonce}
         dimensions={plan.dimensions}
-        runOff={plan.runOff}
-        goalHeight={plan.goals[0]?.height ?? 2}
+        runOff={framingRunOff}
+        goalHeight={Math.max(plan.goals[0]?.height ?? 2, 4.2)}
         controlsRef={controlsRef}
         onCameraChange={onCameraChange}
       />
@@ -152,8 +168,8 @@ export function PitchScene({
   )
 }
 
-function SimulationBall({ position, length, width }: { position: { x: number; y: number }; length: number; width: number }) {
-  return <mesh position={[position.x - length / 2, 0.24, position.y - width / 2]} castShadow>
+function SimulationBall({ position, length, width, shadows }: { position: { x: number; y: number }; length: number; width: number; shadows: boolean }) {
+  return <mesh position={[position.x - length / 2, 0.24, position.y - width / 2]} castShadow={shadows}>
     <sphereGeometry args={[0.34, 12, 10]} />
     <meshStandardMaterial color="#f8faf8" roughness={0.34} />
   </mesh>

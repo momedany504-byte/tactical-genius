@@ -49,6 +49,7 @@ interface PlayerTokensProps {
   onSelectSlot: (side: TeamSide, slotId: EntityId) => void
   onMoveSlot: (side: TeamSide, slotId: EntityId, point: NormalizedPoint) => void
   simulationPositions?: Readonly<Record<string, { x: number; y: number }>>
+  shadows: boolean
 }
 
 interface TokenResources {
@@ -83,6 +84,7 @@ export function PlayerTokens({
   onSelectSlot,
   onMoveSlot,
   simulationPositions,
+  shadows,
 }: PlayerTokensProps) {
   const [hoveredSlotId, setHoveredSlotId] = useState<EntityId | null>(null)
   const { startDrag } = useTokenDrag({ controlsRef, dimensions, onMoveSlot })
@@ -206,6 +208,7 @@ export function PlayerTokens({
             figures={figures}
             resources={resources}
             materials={materials}
+            shadows={shadows}
             onPointerDown={handlePointerDown}
             onHoverStart={handleHoverStart}
               onHoverEnd={handleHoverEnd}
@@ -230,6 +233,7 @@ interface PlayerTokenProps {
   figures: { outfield: ReturnType<typeof createPlayerFigureGeometry>; goalkeeper: ReturnType<typeof createPlayerFigureGeometry> }
   resources: TokenResources
   materials: TokenMaterials
+  shadows: boolean
   onPointerDown: (event: ThreeEvent<PointerEvent>, slotId: EntityId) => void
   onHoverStart: (slotId: EntityId) => void
   onHoverEnd: (slotId: EntityId) => void
@@ -249,6 +253,7 @@ function PlayerToken({
   figures,
   resources,
   materials,
+  shadows,
   onPointerDown,
   onHoverStart,
   onHoverEnd,
@@ -263,7 +268,7 @@ function PlayerToken({
   return (
     <>
       <group position={[world.x, 0, world.z]}>
-        <mesh geometry={figure} material={materials.figure} />
+        <mesh geometry={figure} material={materials.figure} castShadow={shadows} />
         {isCaptain ? <mesh geometry={resources.band} material={materials.gold} /> : null}
         {selected ? (
           <mesh geometry={resources.selectRing}>

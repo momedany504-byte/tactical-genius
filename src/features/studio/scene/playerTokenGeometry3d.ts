@@ -3,9 +3,12 @@ import {
   Color,
   CylinderGeometry,
   Float32BufferAttribute,
+  Matrix4,
+  Quaternion,
   RingGeometry,
   SphereGeometry,
   TorusGeometry,
+  Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
@@ -15,7 +18,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
  * BufferGeometry so each token costs one draw call in the scene.
  */
 
-const TWO_PI = Math.PI * 2
 const HEAD_COLOR = '#e8c4a2'
 const CAPTAIN_GOLD = '#f2c14e'
 
@@ -37,22 +39,55 @@ function translate(geometry: BufferGeometry, x: number, y: number, z: number): B
   return geometry
 }
 
+function limb(
+  start: Vector3,
+  end: Vector3,
+  startRadius: number,
+  endRadius: number,
+  color: string,
+): BufferGeometry {
+  const direction = new Vector3().subVectors(end, start)
+  const geometry = new CylinderGeometry(endRadius, startRadius, direction.length(), 8, 1)
+  const midpoint = new Vector3().addVectors(start, end).multiplyScalar(0.5)
+  const rotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.clone().normalize())
+  geometry.applyMatrix4(new Matrix4().compose(midpoint, rotation, new Vector3(1, 1, 1)))
+  return paint(geometry, color)
+}
+
 /**
- * Low-poly stylised player figure: shorts-coloured base and lower body,
- * shirt-coloured torso and rounded shoulders, neutral head. Total height is
- * about 2.05 m before the floating DOM label.
+ * Shared low-poly footballer: tapered shirt, separate shorts and limbs, boots,
+ * and a small head. All body parts merge into one kit-coloured draw call.
  */
 export function createPlayerFigureGeometry(shirtColor: string, shortsColor: string): BufferGeometry {
-  const base = paint(translate(new CylinderGeometry(0.6, 0.72, 0.15, 14), 0, 0.075, 0), shortsColor)
-  const shorts = paint(translate(new CylinderGeometry(0.32, 0.47, 0.52, 12), 0, 0.41, 0), shortsColor)
-  const torso = paint(translate(new CylinderGeometry(0.42, 0.33, 0.82, 12), 0, 1.01, 0), shirtColor)
-  const shoulders = paint(new SphereGeometry(0.42, 12, 5, 0, TWO_PI, 0, Math.PI / 2), shirtColor)
-  shoulders.scale(1, 0.56, 1)
-  translate(shoulders, 0, 1.4, 0)
-  const head = paint(translate(new SphereGeometry(0.27, 12, 8), 0, 1.8, 0), HEAD_COLOR)
+  const base = paint(translate(new CylinderGeometry(0.25, 0.31, 0.065, 10), 0, 0.04, 0), shortsColor)
+  const shorts = paint(translate(new CylinderGeometry(0.225, 0.275, 0.27, 10), 0, 0.82, 0), shortsColor)
+  const torso = paint(translate(new CylinderGeometry(0.19, 0.27, 0.59, 10), 0, 1.245, 0), shirtColor)
+  const shoulderShape = new SphereGeometry(1, 10, 7)
+  shoulderShape.scale(0.29, 0.17, 0.205)
+  const shoulders = paint(translate(shoulderShape, 0, 1.48, 0), shirtColor)
+  const neck = paint(translate(new CylinderGeometry(0.075, 0.085, 0.12, 8), 0, 1.59, 0), HEAD_COLOR)
+  const head = paint(translate(new SphereGeometry(0.19, 10, 7), 0, 1.79, 0), HEAD_COLOR)
+  const parts: BufferGeometry[] = [base, shorts, torso, shoulders, neck, head]
 
-  const merged = mergeGeometries([base, shorts, torso, shoulders, head], false)
-  for (const part of [base, shorts, torso, shoulders, head]) part.dispose()
+  for (const sign of [-1, 1]) {
+    const hip = new Vector3(sign * 0.12, 0.7, 0)
+    const knee = new Vector3(sign * 0.145, 0.39, 0.015)
+    const ankle = new Vector3(sign * 0.17, 0.12, 0.025)
+    parts.push(limb(hip, knee, 0.095, 0.075, shortsColor))
+    parts.push(limb(knee, ankle, 0.075, 0.055, HEAD_COLOR))
+    const bootShape = new SphereGeometry(1, 8, 6)
+    bootShape.scale(0.12, 0.065, 0.17)
+    parts.push(paint(translate(bootShape, sign * 0.17, 0.07, 0.095), shortsColor))
+
+    const shoulder = new Vector3(sign * 0.23, 1.43, 0)
+    const elbow = new Vector3(sign * 0.34, 1.18, 0.015)
+    const wrist = new Vector3(sign * 0.32, 0.94, 0.08)
+    parts.push(limb(shoulder, elbow, 0.105, 0.08, shirtColor))
+    parts.push(limb(elbow, wrist, 0.075, 0.055, HEAD_COLOR))
+  }
+
+  const merged = mergeGeometries(parts, false)
+  for (const part of parts) part.dispose()
   if (!merged) throw new Error('Unable to build the player token geometry.')
   merged.computeBoundingSphere()
   return merged

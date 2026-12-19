@@ -10,6 +10,7 @@ import { buildFieldBands, getScenePalette } from './scenePalette'
 
 interface PitchProps {
   plan: PitchPlan
+  textureAnisotropy: number
 }
 
 /**
@@ -17,9 +18,12 @@ interface PitchProps {
  * playing surface and all regulation markings. Every layer is a single merged
  * mesh so the whole pitch costs five draw calls.
  */
-export function Pitch({ plan }: PitchProps) {
+export function Pitch({ plan, textureAnisotropy }: PitchProps) {
   const palette = getScenePalette(plan.format)
-  const texture = useMemo(() => createSurfaceTexture(plan.format === '5-a-side'), [plan.format])
+  const texture = useMemo(
+    () => createSurfaceTexture(plan.format === '5-a-side', textureAnisotropy),
+    [plan.format, textureAnisotropy],
+  )
 
   const geometries = useMemo(() => {
     const { dimensions } = plan

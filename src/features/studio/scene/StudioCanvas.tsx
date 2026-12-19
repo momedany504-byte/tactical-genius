@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { RefreshCw, TriangleAlert, WifiOff } from 'lucide-react'
 import { ACESFilmicToneMapping } from 'three'
@@ -19,6 +19,7 @@ import { SceneErrorBoundary } from './SceneErrorBoundary'
 import type { CameraTelemetry, RenderMetrics } from './sceneTelemetry'
 import type { SimulationFrame } from '@/domain/simulation'
 import { detectWebGLSupport } from './webgl'
+import { detectRenderDeviceProfile, getSceneRenderBudget } from './renderBudget'
 
 export interface StudioCanvasProps {
   format: MatchFormatId
@@ -120,6 +121,8 @@ export default function StudioCanvas({
   const [remountKey, setRemountKey] = useState(0)
   const [contextLost, setContextLost] = useState(false)
   const [camera, setCamera] = useState<CameraTelemetry | null>(null)
+  const deviceProfile = useMemo(() => detectRenderDeviceProfile(), [])
+  const renderBudget = useMemo(() => getSceneRenderBudget(quality, deviceProfile), [deviceProfile, quality])
 
   const reloadScene = useCallback(() => {
     setContextLost(false)
@@ -167,9 +170,9 @@ export default function StudioCanvas({
           <Canvas
             // 'percentage' maps to THREE.PCFShadowMap; R3F's boolean/soft modes
             // still request the removed PCFSoftShadowMap in three r187.
-            shadows={quality === 'high' ? 'percentage' : false}
-            dpr={quality === 'high' ? [1, 2] : 1}
-            gl={{ antialias: true, powerPreference: 'high-performance', alpha: false, stencil: false }}
+            shadows={renderBudget.shadows ? 'percentage' : false}
+            dpr={renderBudget.pixelRatio}
+            gl={{ antialias: renderBudget.shadows, powerPreference: 'high-performance', alpha: false, stencil: false }}
             camera={{ fov: CAMERA_FOV_DEG, near: 0.5, far: 900, position: [0, 60, 90] }}
             onCreated={({ gl }) => {
               gl.toneMapping = ACESFilmicToneMapping
@@ -182,7 +185,7 @@ export default function StudioCanvas({
               pitch={pitch}
               preset={preset}
               resetNonce={resetNonce}
-              quality={quality}
+              renderBudget={renderBudget}
               homeTeam={homeTeam}
               awayTeam={awayTeam}
               homeSquad={homeSquad}

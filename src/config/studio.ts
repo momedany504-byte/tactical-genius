@@ -63,7 +63,7 @@ export const DISPLAY_QUALITY_OPTIONS: readonly DisplayQualityDefinition[] = [
   {
     id: 'high',
     label: 'High fidelity',
-    description: 'Shadows, full lighting and device pixel ratio up to 2×.',
+    description: 'Richer lighting and shadows on capable devices; phones automatically cap detail.',
   },
   {
     id: 'performance',

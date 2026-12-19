@@ -80,9 +80,9 @@ export function createBandedSurfaceGeometry(
 }
 
 /** Small local procedural grain tile; its subtle contrast adds surface detail at negligible render cost. */
-export function createSurfaceTexture(indoor: boolean): CanvasTexture | null {
+export function createSurfaceTexture(indoor: boolean, anisotropy = 4): CanvasTexture | null {
   if (typeof document === 'undefined') return null
-  const size = 128
+  const size = 256
   const canvas = document.createElement('canvas')
   canvas.width = size
   canvas.height = size
@@ -102,11 +102,27 @@ export function createSurfaceTexture(indoor: boolean): CanvasTexture | null {
       context.fillRect(random() * size, random() * size, 1 + random() * 3, 1)
     }
   } else {
-    for (let index = 0; index < 1150; index += 1) {
-      const alpha = 0.012 + random() * 0.035
-      context.fillStyle = random() > 0.5 ? `rgba(8,40,18,${alpha})` : `rgba(225,255,224,${alpha * 0.55})`
-      const width = 1 + Math.floor(random() * 2)
-      context.fillRect(random() * size, random() * size, width, 1)
+    for (let index = 0; index < 2600; index += 1) {
+      const alpha = 0.035 + random() * 0.085
+      context.strokeStyle = random() > 0.52
+        ? `rgba(7,34,16,${alpha})`
+        : `rgba(230,255,226,${alpha * 0.58})`
+      context.lineWidth = 0.45 + random() * 0.8
+      const x = random() * size
+      const y = random() * size
+      const bladeLength = 1.5 + random() * 5
+      const lean = (random() - 0.5) * 2.2
+      context.beginPath()
+      context.moveTo(x, y)
+      context.lineTo(x + lean, y - bladeLength)
+      context.stroke()
+    }
+    for (let index = 0; index < 240; index += 1) {
+      const alpha = 0.018 + random() * 0.035
+      context.fillStyle = `rgba(12,31,16,${alpha})`
+      context.beginPath()
+      context.ellipse(random() * size, random() * size, 1 + random() * 4, 0.8 + random() * 2.5, random() * TWO_PI, 0, TWO_PI)
+      context.fill()
     }
   }
   const texture = new CanvasTexture(canvas)
@@ -114,7 +130,7 @@ export function createSurfaceTexture(indoor: boolean): CanvasTexture | null {
   texture.wrapS = RepeatWrapping
   texture.wrapT = RepeatWrapping
   texture.colorSpace = SRGBColorSpace
-  texture.anisotropy = 4
+  texture.anisotropy = anisotropy
   texture.needsUpdate = true
   return texture
 }
@@ -419,7 +435,7 @@ export function createGoalNetGeometry(plan: PitchPlan): BufferGeometry {
  * Procedural net texture: one grid cell per tile so UVs expressed in net cells
  * repeat correctly on every goal panel. Returns null outside the browser.
  */
-export function createNetTexture(): CanvasTexture | null {
+export function createNetTexture(anisotropy = 4): CanvasTexture | null {
   if (typeof document === 'undefined') return null
   const size = 64
   const canvas = document.createElement('canvas')
@@ -436,7 +452,7 @@ export function createNetTexture(): CanvasTexture | null {
   texture.wrapS = RepeatWrapping
   texture.wrapT = RepeatWrapping
   texture.colorSpace = SRGBColorSpace
-  texture.anisotropy = 4
+  texture.anisotropy = anisotropy
   texture.needsUpdate = true
   return texture
 }

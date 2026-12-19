@@ -17,6 +17,7 @@ import type { MatchFormatId, SessionWorkspace } from '@/domain'
 import { cn } from '@/lib/cn'
 import { formatDimensions, formatNumber } from '@/lib/format'
 import { useStudioStore } from '@/store'
+import { useLanguage } from '@/services/localization'
 import { LineupCard } from './LineupCard'
 import type { RenderMetrics } from './scene/sceneTelemetry'
 import { SelectedSlotCard } from './SelectedSlotCard'
@@ -70,6 +71,7 @@ interface StudioInspectorProps {
  * Panels that belong to later phases stay clearly marked as planned.
  */
 export function StudioInspector({ format, workspace, quality, metrics }: StudioInspectorProps) {
+  const { t } = useLanguage()
   const setPitchStandard = useStudioStore((state) => state.setPitchStandard)
   const setDisplayQuality = useStudioStore((state) => state.setDisplayQuality)
   const sessionName = useStudioStore((state) => state.session.name)
@@ -142,11 +144,13 @@ export function StudioInspector({ format, workspace, quality, metrics }: StudioI
               active={quality === option.id}
               onClick={() => setDisplayQuality(option.id)}
             >
-              {option.label}
+              {t(option.label)}
             </SegmentButton>
           ))}
         </div>
-        <p className="mt-2.5 text-[11.5px] leading-5 text-ink-subtle">{qualityOption?.description}</p>
+        <p className="mt-2.5 text-[11.5px] leading-5 text-ink-subtle">
+          {qualityOption ? t(qualityOption.description) : null}
+        </p>
       </Card>
 
       <Card className="p-4">
