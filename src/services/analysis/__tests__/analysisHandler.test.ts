@@ -9,7 +9,8 @@ describe('analysis provider request', () => {
     const providerKey = 'provider-test-secret'
     const supabaseToken = 'supabase-user-test-secret'
     const payload = { schemaVersion: 1, facts: [] }
-    const providerError = `provider rejected request; key=${providerKey}; auth=Bearer ${supabaseToken}`
+    const providerErrorPrefix = `provider rejected request; key=${providerKey}; auth=Bearer ${supabaseToken}; `
+    const providerError = `${providerErrorPrefix}${'x'.repeat(1400)}`
     const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
       String(input).endsWith('/auth/v1/user')
         ? new Response('{}', { status: 200 })
@@ -34,7 +35,12 @@ describe('analysis provider request', () => {
     )
 
     expect(result.status).toBe(502)
-    expect(await result.json()).toEqual({ error: 'provider_error' })
+    const errorBody = await result.json()
+    expect(errorBody).toMatchObject({ error: 'provider_error', status: 400 })
+    expect(errorBody.detail).toContain('provider rejected request; key=[REDACTED]; auth=[REDACTED]')
+    expect(errorBody.detail).toHaveLength(1200)
+    expect(JSON.stringify(errorBody)).not.toContain(providerKey)
+    expect(JSON.stringify(errorBody)).not.toContain(supabaseToken)
 
     const [providerUrl, providerInit] = fetchMock.mock.calls[1] ?? []
     expect(providerUrl).toBe(endpoint)
@@ -53,10 +59,10 @@ describe('analysis provider request', () => {
     expect(body.messages.map(({ role }) => role)).toEqual(['system', 'user'])
     expect(body.messages[1]?.content).toBe(JSON.stringify(payload))
 
-    expect(log).toHaveBeenCalledWith('Analysis provider returned an error response', {
+    expect(log).toHaveBeenCalledWith('Analysis provider returned an error response', expect.objectContaining({
       status: 400,
-      responseText: 'provider rejected request; key=[REDACTED]; auth=[REDACTED]',
-    })
+      responseText: expect.stringContaining('provider rejected request; key=[REDACTED]; auth=[REDACTED]'),
+    }))
     const serializedLog = JSON.stringify(log.mock.calls)
     expect(serializedLog).not.toContain(providerKey)
     expect(serializedLog).not.toContain(supabaseToken)

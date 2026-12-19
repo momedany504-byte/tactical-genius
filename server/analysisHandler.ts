@@ -62,11 +62,12 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     for (const secret of [env.AI_PROVIDER_API_KEY, env.SUPABASE_ANON_KEY, authorization]) {
       if (secret) providerErrorText = providerErrorText.replaceAll(secret, '[REDACTED]')
     }
+    const detail = providerErrorText.slice(0, 1200)
     console.error('Analysis provider returned an error response', {
       status: response.status,
       responseText: providerErrorText.slice(0, 4000),
     })
-    return json({ error: 'provider_error' }, 502)
+    return json({ error: 'provider_error', status: response.status, detail }, 502)
   }
   let provider: unknown
   try { provider = await response.json() } catch { return json({ error: 'provider_invalid_json' }, 502) }
