@@ -131,7 +131,7 @@ export function InstructionHelp({ instruction }: { instruction: PlayerDuty | Pla
           maxHeight: position ? `${position.maxHeight}px` : '72dvh',
           visibility: position ? 'visible' : 'hidden',
         }}
-        className="tg-fade-in z-[100] overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-3 text-start text-[12px] font-normal leading-6 text-ink shadow-panel [overflow-wrap:anywhere]"
+        className="tg-fade-in z-[100] overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-3 text-start text-[12px] font-normal leading-6 text-ink shadow-panel break-words"
       >
         <div className="flex items-start justify-end">
           <button
