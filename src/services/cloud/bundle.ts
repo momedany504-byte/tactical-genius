@@ -1,6 +1,7 @@
 import type { ProjectEnvelope } from '@/services/persistence/project'
 import { validateProject } from '@/services/persistence/validation'
 import { parseSavedSimulation } from '@/services/simulation/storage'
+import { DEFAULT_AWAY_COLORS, DEFAULT_HOME_COLORS, DEFAULT_SCENE_DISPLAY, createDefaultTeamTactics, createPitchConfiguration } from '@/domain'
 
 export interface WorkspaceBundle { schemaVersion: 1; project: ProjectEnvelope; simulations: unknown[] }
 export function validateBundle(raw: unknown): WorkspaceBundle {
@@ -20,6 +21,28 @@ function canonical(value: unknown): unknown {
 export function sameBundle(a: WorkspaceBundle, b: WorkspaceBundle): boolean {
   const normalized = (bundle: WorkspaceBundle) => canonical({ project: bundle.project.data, simulations: [...bundle.simulations].sort((left, right) => String((left as { id: string }).id).localeCompare(String((right as { id: string }).id))) })
   return JSON.stringify(normalized(a)) === JSON.stringify(normalized(b))
+}
+/** True only for a fresh, untouched starter project; any coach-authored content counts as work. */
+export function hasCoachingData(bundle: WorkspaceBundle): boolean {
+  const { sessions, squads, formations } = bundle.project.data
+  if (squads.length || formations.length || bundle.simulations.length || sessions.length !== 1) return true
+  const [session] = sessions
+  if (!session || session.name !== 'Studio session' || session.description !== 'Tactical workspace') return true
+  return Object.values(session.workspaces).some((workspace) => {
+    if (!workspace) return false
+    const home = workspace.home
+    const away = workspace.away
+    const emptyTeam = (team: typeof home, side: 'home' | 'away') =>
+      team.squadId === null && team.name === (side === 'home' ? 'Home' : 'Away') &&
+      team.shortName === (side === 'home' ? 'HOM' : 'AWY') &&
+      JSON.stringify(team.colors) === JSON.stringify(side === 'home' ? DEFAULT_HOME_COLORS : DEFAULT_AWAY_COLORS) &&
+      team.formationId === null && team.formationName === 'Unassigned' && team.lineup.length === 0 &&
+      team.benchPlayerIds.length === 0 && team.captainId === null &&
+      JSON.stringify(team.tactics) === JSON.stringify(createDefaultTeamTactics())
+    return workspace.drawings.length > 0 || !emptyTeam(home, 'home') || !emptyTeam(away, 'away') ||
+      JSON.stringify(workspace.pitch) !== JSON.stringify(createPitchConfiguration(workspace.format, { standard: 'official' })) ||
+      JSON.stringify(workspace.display) !== JSON.stringify(DEFAULT_SCENE_DISPLAY)
+  })
 }
 export type SyncDecision = 'equal' | 'pull' | 'push' | 'conflict'
 export function decideSync(local: WorkspaceBundle, remote: WorkspaceBundle | null, base: WorkspaceBundle | null, established: boolean): SyncDecision {

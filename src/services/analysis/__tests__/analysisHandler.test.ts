@@ -36,9 +36,7 @@ describe('analysis provider request', () => {
 
     expect(result.status).toBe(502)
     const errorBody = await result.json()
-    expect(errorBody).toMatchObject({ error: 'provider_error', status: 400 })
-    expect(errorBody.detail).toContain('provider rejected request; key=[REDACTED]; auth=[REDACTED]')
-    expect(errorBody.detail).toHaveLength(1200)
+    expect(errorBody).toEqual({ error: 'provider_error' })
     expect(JSON.stringify(errorBody)).not.toContain(providerKey)
     expect(JSON.stringify(errorBody)).not.toContain(supabaseToken)
 

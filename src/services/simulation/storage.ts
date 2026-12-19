@@ -16,6 +16,26 @@ const done = (tx: IDBTransaction): Promise<void> => new Promise((resolve, reject
   tx.onerror = () => reject(tx.error ?? new Error('Simulation storage failed.'))
 })
 let connection: Promise<IDBDatabase> | null = null
+const pendingWrites = new Set<Promise<unknown>>()
+const failedWrites = new Map<string, unknown>()
+function trackWrite<T>(key: string, operation: Promise<T>): Promise<T> {
+  const tracked = operation.then((value) => {
+    if (key === '*') failedWrites.clear()
+    else failedWrites.delete(key)
+    return value
+  }, (error: unknown) => {
+    failedWrites.set(key, error)
+    throw error
+  })
+  pendingWrites.add(tracked)
+  void tracked.finally(() => pendingWrites.delete(tracked)).catch(() => {})
+  return tracked
+}
+/** Wait for simulator saves already started in this page before leaving the account. */
+export async function flushSimulationSaves(): Promise<void> {
+  while (pendingWrites.size) await Promise.all([...pendingWrites])
+  if (failedWrites.size) throw new Error('A simulator save could not be confirmed. Export a scenario backup and retry the save before signing out.')
+}
 function open(): Promise<IDBDatabase> {
   if (connection) return connection
   connection = new Promise((resolve, reject) => {
@@ -47,18 +67,20 @@ export async function readValidSimulationRecords(): Promise<unknown[]> {
   return (await readRawSimulations()).map(parseSavedSimulation)
 }
 /** Replace the library only after the caller has reviewed and confirmed a copy choice. */
-export async function replaceSimulationRecords(rawRecords: unknown[]): Promise<void> {
+export function replaceSimulationRecords(rawRecords: unknown[]): Promise<void> {
   if (!Array.isArray(rawRecords) || rawRecords.length > 100) throw new Error('The shared simulation library is invalid or exceeds 100 records.')
   const records = rawRecords.map(parseSavedSimulation)
   if (new Set(records.map((record) => record.id)).size !== records.length) throw new Error('The shared simulation library contains duplicate scenario IDs.')
-  const db = await open(); const tx = db.transaction('scenarios', 'readwrite'); const complete = done(tx)
-  void complete.catch(() => {})
-  try {
-    const store = tx.objectStore('scenarios')
-    store.clear()
-    for (const record of records) store.put(record)
-    await complete
-  } catch (error) { try { tx.abort() } catch { /* Transaction already failed. */ } throw error }
+  return trackWrite('*', (async () => {
+    const db = await open(); const tx = db.transaction('scenarios', 'readwrite'); const complete = done(tx)
+    void complete.catch(() => {})
+    try {
+      const store = tx.objectStore('scenarios')
+      store.clear()
+      for (const record of records) store.put(record)
+      await complete
+    } catch (error) { try { tx.abort() } catch { /* Transaction already failed. */ } throw error }
+  })())
 }
 export function parseSavedSimulation(raw: unknown): SavedRecord {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Saved scenario is damaged. Export the raw backup before recovering.')
@@ -86,21 +108,25 @@ export async function loadSimulation(id: string): Promise<SavedSimulation> {
   // Store the complete inputs and engine version; regenerate identical frames on demand.
   return { scenario: record.scenario, run: record.engineVersion ? simulateScenario(record.scenario) : null }
 }
-export async function saveSimulation(scenario: SimulationScenario, run: SimulationRun | null): Promise<void> {
+export function saveSimulation(scenario: SimulationScenario, run: SimulationRun | null): Promise<void> {
   validateSimulationScenario(scenario)
   if (run && (run.scenarioId !== scenario.id || run.engineVersion !== SIMULATION_ENGINE_VERSION)) throw new Error('Run and scenario do not match.')
-  const db = await open(); const tx = db.transaction('scenarios', 'readwrite'); const complete = done(tx)
-  void complete.catch(() => {})
-  try {
-    const store = tx.objectStore('scenarios')
-    const existing = await request(store.get(scenario.id))
-    if (existing && JSON.stringify(parseSavedSimulation(existing).scenario) !== JSON.stringify(scenario)) throw new Error('This saved snapshot has changed in another tab. Save it as a new scenario.')
-    if (!existing && await request(store.count()) >= 100) throw new Error('The simulation library is limited to 100 scenarios. Export and remove an older scenario first.')
-    store.put({ id: scenario.id, schemaVersion: 1, scenario: structuredClone(scenario), engineVersion: run ? SIMULATION_ENGINE_VERSION : existing?.engineVersion ?? null } satisfies SavedRecord)
-    await complete
-  } catch (error) { try { tx.abort() } catch { /* Already aborted. */ } throw error }
+  return trackWrite(scenario.id, (async () => {
+    const db = await open(); const tx = db.transaction('scenarios', 'readwrite'); const complete = done(tx)
+    void complete.catch(() => {})
+    try {
+      const store = tx.objectStore('scenarios')
+      const existing = await request(store.get(scenario.id))
+      if (existing && JSON.stringify(parseSavedSimulation(existing).scenario) !== JSON.stringify(scenario)) throw new Error('This saved snapshot has changed in another tab. Save it as a new scenario.')
+      if (!existing && await request(store.count()) >= 100) throw new Error('The simulation library is limited to 100 scenarios. Export and remove an older scenario first.')
+      store.put({ id: scenario.id, schemaVersion: 1, scenario: structuredClone(scenario), engineVersion: run ? SIMULATION_ENGINE_VERSION : existing?.engineVersion ?? null } satisfies SavedRecord)
+      await complete
+    } catch (error) { try { tx.abort() } catch { /* Already aborted. */ } throw error }
+  })())
 }
-export async function deleteSimulationScenario(id: string): Promise<void> {
-  const db = await open(); const tx = db.transaction('scenarios', 'readwrite'); const complete = done(tx)
-  tx.objectStore('scenarios').delete(id); await complete
+export function deleteSimulationScenario(id: string): Promise<void> {
+  return trackWrite(id, (async () => {
+    const db = await open(); const tx = db.transaction('scenarios', 'readwrite'); const complete = done(tx)
+    tx.objectStore('scenarios').delete(id); await complete
+  })())
 }

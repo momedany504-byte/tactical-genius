@@ -1,6 +1,6 @@
 import { CloudClientError, loadCloudProject, migrateProject, readCloudSession } from './client'
 import { cloudConfigured } from './config'
-import { decideSync, sameBundle, validateBundle } from './bundle'
+import { decideSync, hasCoachingData, sameBundle, validateBundle } from './bundle'
 import type { WorkspaceBundle } from './bundle'
 import { preserveCopy, readJournal, writeJournal } from './journal'
 import type { SyncJournal } from './journal'
@@ -41,6 +41,34 @@ export function stopCloudSync() {
   timer = null; rerun = false
   publish({ status: 'local', message: 'Saved on this device', workspaceId: null, review: null })
 }
+/** Wait for an already-started write without starting queued work after explicit device-only sign-out. */
+export async function waitForActiveWorkspaceWrite(): Promise<void> {
+  if (running) await running
+  if (timer) { clearTimeout(timer); timer = null }
+  rerun = false
+}
+/** Finish any queued cloud write before sign-out; the device copy is saved separately first. */
+export async function flushWorkspaceSync(): Promise<'synced' | 'local-only' | 'pending'> {
+  if (timer) { clearTimeout(timer); timer = null }
+  if (!snapshot.workspaceId || !cloudConfigured()) {
+    await waitForActiveWorkspaceWrite()
+    return 'local-only'
+  }
+  if (!readCloudSession() || !navigator.onLine) return 'pending'
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    if (snapshot.review) return 'pending'
+    await refreshWorkspace()
+    if (running) await running
+    if (snapshot.review || snapshot.status === 'error' || snapshot.status === 'offline') return 'pending'
+    if (snapshot.status === 'synced' && !timer && !rerun && !running && journal.binding?.workspaceId === snapshot.workspaceId) {
+      try {
+        if (sameBundle(await adapter!.read(), journal.binding.base)) return 'synced'
+      } catch { return 'pending' }
+    }
+    if (timer) { clearTimeout(timer); timer = null }
+  }
+  return 'pending'
+}
 export async function initializeCloudSync(local: LocalAdapter) {
   adapter = local
   if (initialized) return
@@ -63,7 +91,7 @@ export async function selectCloudWorkspace(workspaceId: string) {
   epoch += 1
   if (timer) clearTimeout(timer)
   if (running) await running
-  publish({ workspaceId, review: null })
+  publish({ workspaceId, review: null, status: 'syncing', message: 'Checking workspace copies…' })
   await refreshWorkspace()
 }
 async function locked(action: () => Promise<void>) {
@@ -117,10 +145,13 @@ export async function refreshWorkspace(): Promise<void> {
     const remote = cloud ? validateBundle({ schemaVersion: 1, project: cloud.project, simulations: cloud.simulations }) : null
     const binding = journal.binding
     const established = binding?.userId === userId && binding.workspaceId === workspaceId
-    const decision = cloud?.legacy ? 'conflict' : decideSync(local, remote, established ? binding.base : null, established)
+    const decision = cloud?.legacy || (remote && hasCoachingData(remote) && !hasCoachingData(local))
+      ? 'conflict'
+      : decideSync(local, remote, established ? binding.base : null, established)
     if (!stillCurrent(userId, workspaceId, generation)) return
     if (decision === 'conflict') { await reviewCopies(local, remote, cloud?.revision ?? 0, userId, workspaceId, cloud?.legacy); return }
     if (decision === 'push') {
+      await preserveCopy('Shared copy before sync update', binding!.base)
       const revision = await migrateProject(local.project, workspaceId, binding!.revision, local.simulations, userId)
       if (!stillCurrent(userId, workspaceId, generation)) return
       await remember(local, userId, workspaceId, revision)
