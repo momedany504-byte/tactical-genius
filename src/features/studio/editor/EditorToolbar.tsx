@@ -8,8 +8,10 @@ import { cn } from '@/lib/cn'
 import { EDITOR_TOOLS } from './editorTools'
 import { ProjectStatus } from '@/features/sessions/ProjectStatus'
 import { PngExportButton } from '@/features/sessions/PngExportButton'
+import { useLanguage } from '@/services/localization'
 
 export function EditorToolbar() {
+  const { t } = useLanguage()
   const tool = useStudioStore((state) => state.editorTool)
   const message = useStudioStore((state) => state.editorMessage)
   const format = useStudioStore((state) => state.session.activeFormat)
@@ -22,19 +24,32 @@ export function EditorToolbar() {
   const redo = useStudioStore((state) => state.redo)
   const clear = useStudioStore((state) => state.clearDrawings)
   const [confirmClear, setConfirmClear] = useState(false)
-  return <Card className="p-3.5" data-editor-toolbar="">
+  const commonTools = EDITOR_TOOLS.filter((item) => ['select', 'pass', 'movement', 'run', 'pressing-zone'].includes(item.id))
+  const moreTools = EDITOR_TOOLS.filter((item) => !commonTools.includes(item))
+  return <Card className="p-3" data-editor-toolbar="">
     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
       <span>{MATCH_FORMATS[format].name} · <span data-drawing-count={count}>{count} drawings</span> · {selectedDrawing ? 'Drawing selected' : selectedPlayer ? 'Player selected' : 'No selection'}</span>
       <ProjectStatus />
       <PngExportButton />
     </div>
-    <div role="toolbar" aria-label="Tactical drawing tools" className="mt-3 flex flex-wrap gap-1.5">
-      {EDITOR_TOOLS.map((item) => <button key={item.id} type="button" data-editor-tool={item.id}
+    <div role="toolbar" aria-label={t('Tactical drawing tools')} className="mt-2 flex flex-wrap gap-1.5 pb-1">
+      {commonTools.map((item) => <button key={item.id} type="button" data-editor-tool={item.id}
         aria-pressed={tool === item.id} aria-keyshortcuts={item.key} title={item.hint}
-        onClick={() => setTool(item.id)} className={cn('min-h-9 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors',
+        onClick={() => setTool(item.id)} className={cn('min-h-10 shrink-0 rounded-lg border px-3 text-[11px] font-semibold transition-colors',
           tool === item.id ? 'border-turf-400/40 bg-turf-400/10 text-turf-100' : 'border-line bg-canvas/40 text-ink-muted hover:text-ink')}>
-        {item.label} <kbd className="ml-1.5 font-mono text-[9px] opacity-60">{item.key}</kbd>
+        {t(item.label)} <kbd className="ms-1.5 font-mono text-[9px] opacity-60">{item.key}</kbd>
       </button>)}
+      <details className="relative shrink-0">
+        <summary className="flex min-h-10 cursor-pointer list-none items-center rounded-lg border border-line bg-canvas/40 px-3 text-[11px] font-semibold text-ink-muted">{t('More tools')}</summary>
+        <div role="toolbar" aria-label={t('More tactical drawing tools')} className="absolute start-0 top-11 z-20 grid min-w-52 gap-1 rounded-xl border border-line bg-surface p-2 shadow-panel">
+          {moreTools.map((item) => <button key={item.id} type="button" data-editor-tool={item.id}
+            aria-pressed={tool === item.id} aria-keyshortcuts={item.key} title={item.hint}
+            onClick={() => setTool(item.id)} className={cn('min-h-10 rounded-lg border px-3 text-start text-[11px] font-semibold transition-colors',
+              tool === item.id ? 'border-turf-400/40 bg-turf-400/10 text-turf-100' : 'border-line bg-canvas/40 text-ink-muted hover:text-ink')}>
+            {t(item.label)} <kbd className="ms-1.5 font-mono text-[9px] opacity-60">{item.key}</kbd>
+          </button>)}
+        </div>
+      </details>
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Button variant="secondary" onClick={undo} disabled={!history.past.length && !history.group} data-editor-undo="">Undo</Button>

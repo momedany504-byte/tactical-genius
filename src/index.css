@@ -64,6 +64,15 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  html[lang='ar'] body {
+    font-family: 'Noto Sans Arabic Variable', 'Noto Sans Arabic', 'Noto Naskh Arabic', Tahoma, Arial, var(--font-sans);
+  }
+
+  [data-studio-viewport],
+  [data-pitch-canvas] {
+    direction: ltr;
+  }
+
   #root {
     min-height: 100vh;
   }

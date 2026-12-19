@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ChevronDown, FolderKanban, Info, Menu, Route, Ruler } from 'lucide-react'
 import { DropdownMenu } from '@/components/ui/DropdownMenu'
@@ -9,6 +9,8 @@ import { getModuleByPath, getNavGroup } from '@/config/modules'
 import { AboutBuildDialog } from './AboutBuildDialog'
 import { useStudioStore } from '@/store'
 import { useProjectStore } from '@/store/projectStore'
+import { getCloudSyncSnapshot, subscribeCloudSync } from '@/services/cloud/sync'
+import { useLanguage } from '@/services/localization'
 
 interface TopbarProps {
   onOpenNav: () => void
@@ -19,7 +21,9 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
   const location = useLocation()
   const sessionName = useStudioStore((s) => s.session.name)
   const saveStatus = useProjectStore((s) => s.status)
+  const cloudSync = useSyncExternalStore(subscribeCloudSync, getCloudSyncSnapshot, getCloudSyncSnapshot)
   const [aboutOpen, setAboutOpen] = useState(false)
+  const { language, setLanguage, t } = useLanguage()
   const activeModule = getModuleByPath(location.pathname)
   const groupLabel = activeModule ? getNavGroup(activeModule.group).label : 'Workspace'
   const pageLabel = activeModule?.label ?? 'Page not found'
@@ -63,12 +67,12 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
           />
           <nav aria-label="Breadcrumb" className="min-w-0">
             <ol className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
-              <li className="hidden text-ink-subtle sm:block">{groupLabel}</li>
+              <li className="hidden text-ink-subtle sm:block">{t(groupLabel)}</li>
               <li className="hidden text-ink-subtle/50 sm:block" aria-hidden="true">
                 /
               </li>
               <li className="min-w-0 truncate font-medium text-ink" aria-current="page">
-                {pageLabel}
+                {t(pageLabel)}
               </li>
             </ol>
           </nav>
@@ -83,9 +87,16 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
             <span className="max-w-32 truncate">{sessionName}</span>
             <span className="h-3 w-px bg-line" aria-hidden="true" />
             <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-subtle">
-              {saveStatus}
+              {t(cloudSync.status === 'local' ? saveStatus : cloudSync.status === 'offline' ? 'Offline' : cloudSync.status === 'conflict' ? 'Conflict' : cloudSync.status === 'error' ? 'Sync issue' : cloudSync.status === 'syncing' ? 'Syncing' : 'Synced')}
             </span>
           </span>
+          <span className="sr-only" role="status" aria-live="polite">{cloudSync.message}</span>
+
+          <button type="button" onClick={() => setLanguage(language === 'en' ? 'ar' : 'en')}
+            aria-label={language === 'en' ? 'Switch language to Arabic' : 'Switch language to English'}
+            className="inline-flex h-9 items-center rounded-lg border border-line bg-surface/70 px-2.5 text-[12px] font-semibold text-ink-muted hover:text-ink">
+            {language === 'en' ? 'العربية' : 'English'}
+          </button>
 
           <DropdownMenu
             label="Build menu"

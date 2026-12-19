@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { Children } from 'react'
+import { useLanguage } from '@/services/localization'
 
 export type BadgeTone = 'neutral' | 'turf' | 'gold' | 'info' | 'danger'
 
@@ -21,6 +23,7 @@ export interface BadgeProps {
 }
 
 export function Badge({ children, tone = 'neutral', icon: Icon, size = 'md', className }: BadgeProps) {
+  const { t } = useLanguage()
   return (
     <span
       className={cn(
@@ -31,7 +34,7 @@ export function Badge({ children, tone = 'neutral', icon: Icon, size = 'md', cla
       )}
     >
       {Icon ? <Icon className="size-3" strokeWidth={2.2} aria-hidden="true" /> : null}
-      {children}
+      {Children.map(children, (child) => typeof child === 'string' ? t(child) : child)}
     </span>
   )
 }

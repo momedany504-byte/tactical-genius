@@ -8,6 +8,8 @@ import { BRAND } from '@/config/brand'
 import { NAV_SECTIONS } from '@/config/modules'
 import type { ModuleDefinition } from '@/config/modules'
 import { cn } from '@/lib/cn'
+import { readCloudSession } from '@/services/cloud/client'
+import { useLanguage } from '@/services/localization'
 
 interface SidebarContentProps {
   variant: 'desktop' | 'mobile'
@@ -26,6 +28,7 @@ export function SidebarContent({
   titleId,
   onToggleCollapsed,
 }: SidebarContentProps) {
+  const { t } = useLanguage()
   const isMobile = variant === 'mobile'
   const isCollapsed = !isMobile && collapsed
 
@@ -56,7 +59,7 @@ export function SidebarContent({
                 TACTICAL <span className="text-turf-300">GENIUS</span>
               </span>
               <span className="mt-0.5 block truncate text-[9px] font-medium uppercase tracking-[0.22em] text-ink-subtle">
-                Football Intelligence
+                {t('Football Intelligence')}
               </span>
             </span>
           )}
@@ -100,6 +103,20 @@ export function SidebarContent({
       ) : null}
 
       <nav aria-label="Primary" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4">
+        <div className="mb-4 grid gap-1">
+          {readCloudSession() ? (
+            <NavLink to="/workspace" aria-label={t('Account & workspace')} title={isCollapsed ? t('Account & workspace') : undefined} onClick={onNavigate} className="flex h-10 items-center gap-3 rounded-xl border border-turf-400/25 bg-turf-400/[0.06] px-3 text-[13px] font-semibold text-turf-100">
+              <span aria-hidden="true">●</span><span className={isCollapsed ? 'sr-only' : ''}>{t('Account & workspace')}</span>
+            </NavLink>
+          ) : <>
+            <Link to="/workspace?mode=sign-up" aria-label={t('Create account')} title={isCollapsed ? t('Create account') : undefined} onClick={onNavigate} className="flex h-10 items-center gap-3 rounded-xl bg-turf-400 px-3 text-[13px] font-bold text-canvas hover:bg-turf-300">
+              <span aria-hidden="true">＋</span><span className={isCollapsed ? 'sr-only' : ''}>{t('Create account')}</span>
+            </Link>
+            <Link to="/workspace?mode=sign-in" aria-label={t('Sign in')} title={isCollapsed ? t('Sign in') : undefined} onClick={onNavigate} className="flex h-9 items-center gap-3 rounded-xl px-3 text-[12px] font-semibold text-ink-muted hover:bg-white/[0.035] hover:text-ink">
+              <span aria-hidden="true">↪</span><span className={isCollapsed ? 'sr-only' : ''}>{t('Sign in')}</span>
+            </Link>
+          </>}
+        </div>
         {NAV_SECTIONS.map((section, index) => (
           <div
             key={section.id}
@@ -114,7 +131,7 @@ export function SidebarContent({
                 isCollapsed ? 'sr-only' : 'px-3 pb-2',
               )}
             >
-              {section.label}
+              {t(section.label)}
             </p>
             <ul className="space-y-1">
               {section.items.map((module) => (
@@ -146,12 +163,12 @@ export function SidebarContent({
                   <span className="tg-pulse absolute inline-flex size-full rounded-full bg-turf-400 opacity-60" />
                   <span className="relative inline-flex size-1.5 rounded-full bg-turf-300" />
                 </span>
-                {BRAND.phase} · Live
+                {t('Your coaching workspace')}
               </span>
               <span className="font-mono text-[10px] text-ink-subtle">v{BRAND.version}</span>
             </div>
             <p className="mt-1.5 text-[11px] leading-4 text-ink-subtle">
-              {BRAND.phaseLabel}. Local-first cloud options are available in Coach Workspace.
+              {t('Plan, rehearse and review your next match.')}
             </p>
           </div>
         )}
@@ -167,11 +184,12 @@ interface SidebarNavLinkProps {
 }
 
 function SidebarNavLink({ module, collapsed, onNavigate }: SidebarNavLinkProps) {
+  const { t } = useLanguage()
   const planned = module.status === 'planned'
   const Icon: LucideIcon = module.icon
   const accessibleName = planned
     ? `${module.label} — planned for ${module.targetPhase}`
-    : module.label
+    : t(module.label)
 
   const link = (
     <NavLink
@@ -201,7 +219,7 @@ function SidebarNavLink({ module, collapsed, onNavigate }: SidebarNavLinkProps) 
           />
           {collapsed ? null : (
             <>
-              <span className="min-w-0 flex-1 truncate">{module.label}</span>
+              <span className="min-w-0 flex-1 truncate">{t(module.label)}</span>
               {planned ? (
                 <span
                   aria-hidden="true"

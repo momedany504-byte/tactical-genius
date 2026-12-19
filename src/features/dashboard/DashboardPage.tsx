@@ -1,15 +1,15 @@
-import { Database } from 'lucide-react'
-import { Badge } from '@/components/ui/Badge'
+import { Link } from 'react-router-dom'
+import { getButtonClassName } from '@/components/ui/buttonStyles'
 import { Card } from '@/components/ui/Card'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { FormatSpecExplorer } from '@/features/formats/FormatSpecExplorer'
 import { DashboardHero } from './DashboardHero'
-import { FoundationToolkitCard } from './FoundationToolkitCard'
-import { RoadmapSection } from './RoadmapSection'
 import { SessionLibraryCard } from './SessionLibraryCard'
+import { useLanguage } from '@/services/localization'
 
 export function DashboardPage() {
+  const { t } = useLanguage()
   useDocumentTitle()
 
   return (
@@ -26,14 +26,9 @@ export function DashboardPage() {
             <Card className="p-5 sm:p-6">
               <SectionHeader
                 id="formats-heading"
-                eyebrow="Platform foundation"
-                title="Three formats. Three real layouts."
-                description="Official dimensions and markings from the domain layer — the same data the live 3D studio renders."
-                actions={
-                  <Badge tone="info" icon={Database} size="sm">
-                    Official specs
-                  </Badge>
-                }
+                eyebrow="Pitch reference"
+                title="Choose your match format"
+                description="Review pitch dimensions and markings before building your session."
               />
               <FormatSpecExplorer idPrefix="dashboard-format-tabs" className="mt-5" />
             </Card>
@@ -41,11 +36,15 @@ export function DashboardPage() {
 
           <div className="grid gap-5">
             <SessionLibraryCard />
-            <FoundationToolkitCard />
+            <section aria-label="Coach actions" className="grid gap-3 sm:grid-cols-2">
+              <Link to="/studio" className={getButtonClassName({ variant: 'primary' })}>{t('Create a tactical plan')}</Link>
+              <Link to="/squads" className={getButtonClassName({ variant: 'secondary' })}>{t('Add a squad')}</Link>
+              <Link to="/simulator" className={getButtonClassName({ variant: 'secondary' })}>{t('Open a saved simulation')}</Link>
+              <Link to="/workspace" className={getButtonClassName({ variant: 'ghost' })}>{t('Account and workspace')}</Link>
+            </section>
           </div>
         </div>
 
-        <RoadmapSection />
       </div>
     </div>
   )

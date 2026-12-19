@@ -34,7 +34,7 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
   }
   return {
     setEditorTool: (editorTool) => set({ editorTool, editorMessage: null, selectedDrawingId: null, selectedSlot: null, pendingNote: null }),
-    selectDrawing: (selectedDrawingId) => set({ selectedDrawingId, selectedSlot: null, editorTool: 'select' }),
+    selectDrawing: (selectedDrawingId) => set({ selectedDrawingId, selectedSlot: null }),
     setPendingNote: (pendingNote) => set({ pendingNote }),
     addDrawing: (input) => {
       const drawing: TacticalDrawing = {
@@ -51,7 +51,7 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
         return false
       }
       drawings((items) => [...items, drawing])
-      set({ selectedDrawingId: drawing.id, selectedSlot: null, pendingNote: null, editorTool: 'select', editorMessage: null })
+      set({ selectedDrawingId: drawing.id, selectedSlot: null, pendingNote: null, editorMessage: null })
       return true
     },
     updateDrawing: (id, patch) => {

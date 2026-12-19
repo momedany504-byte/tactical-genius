@@ -21,9 +21,9 @@ export function FoundationToolkitCard() {
       <Card className="p-5 sm:p-6">
         <SectionHeader
           id="toolkit-heading"
-          eyebrow="Domain toolkit"
-          title="Modelled before it is built."
-          description="Framework-free data that the live workspaces and later phases build on."
+          eyebrow="Planning tools"
+          title="Build a clear match plan"
+          description="Use consistent formats, tactical drawings, player roles and coaching instructions."
         />
 
         <dl className="mt-4 grid grid-cols-2 gap-2.5">
@@ -42,10 +42,7 @@ export function FoundationToolkitCard() {
 
         <p className="mt-4 flex items-start gap-2 border-t border-line/70 pt-4 text-[11.5px] leading-5 text-ink-subtle">
           <Database className="mt-0.5 size-3.5 shrink-0 text-turf-300" strokeWidth={1.8} aria-hidden="true" />
-          <span>
-            Pure TypeScript in <span className="font-mono text-[11px] text-ink-muted">src/domain</span>{' '}
-            — no React or Three.js imports. Plain, versioned JSON with unit-tested validators.
-          </span>
+          <span>Use the same pitch references and coaching vocabulary across your sessions.</span>
         </p>
       </Card>
     </section>

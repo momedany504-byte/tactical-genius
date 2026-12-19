@@ -80,7 +80,7 @@ export function StudioViewport({
   const info = MATCH_FORMATS[format]
 
   return (
-    <section aria-labelledby="studio-viewport-heading" className="tg-rise tg-rise-2 min-w-0">
+    <section dir="ltr" aria-labelledby="studio-viewport-heading" className="tg-rise tg-rise-2 min-w-0">
       <div className="overflow-hidden rounded-2xl border border-line bg-surface/75">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line/80 px-3.5 py-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">

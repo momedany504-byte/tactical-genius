@@ -59,9 +59,10 @@ export function StudioPage() {
           onFormatChange={setActiveFormat}
         />
 
-        <EditorToolbar />
         <NoteDialog />
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_336px] xl:items-start">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start">
+          <div className="min-w-0 space-y-3">
+          <EditorToolbar />
           <StudioViewport
             format={format}
             pitch={workspace.pitch}
@@ -81,6 +82,7 @@ export function StudioPage() {
             onResetCamera={resetActiveCamera}
             onMetrics={handleMetrics}
           />
+          </div>
           <StudioInspector format={format} workspace={workspace} quality={quality} metrics={metrics} />
         </div>
 

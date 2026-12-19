@@ -35,7 +35,14 @@ function DrawingStyleForm({ drawing }: { drawing: TacticalDrawing }) {
     if (!update(drawing.id, { style, label: label.trim() || null })) setError('Use a six-digit hex colour, valid stroke values and a non-empty text note.')
   }}>
     <TextField label={drawing.kind === 'note' ? 'Note text' : 'Caption'} value={label} onChange={setLabel} maxLength={240} data-drawing-label-input="" />
-    <TextField label="Drawing colour" value={style.color} onChange={(color) => setStyle({ ...style, color })} maxLength={7} data-drawing-color-input="" />
+    <div className="space-y-2">
+      <label className="flex min-h-11 items-center gap-3 rounded-lg border border-line bg-canvas/40 px-3 text-[11px] font-medium text-ink-muted">
+        <input aria-label="Choose drawing colour" type="color" value={/^#[0-9a-fA-F]{6}$/.test(style.color) ? style.color : '#3fc884'} onChange={(event) => setStyle({ ...style, color: event.target.value })} className="size-9 cursor-pointer rounded-md border-0 bg-transparent p-0" />
+        <span>Drawing colour</span>
+        <span aria-label={`Colour preview ${style.color}`} className="ml-auto size-5 rounded-full border border-white/30" style={{ backgroundColor: style.color }} />
+      </label>
+      <TextField label="HEX value (optional)" value={style.color} onChange={(color) => setStyle({ ...style, color })} maxLength={7} data-drawing-color-input="" />
+    </div>
     <label className="block text-[11px] text-ink-muted">Stroke width · {style.lineWidthMeters} m
       <input aria-label="Stroke width" type="range" min="0.05" max="1.5" step="0.05" value={style.lineWidthMeters} onChange={(event) => setStyle({ ...style, lineWidthMeters: Number(event.target.value) })} className="mt-1 block w-full accent-emerald-400" />
     </label>

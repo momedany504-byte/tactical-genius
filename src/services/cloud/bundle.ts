@@ -1,0 +1,33 @@
+import type { ProjectEnvelope } from '@/services/persistence/project'
+import { validateProject } from '@/services/persistence/validation'
+import { parseSavedSimulation } from '@/services/simulation/storage'
+
+export interface WorkspaceBundle { schemaVersion: 1; project: ProjectEnvelope; simulations: unknown[] }
+export function validateBundle(raw: unknown): WorkspaceBundle {
+  const value = raw as WorkspaceBundle | null
+  if (!value || value.schemaVersion !== 1 || !Array.isArray(value.simulations) || value.simulations.length > 100) throw new Error('Unsupported workspace backup. Your current work has been kept.')
+  const project = validateProject(value.project)
+  const simulations = value.simulations.map(parseSavedSimulation)
+  if (new Set(simulations.map((record) => record.id)).size !== simulations.length) throw new Error('Duplicate simulation records in workspace backup.')
+  return structuredClone({ schemaVersion: 1, project, simulations })
+}
+/** Ignore envelope save timestamps and object key order; preserve meaningful array order. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical)
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]))
+  return value
+}
+export function sameBundle(a: WorkspaceBundle, b: WorkspaceBundle): boolean {
+  const normalized = (bundle: WorkspaceBundle) => canonical({ project: bundle.project.data, simulations: [...bundle.simulations].sort((left, right) => String((left as { id: string }).id).localeCompare(String((right as { id: string }).id))) })
+  return JSON.stringify(normalized(a)) === JSON.stringify(normalized(b))
+}
+export type SyncDecision = 'equal' | 'pull' | 'push' | 'conflict'
+export function decideSync(local: WorkspaceBundle, remote: WorkspaceBundle | null, base: WorkspaceBundle | null, established: boolean): SyncDecision {
+  if (remote && sameBundle(local, remote)) return 'equal'
+  if (!established) return 'conflict'
+  if (!base) return 'conflict'
+  const localChanged = !sameBundle(local, base)
+  const cloudChanged = !remote || !sameBundle(remote, base)
+  if (localChanged && cloudChanged) return 'conflict'
+  return localChanged ? 'push' : remote ? 'pull' : 'conflict'
+}

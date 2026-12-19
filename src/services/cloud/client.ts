@@ -1,10 +1,11 @@
 import type { ProjectEnvelope } from '@/services/persistence/project'
 import { validateProject } from '@/services/persistence/validation'
+import { validateBundle } from './bundle'
 import { getCloudConfig } from './config'
 
 export interface CloudSession { access_token: string; refresh_token: string; expires_at?: number; user: { id: string; email?: string } }
 export interface CloudOrganization { id: string; name: string; role: string; created_at: string }
-export interface CloudProjectRecord { project: ProjectEnvelope; revision: number }
+export interface CloudProjectRecord { project: ProjectEnvelope; revision: number; simulations: unknown[]; legacy?: boolean }
 
 export class CloudClientError extends Error {
   readonly code: 'not-configured' | 'network' | 'unauthorized' | 'conflict' | 'server'
@@ -74,26 +75,39 @@ export async function createOrganization(name: string): Promise<CloudOrganizatio
   return { ...(record as CloudOrganization), role: 'owner' }
 }
 
-export async function migrateProject(project: ProjectEnvelope, organizationId: string, expectedRevision?: number): Promise<void> {
+export async function migrateProject(project: ProjectEnvelope, organizationId: string, expectedRevision?: number, simulations: unknown[] = [], expectedUserId?: string): Promise<number> {
   const validated = validateProject(project)
+  const validSimulations = validateBundle({ schemaVersion: 1, project: validated, simulations }).simulations
   const session = await activeSession()
-  const query = new URLSearchParams({ organization_id: `eq.${organizationId}`, owner_id: `eq.${session.user.id}` })
+  if (expectedUserId && session.user.id !== expectedUserId) throw new CloudClientError('The signed-in account changed. Review the workspace again.', 'conflict')
+  const query = new URLSearchParams({ organization_id: `eq.${organizationId}` })
   if (expectedRevision !== undefined) {
     query.set('revision', `eq.${expectedRevision}`)
-    const updated = await request(`/rest/v1/projects?${query}`, { method: 'PATCH', headers: { prefer: 'return=representation' }, body: JSON.stringify({ schema_version: validated.schemaVersion, payload: validated.data, local_saved_at: validated.savedAt, revision: expectedRevision + 1, updated_at: new Date().toISOString() }) }, session.access_token)
+    const updated = await request(`/rest/v1/workspace_snapshots?${query}`, { method: 'PATCH', headers: { prefer: 'return=representation' }, body: JSON.stringify({ schema_version: validated.schemaVersion, payload: validated.data, simulation_records: validSimulations, local_saved_at: validated.savedAt, revision: expectedRevision + 1, updated_at: new Date().toISOString() }) }, session.access_token)
     if (!Array.isArray(updated) || updated.length !== 1) throw new CloudClientError('The cloud project changed since it was reviewed. Reload it and resolve the conflict before migrating again.', 'conflict')
-    return
+    return expectedRevision + 1
   }
-  const inserted = await request('/rest/v1/projects?on_conflict=organization_id,owner_id', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ organization_id: organizationId, owner_id: session.user.id, schema_version: validated.schemaVersion, payload: validated.data, local_saved_at: validated.savedAt }) }, session.access_token)
+  const inserted = await request('/rest/v1/workspace_snapshots?on_conflict=organization_id', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ organization_id: organizationId, owner_id: session.user.id, schema_version: validated.schemaVersion, payload: validated.data, simulation_records: validSimulations, local_saved_at: validated.savedAt }) }, session.access_token)
   if (!Array.isArray(inserted) || inserted.length !== 1) throw new CloudClientError('A cloud project already exists. Review it and confirm before replacing it.', 'conflict')
+  const row = inserted[0] as { revision?: unknown }
+  return Number.isSafeInteger(row.revision) ? row.revision as number : 1
 }
 
 export async function loadCloudProject(organizationId: string): Promise<CloudProjectRecord | null> {
   const session = await activeSession()
-  const query = new URLSearchParams({ select: 'schema_version,payload,local_saved_at,revision', organization_id: `eq.${organizationId}`, owner_id: `eq.${session.user.id}`, limit: '1' })
-  const value = await request(`/rest/v1/projects?${query}`, {}, session.access_token)
-  if (!Array.isArray(value) || value.length === 0) return null
-  const row = value[0] as { schema_version?: unknown; payload?: unknown; local_saved_at?: unknown; revision?: unknown }
+  const query = new URLSearchParams({ select: 'schema_version,payload,simulation_records,local_saved_at,revision', organization_id: `eq.${organizationId}`, limit: '1' })
+  const value = await request(`/rest/v1/workspace_snapshots?${query}`, {}, session.access_token)
+  if (!Array.isArray(value)) throw new CloudClientError('The shared workspace response was invalid.', 'server')
+  if (value.length === 0) {
+    const legacyQuery = new URLSearchParams({ select: 'schema_version,payload,local_saved_at,revision', organization_id: `eq.${organizationId}`, owner_id: `eq.${session.user.id}`, limit: '1' })
+    const legacy = await request(`/rest/v1/projects?${legacyQuery}`, {}, session.access_token)
+    if (!Array.isArray(legacy) || legacy.length === 0) return null
+    const old = legacy[0] as { schema_version?: unknown; payload?: unknown; local_saved_at?: unknown; revision?: unknown }
+    if (old.schema_version !== 1 || !old.payload || typeof old.payload !== 'object' || typeof old.local_saved_at !== 'string' || !Number.isSafeInteger(old.revision) || (old.revision as number) < 1) throw new CloudClientError('The previous cloud project uses an unsupported or invalid schema.', 'server')
+    return { project: { schemaVersion: 1, savedAt: old.local_saved_at, data: old.payload as ProjectEnvelope['data'] }, revision: old.revision as number, simulations: [], legacy: true }
+  }
+  const row = value[0] as { schema_version?: unknown; payload?: unknown; simulation_records?: unknown; local_saved_at?: unknown; revision?: unknown }
   if (row.schema_version !== 1 || !row.payload || typeof row.payload !== 'object' || typeof row.local_saved_at !== 'string' || !Number.isSafeInteger(row.revision) || (row.revision as number) < 1) throw new CloudClientError('The cloud project uses an unsupported or invalid schema.', 'server')
-  return { project: { schemaVersion: 1, savedAt: row.local_saved_at, data: row.payload as ProjectEnvelope['data'] }, revision: row.revision as number }
+  if (row.simulation_records !== undefined && !Array.isArray(row.simulation_records)) throw new CloudClientError('The shared simulator library is invalid.', 'server')
+  return { project: { schemaVersion: 1, savedAt: row.local_saved_at, data: row.payload as ProjectEnvelope['data'] }, revision: row.revision as number, simulations: (row.simulation_records as unknown[] | undefined) ?? [] }
 }

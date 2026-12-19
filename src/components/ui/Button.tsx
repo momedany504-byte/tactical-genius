@@ -1,4 +1,6 @@
 import type { ButtonHTMLAttributes } from 'react'
+import { Children } from 'react'
+import { useLanguage } from '@/services/localization'
 import { getButtonClassName } from './buttonStyles'
 import type { ButtonSize, ButtonVariant } from './buttonStyles'
 
@@ -14,5 +16,6 @@ export function Button({
   type = 'button',
   ...props
 }: ButtonProps) {
-  return <button type={type} className={getButtonClassName({ variant, size, className })} {...props} />
+  const { t } = useLanguage()
+  return <button type={type} className={getButtonClassName({ variant, size, className })} {...props}>{Children.map(props.children, (child) => typeof child === 'string' ? t(child) : child)}</button>
 }

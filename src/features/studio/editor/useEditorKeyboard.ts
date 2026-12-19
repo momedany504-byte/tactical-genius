@@ -17,7 +17,7 @@ export function useEditorKeyboard() {
         }
         return
       }
-      if (key === 'escape') { state.setEditorTool('select'); return }
+      if (key === 'escape') { state.setPendingNote(null); state.cancelEditGroup(); return }
       if (key === 'delete' || key === 'backspace') {
         if (state.selectedDrawingId) { event.preventDefault(); state.deleteSelectedDrawing() }
         return

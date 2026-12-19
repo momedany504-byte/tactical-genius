@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { useLanguage } from '@/services/localization'
 
 export interface PageHeaderProps {
   eyebrow: string
@@ -23,12 +24,13 @@ export function PageHeader({
   actions,
   className,
 }: PageHeaderProps) {
+  const { t } = useLanguage()
   return (
     <header className={cn('tg-rise', className)}>
       <div className="flex flex-wrap items-start justify-between gap-5">
         <div className="min-w-0 max-w-2xl">
           <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-ink-subtle">
-            {eyebrow}
+            {t(eyebrow)}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
             {Icon ? (
@@ -37,12 +39,12 @@ export function PageHeader({
               </span>
             ) : null}
             <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.035em] text-ink sm:text-[2.1rem]">
-              {title}
+              {t(title)}
             </h1>
             {meta}
           </div>
           <p className="mt-3 text-pretty text-[13.5px] leading-6 text-ink-muted sm:text-sm">
-            {description}
+            {t(description)}
           </p>
         </div>
         {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}

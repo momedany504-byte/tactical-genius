@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse"><stop stop-color="#070A09"/><stop offset="1" stop-color="#14251D"/></linearGradient>
+    <linearGradient id="glow" x1="120" y1="60" x2="850" y2="550" gradientUnits="userSpaceOnUse"><stop stop-color="#3FC884" stop-opacity=".3"/><stop offset="1" stop-color="#3FC884" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect width="1200" height="630" rx="28" fill="url(#bg)"/><circle cx="380" cy="250" r="440" fill="url(#glow)"/>
+  <g opacity=".55" stroke="#72DBA6" stroke-width="3"><rect x="745" y="90" width="375" height="450" rx="8"/><path d="M932.5 90v450M745 315h375m-90 0a97.5 97.5 0 1 0-195 0 97.5 97.5 0 0 0 195 0ZM745 210h65v210h-65m375-210h-65v210h65"/><circle cx="932.5" cy="315" r="5" fill="#72DBA6"/></g>
+  <g fill="#F2F6F4"><text x="86" y="142" font-family="Arial,sans-serif" font-size="25" font-weight="700" letter-spacing="7">TACTICAL <tspan fill="#72DBA6">GENIUS</tspan></text><text x="82" y="290" font-family="Arial,sans-serif" font-size="68" font-weight="700">Plan the match.</text><text x="82" y="374" font-family="Arial,sans-serif" font-size="68" font-weight="700" fill="#72DBA6">Coach with clarity.</text><text x="88" y="445" font-family="Arial,sans-serif" font-size="25" fill="#A7B7AF">Build tactics, rehearse scenarios, review performance.</text></g>
+  <g fill="#3FC884"><circle cx="172" cy="527" r="7"/><circle cx="199" cy="527" r="7"/><circle cx="226" cy="527" r="7"/></g>
+</svg>

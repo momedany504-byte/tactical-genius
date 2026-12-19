@@ -42,6 +42,24 @@ export async function readRawSimulations(): Promise<unknown[]> {
   const [values] = await Promise.all([request(tx.objectStore('scenarios').getAll()), complete])
   return values
 }
+export async function readValidSimulationRecords(): Promise<unknown[]> {
+  // Never turn a damaged local record into a cloud deletion.
+  return (await readRawSimulations()).map(parseSavedSimulation)
+}
+/** Replace the library only after the caller has reviewed and confirmed a copy choice. */
+export async function replaceSimulationRecords(rawRecords: unknown[]): Promise<void> {
+  if (!Array.isArray(rawRecords) || rawRecords.length > 100) throw new Error('The shared simulation library is invalid or exceeds 100 records.')
+  const records = rawRecords.map(parseSavedSimulation)
+  if (new Set(records.map((record) => record.id)).size !== records.length) throw new Error('The shared simulation library contains duplicate scenario IDs.')
+  const db = await open(); const tx = db.transaction('scenarios', 'readwrite'); const complete = done(tx)
+  void complete.catch(() => {})
+  try {
+    const store = tx.objectStore('scenarios')
+    store.clear()
+    for (const record of records) store.put(record)
+    await complete
+  } catch (error) { try { tx.abort() } catch { /* Transaction already failed. */ } throw error }
+}
 export function parseSavedSimulation(raw: unknown): SavedRecord {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Saved scenario is damaged. Export the raw backup before recovering.')
   const value = raw as SavedRecord

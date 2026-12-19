@@ -9,6 +9,8 @@ import { migrateProject, validateProject } from '@/services/persistence/validati
 import { reconcileSessions } from '@/services/persistence/reconcile'
 import { storageErrorMessage } from '@/services/persistence/project'
 import type { ProjectData, ProjectEnvelope } from '@/services/persistence/project'
+import { initializeCloudSync, localWorkspaceChanged } from '@/services/cloud/sync'
+import { readValidSimulationRecords, replaceSimulationRecords } from '@/services/simulation/storage'
 
 interface ProjectState {
   ready: boolean
@@ -76,6 +78,17 @@ export function initializeProjects(): Promise<void> {
       useProjectStore.setState({ sessions: project.sessions })
       changed()
     })
+    await initializeCloudSync({
+      read: async () => {
+        if (storageBlocked || useProjectStore.getState().status === 'error' || useStudioStore.getState().history.group) throw new Error('Finish editing and confirm the device save before syncing. Local recovery data has been kept.')
+        if (generation !== persistedGeneration && !await saveProject()) throw new Error('Device storage could not confirm the save. Export a backup before syncing.')
+        return { schemaVersion: 1, project: validateProject(currentProject()), simulations: await readValidSimulationRecords() }
+      },
+      install: async (bundle) => {
+        if (!await replaceProject(bundle.project)) throw new Error('The local project save was not confirmed; the previous copy remains in recovery.')
+        await replaceSimulationRecords(bundle.simulations)
+      },
+    })
   })()
   return initialized
 }
@@ -95,6 +108,7 @@ export function saveProject(): Promise<boolean> {
         revision = await adapter.save(project, revision)
         persistedGeneration = target
         useProjectStore.setState({ savedAt: project.savedAt })
+        localWorkspaceChanged()
       } while (persistedGeneration !== generation)
       useProjectStore.setState({ status: 'saved' })
       return true
@@ -105,6 +119,10 @@ export function saveProject(): Promise<boolean> {
     }
   })().finally(() => { saving = null })
   return saving
+}
+
+export function syncCurrentProjectToCloud(): void {
+  try { localWorkspaceChanged() } catch { /* Local saves remain independent of cloud sync. */ }
 }
 
 export function createProjectSession(name: string, description: string, format: MatchFormatId): boolean {
@@ -150,5 +168,5 @@ export async function replaceProject(project: ProjectEnvelope): Promise<boolean>
   if (saving) await saving
   install(structuredClone(project.data))
   changed()
-  return storageBlocked ? true : saveProject()
+  return storageBlocked ? false : saveProject()
 }

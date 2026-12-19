@@ -1,4 +1,4 @@
-# Phase 8 deployment and cloud setup
+# Cloud workspace setup
 
 ## Local-first operation
 
@@ -6,18 +6,18 @@ Without cloud variables, Tactical Genius stays in local IndexedDB mode. The Coac
 
 ## Supabase setup
 
-1. Create a Supabase project and enable email/password auth. Configure confirmation and redirect URLs for the final deployment origin.
-2. Apply `supabase/migrations/202612180001_phase8_workspace.sql` with the Supabase CLI or SQL editor.
-3. Review the policies and test them with two ordinary users in separate organizations before importing production data. Never use the service-role key in the browser.
-4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the hosting provider's build environment, then rebuild.
+1. Create a Supabase project and enable email/password auth. In **Authentication → URL Configuration**, set the production origin as the Site URL and add the production URL, preview URL, and local development URL (for example `http://localhost:5173/**`) to Redirect URLs. Also check the email confirmation redirect.
+2. Apply `supabase/migrations/202612180001_phase8_workspace.sql`, then `supabase/migrations/202612190001_workspace_simulation_sync.sql`, with the Supabase CLI or SQL editor. Do not edit the already-applied initial migration.
+3. Review the policies and test them with owner, coach and viewer accounts. Verify members can read a shared workspace snapshot, only owners/admins/coaches can write it, and members of another organization cannot access it. Never use the service-role key in the browser.
+4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env.local` for local work and in the hosting provider's build environment. Rebuild after changing either value. These are the only client-side Supabase variables; never expose a service-role key.
 5. Deploy the static `dist/` directory. `vercel.json` supplies SPA routing and baseline response headers for Vercel. Other static hosts need an equivalent rewrite to `/index.html` and equivalent headers.
-6. Open `/workspace`, create/sign into an account, create an organization, and explicitly choose **Migrate**. Migration upserts one project snapshot per organization and owner. **Restore** replaces the active local project only after a browser confirmation; export a JSON backup first.
+6. Open `/workspace`, create/sign into an account, create or select a workspace, and review the device/shared copy summary. Choose a copy to enable sync; both copies are retained in local recovery storage before a replacement. For a new workspace with no cloud copy, select the device copy to seed it.
 
 ## Data, sync and recovery
 
-Local IndexedDB remains the active working copy. Cloud migration and restore are explicit user actions; there is no background queue or automatic two-way sync. The cloud table stores the validated project payload as JSONB, a local save timestamp and a monotonically increasing revision. Replacing an existing cloud copy requires confirmation and uses a revision-checked update; concurrent cloud edits produce a conflict instead of silently overwriting them. Restore checks the supported schema version and then passes the envelope through the existing project validator before installing it. A restore can replace local sessions, squads and formations, so the UI requires confirmation. If the network is unavailable, local editing and exports remain available.
+Local IndexedDB remains the active working copy. Project edits and simulator scenarios/runs are uploaded to the selected workspace using revision-checked writes. Offline work remains local and retries when connectivity returns. If both copies changed since the last common snapshot, the app preserves both and asks the coach to choose; it never reports a cloud save before the database confirms it. Cross-tab writes use the browser Web Locks API. Cloud payloads pass the existing project and simulation validators. Keep JSON exports as recovery backups.
 
-The initial schema covers profiles, organizations, role-bearing memberships and project snapshots. The owner membership is created transactionally when an organization is inserted. RLS restricts organization and project reads to members; project writes require membership and are limited to the owner or organization administrators. Membership changes require an administrator. Invite delivery, scoped share links, shared tactical-library synchronization, Storage uploads and Realtime collaboration are not included in this deployment slice.
+The schema covers profiles, organizations, role-bearing memberships, the original owner-scoped project rows and a shared workspace snapshot with JSONB simulation records. Unambiguous legacy project rows are copied into the shared table; ambiguous rows remain untouched and require an explicit copy choice. Shared snapshots are readable by organization members and writable by owners, admins and coaches. The owner membership is created transactionally when an organization is inserted. Membership changes require an administrator. Invite delivery, scoped share links, Storage uploads and Realtime collaboration are not included.
 
 ## Launch and rollback
 
@@ -29,4 +29,4 @@ The initial schema covers profiles, organizations, role-bearing memberships and 
 
 ## Known deployment limits
 
-This repository does not contain a Supabase project URL, credentials, a deployed analysis function, or a hosting account. Production auth, RLS behavior against a live database, invite delivery, browser cross-engine checks and hosting deployment must be completed in the operator's configured environment. The migration and policies are committed here, but the Phase 8 launch gate remains incomplete until those external checks pass.
+This repository does not contain a Supabase project URL, credentials, a deployed analysis function, or a hosting account. Apply both migrations manually in the target Supabase project, then verify auth, RLS and redirect configuration there. No migration has been applied to a live project from this workspace.

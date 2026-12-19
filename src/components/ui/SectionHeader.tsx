@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { useLanguage } from '@/services/localization'
 
 export interface SectionHeaderProps {
   eyebrow?: string
@@ -21,12 +22,13 @@ export function SectionHeader({
   headingLevel = 'h2',
   className,
 }: SectionHeaderProps) {
+  const { t } = useLanguage()
   const Heading = headingLevel
   return (
     <div className={cn('flex flex-wrap items-end justify-between gap-4', className)}>
       <div className="min-w-0 max-w-2xl">
         {eyebrow ? (
-          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-ink-subtle">{eyebrow}</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-ink-subtle">{t(eyebrow)}</p>
         ) : null}
         <Heading
           id={id}
@@ -36,10 +38,10 @@ export function SectionHeader({
             headingLevel === 'h2' ? 'text-xl sm:text-[1.4rem]' : 'text-base',
           )}
         >
-          {title}
+          {t(title)}
         </Heading>
         {description ? (
-          <p className="mt-2 text-[13px] leading-6 text-ink-muted">{description}</p>
+          <p className="mt-2 text-[13px] leading-6 text-ink-muted">{t(description)}</p>
         ) : null}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}

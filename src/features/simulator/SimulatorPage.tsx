@@ -17,6 +17,7 @@ import { compareSimulationRuns, simulateScenario } from '@/services/simulation/e
 import { deleteSimulationScenario, getCorruptSimulationBackups, listSimulationScenarios, loadSimulation, saveSimulation } from '@/services/simulation/storage'
 import { downloadJson } from '@/services/export/download'
 import { StudioViewport } from '@/features/studio/StudioViewport'
+import { syncCurrentProjectToCloud } from '@/store/projectStore'
 
 interface ScenarioItem { scenario: SimulationScenario; hasRun: boolean }
 const metricLabels: Record<string, string> = {
@@ -123,6 +124,7 @@ export function SimulatorPage() {
     try {
       const next = scenario ?? makeSnapshot()
       await saveSimulation(next, null)
+      syncCurrentProjectToCloud()
       setScenario(next); await refresh(); setMessage('Scenario snapshot saved locally.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario could not be saved.') } finally { setBusy(false) }
   }
@@ -132,6 +134,7 @@ export function SimulatorPage() {
       const next = scenario ?? makeSnapshot()
       const result = simulateScenario(next)
       await saveSimulation(next, result)
+      syncCurrentProjectToCloud()
       setScenario(next); setRun(result); setFrameIndex(0); setPlaying(false); await refresh()
       setMessage(`Completed ${result.frames.length.toLocaleString()} frames with ${result.events.length} simulated events.`)
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Simulation could not run.') } finally { setBusy(false) }
@@ -149,13 +152,13 @@ export function SimulatorPage() {
   const startFresh = () => { setScenario(null); setRun(null); setFrameIndex(0); setPlaying(false); setName('Tactical rehearsal'); setMessage('Current Studio workspace will be captured when you save or run.') }
   const removeScenario = async () => {
     if (!scenario || !window.confirm(`Delete “${scenario.name}” and its saved simulation?`)) return
-    try { await deleteSimulationScenario(scenario.id); startFresh(); await refresh(); setMessage('Scenario deleted.') }
+    try { await deleteSimulationScenario(scenario.id); syncCurrentProjectToCloud(); startFresh(); await refresh(); setMessage('Scenario deleted.') }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario could not be deleted.') }
   }
   const duplicateScenario = async () => {
     if (!scenario) return
     const duplicate = { ...structuredClone(scenario), id: createId('scenario'), name: `${scenario.name.slice(0, 190)} copy`, createdAt: new Date().toISOString() }
-    try { await saveSimulation(duplicate, null); setScenario(duplicate); setRun(null); setFrameIndex(0); setName(duplicate.name); await refresh(); setMessage('A new scenario snapshot was created. Its next run will be independently reproduced.') }
+    try { await saveSimulation(duplicate, null); syncCurrentProjectToCloud(); setScenario(duplicate); setRun(null); setFrameIndex(0); setName(duplicate.name); await refresh(); setMessage('A new scenario snapshot was created. Its next run will be independently reproduced.') }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario could not be duplicated.') }
   }
   const exportScenario = () => { if (scenario) downloadJson({ schemaVersion: 1, scenario }, `${scenario.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`) }
@@ -166,7 +169,7 @@ export function SimulatorPage() {
       const candidate = (raw as { scenario?: SimulationScenario }).scenario
       if (!candidate || candidate.schemaVersion !== 1) throw new Error('Choose a Phase 6 scenario JSON file.')
       const imported = { ...candidate, id: createId('scenario'), name: `${candidate.name.slice(0, 190)} copy`, createdAt: new Date().toISOString() }
-      await saveSimulation(imported, null); await refresh(); await openScenario(imported.id); setMessage('Scenario imported. Saved runs reproduce only when their original engine version is supported.')
+      await saveSimulation(imported, null); syncCurrentProjectToCloud(); await refresh(); await openScenario(imported.id); setMessage('Scenario imported. Saved runs reproduce only when their original engine version is supported.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario file could not be imported.') } finally { setBusy(false); if (fileRef.current) fileRef.current.value = '' }
   }
 
