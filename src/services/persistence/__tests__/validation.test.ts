@@ -51,7 +51,7 @@ describe('project persistence boundary', () => {
     expect(() => validateProject(raw)).toThrow()
   })
   it('fails clearly without IndexedDB and explains quota errors', async () => {
-    await expect(new IndexedDbAdapter().load()).rejects.toThrow(/IndexedDB is unavailable/)
+    await expect(new IndexedDbAdapter('tactical-genius-projects:test').load()).rejects.toThrow(/IndexedDB is unavailable/)
     expect(storageErrorMessage(new DOMException('Full', 'QuotaExceededError'))).toMatch(/Export a JSON backup/)
   })
 })

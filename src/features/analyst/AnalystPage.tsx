@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { AlertTriangle, BrainCircuit, CheckCircle2, Clock3, ExternalLink, ShieldCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -13,6 +13,7 @@ import { selectActiveFormat, selectActiveWorkspace } from '@/store'
 import { buildTacticalFacts, factUnitLabel } from '@/services/analysis/facts'
 import { analysisEndpoint, AnalysisClientError, requestAnalysis } from '@/services/analysis/client'
 import { readAnalysisHistory, saveAnalysisHistory } from '@/services/analysis/history'
+import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
 import { useLanguage } from '@/services/localization'
 
 const severityTone: Record<AnalysisSeverity, 'neutral' | 'gold' | 'turf' | 'danger'> = { info: 'neutral', low: 'turf', medium: 'gold', high: 'danger' }
@@ -20,12 +21,15 @@ const severityTone: Record<AnalysisSeverity, 'neutral' | 'gold' | 'turf' | 'dang
 export function AnalystPage() {
   const { language } = useLanguage()
   useDocumentTitle('AI Tactical Analyst')
+  const scopeKey = useSyncExternalStore(subscribeLocalScope, getLocalScopeKey, getLocalScopeKey)
+  // History reads and writes stay pinned to the rendered account/guest scope, even after an async response.
+  const scope = useMemo(() => scopeForKey(scopeKey), [scopeKey])
   const session = useStudioStore((state) => state.session)
   const workspace = useStudioStore(selectActiveWorkspace)
   const format = useStudioStore(selectActiveFormat)
   const squads = useStudioStore((state) => state.squads)
   const [result, setResult] = useState<AnalysisResult | null>(null)
-  const [history, setHistory] = useState<AnalysisResult[]>(() => readAnalysisHistory())
+  const [history, setHistory] = useState<AnalysisResult[]>(() => readAnalysisHistory(scope))
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const facts = useMemo(() => buildTacticalFacts(workspace, squads), [workspace, squads])
@@ -37,7 +41,7 @@ export function AnalystPage() {
     setBusy(true); setMessage('')
     try {
       const next = await requestAnalysis(payload)
-      setResult(next); setHistory(readAnalysisHistory()); saveAnalysisHistory(next); setHistory(readAnalysisHistory()); setMessage('Server analysis validated and saved locally.')
+      setResult(next); saveAnalysisHistory(next, scope); setHistory(readAnalysisHistory(scope)); setMessage('Server analysis validated and saved locally.')
     } catch (error) {
       setMessage(error instanceof AnalysisClientError ? error.message : error instanceof Error ? error.message : 'Analysis could not be completed.')
     } finally { setBusy(false) }

@@ -102,7 +102,7 @@ try {
       check(await page.locator('[data-simulation-results]').count() === 1, 'saved run reproduces after reload')
 
       await page.evaluate(() => new Promise((resolve, reject) => {
-        const opening = indexedDB.open('tactical-genius-simulations', 1)
+        const opening = indexedDB.open('tactical-genius-simulations:guest', 1)
         opening.onerror = () => reject(opening.error)
         opening.onsuccess = () => { const tx = opening.result.transaction('scenarios', 'readwrite'); tx.objectStore('scenarios').put({ id: 'raw-invalid', schemaVersion: 99, payload: 'preserve-me' }); tx.oncomplete = () => { opening.result.close(); resolve(true) }; tx.onerror = () => reject(tx.error) }
       }))

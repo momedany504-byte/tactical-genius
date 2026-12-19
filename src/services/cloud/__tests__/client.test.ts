@@ -19,7 +19,7 @@ describe('cloud project adapter', () => {
   it('loads a versioned cloud snapshot and its revision using the signed-in token', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify([{ schema_version: 1, payload: { activeSessionId: 'ses-1', sessions: [], squads: [], formations: [] }, local_saved_at: '2026-12-18T00:00:00.000Z', revision: 4 }]), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const record = await loadCloudProject('org-1')
+    const record = await loadCloudProject('org-1', 'user-1')
     expect(record?.revision).toBe(4)
     expect(record?.project.data.activeSessionId).toBe('ses-1')
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ authorization: 'Bearer access-token', apikey: 'public-anon-key' })
@@ -30,7 +30,7 @@ describe('cloud project adapter', () => {
     vi.stubGlobal('fetch', fetchMock)
     const active = createStudioSession()
     const project = { schemaVersion: 1 as const, savedAt: active.updatedAt, data: { activeSessionId: active.id, sessions: [active], squads: [], formations: [] } }
-    await expect(migrateProject(project, 'org-1', 4)).rejects.toMatchObject({ code: 'conflict' })
+    await expect(migrateProject(project, 'org-1', 4, [], 'user-1')).rejects.toMatchObject({ code: 'conflict' })
     const [url, init] = fetchMock.mock.calls[0]!
     expect(String(url)).toContain('revision=eq.4')
     expect(init?.method).toBe('PATCH')
@@ -39,6 +39,6 @@ describe('cloud project adapter', () => {
 
   it('rejects a malformed cloud revision instead of returning an unusable project', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([{ schema_version: 1, payload: {}, local_saved_at: 'now', revision: 0 }]), { status: 200 })))
-    await expect(loadCloudProject('org-1')).rejects.toBeInstanceOf(CloudClientError)
+    await expect(loadCloudProject('org-1', 'user-1')).rejects.toBeInstanceOf(CloudClientError)
   })
 })

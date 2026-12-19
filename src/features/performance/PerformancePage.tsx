@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, Download, Footprints, Goal, Layers3, Route, Users } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
@@ -15,6 +15,7 @@ import { useStudioStore } from '@/store/studioStore'
 import { downloadBlob } from '@/services/export/download'
 import { currentProject } from '@/store/projectStore'
 import { listSimulationScenarios, loadSimulation } from '@/services/simulation/storage'
+import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
 import type { CompletedPerformanceRun, WorkloadRow } from '@/services/performance/summary'
 import { summarizePerformance, summarizeWorkload } from '@/services/performance/summary'
 import { buildPerformanceReport } from '@/services/performance/report'
@@ -26,6 +27,8 @@ interface StoredScenario { scenario: CompletedPerformanceRun['scenario']; hasRun
 
 export function PerformancePage() {
   useDocumentTitle('Performance Analysis')
+  const scopeKey = useSyncExternalStore(subscribeLocalScope, getLocalScopeKey, getLocalScopeKey)
+  const scope = useMemo(() => scopeForKey(scopeKey), [scopeKey])
   const activeSession = useStudioStore((state) => state.session)
   const squads = useStudioStore((state) => state.squads)
   const formations = useStudioStore((state) => state.customFormations)
@@ -45,9 +48,9 @@ export function PerformancePage() {
     void (async () => {
       setLoading(true)
       try {
-        const scenarios = await listSimulationScenarios() as StoredScenario[]
+        const scenarios = await listSimulationScenarios(scope) as StoredScenario[]
         const completed = await Promise.all(scenarios.filter((item) => item.hasRun).map(async ({ scenario }) => {
-          const saved = await loadSimulation(scenario.id)
+          const saved = await loadSimulation(scenario.id, scope)
           return saved.run ? { scenario: saved.scenario, run: saved.run } : null
         }))
         if (active) {
@@ -60,7 +63,7 @@ export function PerformancePage() {
       } finally { if (active) setLoading(false) }
     })()
     return () => { active = false }
-  }, [])
+  }, [scope])
 
   const totals = useMemo(() => summarizePerformance(runs), [runs])
   const workload = useMemo(() => summarizeWorkload(runs), [runs])

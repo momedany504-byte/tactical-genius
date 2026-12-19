@@ -9,7 +9,9 @@ import { migrateProject, validateProject } from '@/services/persistence/validati
 import { reconcileSessions } from '@/services/persistence/reconcile'
 import { storageErrorMessage } from '@/services/persistence/project'
 import type { ProjectData, ProjectEnvelope } from '@/services/persistence/project'
-import { initializeCloudSync, localWorkspaceChanged } from '@/services/cloud/sync'
+import { currentLocalScope, projectDatabaseName, subscribeLocalScope, type LocalScope } from '@/services/persistence/scope'
+import { initializeCloudSync, localWorkspaceChanged, resumeAccountSync, stopCloudSync } from '@/services/cloud/sync'
+import type { WorkspaceBundle } from '@/services/cloud/bundle'
 import { readValidSimulationRecords, replaceSimulationRecords } from '@/services/simulation/storage'
 
 interface ProjectState {
@@ -20,16 +22,24 @@ interface ProjectState {
   rawBackup: unknown
   savedAt: string | null
 }
+interface ScopeRuntime {
+  scope: LocalScope
+  adapter: IndexedDbAdapter
+  revision: number
+  generation: number
+  persistedGeneration: number
+  storageBlocked: boolean
+  ready: boolean
+  disposed: boolean
+  saving: Promise<boolean> | null
+  timer: ReturnType<typeof setTimeout> | null
+  load: Promise<void>
+}
 export const useProjectStore = create<ProjectState>()(() => ({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null }))
-const adapter = new IndexedDbAdapter()
-let revision = 0
-let generation = 0
-let persistedGeneration = 0
-let storageBlocked = false
+let runtime: ScopeRuntime | null = null
 let suppress = false
-let initialized: Promise<void> | null = null
-let saving: Promise<boolean> | null = null
-let timer: ReturnType<typeof setTimeout> | null = null
+let listening = false
+const pendingPreservations = new Set<Promise<void>>()
 
 export function currentProject(): ProjectEnvelope {
   const studio = useStudioStore.getState()
@@ -37,88 +47,200 @@ export function currentProject(): ProjectEnvelope {
   const catalog = sessions.some((s) => s.id === studio.session.id) ? sessions.map((s) => s.id === studio.session.id ? studio.session : s) : [...sessions, studio.session]
   return { schemaVersion: 1, savedAt: nowIso(), data: { activeSessionId: studio.session.id, sessions: catalog, squads: studio.squads, formations: studio.customFormations } }
 }
-function install(data: ProjectData): void {
+function install(rt: ScopeRuntime, data: ProjectData): void {
+  if (runtime !== rt) return
   const session = data.sessions.find((s) => s.id === data.activeSessionId)!
   suppress = true
-  useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality }), session, squads: data.squads, customFormations: data.formations, history: emptyHistory() })
-  useProjectStore.setState({ sessions: data.sessions })
-  suppress = false
+  try {
+    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality }), session, squads: data.squads, customFormations: data.formations, history: emptyHistory() })
+    useProjectStore.setState({ sessions: data.sessions })
+  } finally { suppress = false }
 }
-function changed(): void {
-  generation += 1
-  useProjectStore.setState({ status: storageBlocked ? 'memory' : 'unsaved' })
-  if (timer) clearTimeout(timer)
-  if (!storageBlocked) timer = setTimeout(() => { timer = null; void saveProject() }, 700)
+function markChanged(rt: ScopeRuntime): void {
+  rt.generation += 1
+  if (runtime !== rt || rt.disposed) return
+  useProjectStore.setState({ status: rt.storageBlocked ? 'memory' : 'unsaved' })
+  if (rt.timer) clearTimeout(rt.timer)
+  if (!rt.storageBlocked) {
+    rt.timer = setTimeout(() => { rt.timer = null; if (runtime === rt) void saveProject() }, 700)
+  }
+}
+function onStudioChange(next: ReturnType<typeof useStudioStore.getState>, previous: ReturnType<typeof useStudioStore.getState>): void {
+  if (suppress) return
+  const rt = runtime
+  if (!rt || !rt.ready || rt.disposed) return
+  if (next.session === previous.session && next.squads === previous.squads && next.customFormations === previous.customFormations) return
+  const project = currentProject().data
+  if (next.squads !== previous.squads || next.customFormations !== previous.customFormations) project.sessions = reconcileSessions(project)
+  useProjectStore.setState({ sessions: project.sessions })
+  markChanged(rt)
+}
+function cloudAdapterFor(rt: ScopeRuntime) {
+  const assertCurrent = () => {
+    if (runtime !== rt || rt.disposed) throw new Error('The signed-in account changed. Reload the workspace before syncing.')
+  }
+  return {
+    read: async (): Promise<WorkspaceBundle> => {
+      assertCurrent()
+      if (rt.storageBlocked || useProjectStore.getState().status === 'error' || useStudioStore.getState().history.group) throw new Error('Finish editing and confirm the device save before syncing. Local recovery data has been kept.')
+      if (rt.generation !== rt.persistedGeneration && !await saveProject()) throw new Error('Device storage could not confirm the save. Export a backup before syncing.')
+      assertCurrent()
+      return { schemaVersion: 1, project: validateProject(currentProject()), simulations: await readValidSimulationRecords(rt.scope) }
+    },
+    install: async (bundle: WorkspaceBundle) => {
+      assertCurrent()
+      if (!await replaceProjectInScope(rt, bundle.project)) throw new Error('The local project save was not confirmed; the previous copy remains in recovery.')
+      assertCurrent()
+      await replaceSimulationRecords(bundle.simulations, rt.scope)
+      assertCurrent()
+    },
+  }
+}
+/** The old scope's unsaved work is written to the old scope's database only, never to the new account. */
+function preserveScopedWork(previous: ScopeRuntime): void {
+  previous.disposed = true
+  if (previous.timer) { clearTimeout(previous.timer); previous.timer = null }
+  let snapshotProject: ProjectEnvelope | null = null
+  if (previous.ready && !previous.storageBlocked && previous.generation !== previous.persistedGeneration && !useStudioStore.getState().history.group) {
+    try { snapshotProject = validateProject(currentProject()) } catch { snapshotProject = null }
+  }
+  if (!snapshotProject && !previous.saving) {
+    try { previous.adapter.close?.() } catch { /* Connection already closed. */ }
+    return
+  }
+  const task = (async () => {
+    try {
+      if (previous.saving) await previous.saving
+      if (snapshotProject && previous.ready && !previous.storageBlocked && previous.persistedGeneration !== previous.generation) {
+        previous.revision = await previous.adapter.save(snapshotProject, previous.revision)
+        previous.persistedGeneration = previous.generation
+      }
+    } catch {
+      // The previous scope's confirmed copy remains in its own database; never retry against the new scope.
+    } finally {
+      try { previous.adapter.close?.() } catch { /* Connection already closed. */ }
+    }
+  })()
+  pendingPreservations.add(task)
+  void task.finally(() => { pendingPreservations.delete(task) })
+}
+async function loadScope(rt: ScopeRuntime): Promise<void> {
+  try {
+    const stored = await rt.adapter.load()
+    if (runtime !== rt || rt.disposed) return
+    if (stored) {
+      useProjectStore.setState({ rawBackup: stored.raw })
+      const project = migrateProject(stored.raw)
+      if (!Number.isSafeInteger(stored.revision) || stored.revision < 1) throw new Error('Stored revision is invalid. Download the raw backup before recovering the project.')
+      rt.revision = stored.revision
+      install(rt, project.data)
+      if (runtime !== rt) return
+      useProjectStore.setState({ status: 'saved', savedAt: project.savedAt, rawBackup: null })
+    } else {
+      useProjectStore.setState({ sessions: [useStudioStore.getState().session], status: 'unsaved' })
+      markChanged(rt)
+    }
+  } catch (error) {
+    if (runtime !== rt || rt.disposed) return
+    rt.storageBlocked = true
+    useProjectStore.setState({ status: 'memory', error: storageErrorMessage(error), sessions: [useStudioStore.getState().session] })
+  }
+  if (runtime !== rt || rt.disposed) return
+  rt.ready = true
+  useProjectStore.setState({ ready: true })
+  await initializeCloudSync(cloudAdapterFor(rt), rt.scope.key)
+  if (runtime !== rt || rt.disposed) return
+  await resumeAccountSync()
+}
+function switchToScope(scope: LocalScope): void {
+  const previous = runtime
+  if (previous?.scope.key === scope.key) return
+  if (previous) preserveScopedWork(previous)
+  // Drop the previous account's cloud snapshot, review copies and timers before rendering the new scope.
+  stopCloudSync()
+  const rt: ScopeRuntime = {
+    scope,
+    adapter: new IndexedDbAdapter(projectDatabaseName(scope)),
+    revision: 0,
+    generation: 0,
+    persistedGeneration: 0,
+    storageBlocked: false,
+    ready: false,
+    disposed: false,
+    saving: null,
+    timer: null,
+    load: Promise.resolve(),
+  }
+  runtime = rt
+  // Replace every in-memory project/studio value immediately so the previous account is never rendered again.
+  suppress = true
+  try {
+    useProjectStore.setState({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null })
+    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality }), history: emptyHistory() })
+  } finally { suppress = false }
+  rt.load = loadScope(rt)
+}
+function attachListeners(): void {
+  if (listening) return
+  listening = true
+  useStudioStore.subscribe(onStudioChange)
+  subscribeLocalScope(() => {
+    if (!runtime) return
+    const nextScope = currentLocalScope()
+    if (nextScope.key === runtime.scope.key) return
+    switchToScope(nextScope)
+  })
 }
 export function initializeProjects(): Promise<void> {
-  if (initialized) return initialized
-  initialized = (async () => {
-    try {
-      const stored = await adapter.load()
-      if (stored) {
-        useProjectStore.setState({ rawBackup: stored.raw })
-        const project = migrateProject(stored.raw)
-        if (!Number.isSafeInteger(stored.revision) || stored.revision < 1) throw new Error('Stored revision is invalid. Download the raw backup before recovering the project.')
-        revision = stored.revision
-        install(project.data)
-        useProjectStore.setState({ status: 'saved', savedAt: project.savedAt, rawBackup: null })
-      } else {
-        useProjectStore.setState({ sessions: [useStudioStore.getState().session], status: 'unsaved' })
-        changed()
-      }
-    } catch (error) {
-      storageBlocked = true
-      useProjectStore.setState({ status: 'memory', error: storageErrorMessage(error), sessions: [useStudioStore.getState().session] })
-    }
-    useProjectStore.setState({ ready: true })
-    useStudioStore.subscribe((next, previous) => {
-      if (suppress || (next.session === previous.session && next.squads === previous.squads && next.customFormations === previous.customFormations)) return
-      const project = currentProject().data
-      if (next.squads !== previous.squads || next.customFormations !== previous.customFormations) project.sessions = reconcileSessions(project)
-      useProjectStore.setState({ sessions: project.sessions })
-      changed()
-    })
-    await initializeCloudSync({
-      read: async () => {
-        if (storageBlocked || useProjectStore.getState().status === 'error' || useStudioStore.getState().history.group) throw new Error('Finish editing and confirm the device save before syncing. Local recovery data has been kept.')
-        if (generation !== persistedGeneration && !await saveProject()) throw new Error('Device storage could not confirm the save. Export a backup before syncing.')
-        return { schemaVersion: 1, project: validateProject(currentProject()), simulations: await readValidSimulationRecords() }
-      },
-      install: async (bundle) => {
-        if (!await replaceProject(bundle.project)) throw new Error('The local project save was not confirmed; the previous copy remains in recovery.')
-        await replaceSimulationRecords(bundle.simulations)
-      },
-    })
-  })()
-  return initialized
+  attachListeners()
+  if (!runtime) switchToScope(currentLocalScope())
+  else if (runtime.scope.key !== currentLocalScope().key) switchToScope(currentLocalScope())
+  return runtime!.load
+}
+/** Resolves after the active scope's local project (and any preserved previous scope) has settled. */
+export async function whenProjectsReady(): Promise<void> {
+  for (;;) {
+    const rt = runtime
+    if (!rt) return
+    await rt.load
+    await Promise.allSettled([...pendingPreservations])
+    if (rt === runtime && pendingPreservations.size === 0) return
+  }
 }
 
 /** One writer; edits during a transaction are saved in a subsequent transaction, never marked saved early. */
 export function saveProject(): Promise<boolean> {
-  if (saving) return saving
-  if (timer) { clearTimeout(timer); timer = null }
-  if (storageBlocked) return Promise.resolve(false)
-  saving = (async () => {
+  const rt = runtime
+  if (!rt) return Promise.resolve(false)
+  if (rt.saving) return rt.saving
+  if (rt.timer) { clearTimeout(rt.timer); rt.timer = null }
+  if (rt.storageBlocked || !rt.ready || rt.disposed) return Promise.resolve(false)
+  const operation = (async () => {
     try {
       do {
-        if (useStudioStore.getState().history.group) { changed(); return false }
-        const target = generation
+        if (rt.disposed || !rt.ready) return false
+        if (useStudioStore.getState().history.group) { markChanged(rt); return false }
+        const target = rt.generation
         const project = validateProject(currentProject())
-        useProjectStore.setState({ status: 'saving', error: null })
-        revision = await adapter.save(project, revision)
-        persistedGeneration = target
-        useProjectStore.setState({ savedAt: project.savedAt })
-        localWorkspaceChanged()
-      } while (persistedGeneration !== generation)
-      useProjectStore.setState({ status: 'saved' })
+        if (runtime === rt) useProjectStore.setState({ status: 'saving', error: null })
+        rt.revision = await rt.adapter.save(project, rt.revision)
+        rt.persistedGeneration = target
+        if (runtime === rt) {
+          useProjectStore.setState({ savedAt: project.savedAt })
+          localWorkspaceChanged()
+        }
+      } while (runtime === rt && !rt.disposed && rt.persistedGeneration !== rt.generation)
+      if (runtime === rt && !rt.disposed) useProjectStore.setState({ status: 'saved' })
       return true
     } catch (error) {
-      if (error instanceof Error && error.name === 'StorageConflictError') storageBlocked = true
-      useProjectStore.setState({ status: 'error', error: storageErrorMessage(error) })
+      if (error instanceof Error && error.name === 'StorageConflictError') rt.storageBlocked = true
+      if (runtime === rt && !rt.disposed) useProjectStore.setState({ status: 'error', error: storageErrorMessage(error) })
       return false
     }
-  })().finally(() => { saving = null })
-  return saving
+  })()
+  const tracked = operation.finally(() => { if (rt.saving === tracked) rt.saving = null })
+  rt.saving = tracked
+  return tracked
 }
 
 export function syncCurrentProjectToCloud(): void {
@@ -126,47 +248,64 @@ export function syncCurrentProjectToCloud(): void {
 }
 
 export function createProjectSession(name: string, description: string, format: MatchFormatId): boolean {
+  const rt = runtime
+  if (!rt || !rt.ready || rt.disposed) return false
   if (!name.trim() || name.trim().length > 200 || description.length > 10000) return false
   const current = currentProject().data
   if (current.sessions.length >= 500) return false
   const session = { ...createStudioSession({ initialFormat: format }), name: name.trim(), description }
-  install({ ...current, sessions: [...current.sessions, session], activeSessionId: session.id })
-  changed()
+  install(rt, { ...current, sessions: [...current.sessions, session], activeSessionId: session.id })
+  markChanged(rt)
   return true
 }
 export function openProjectSession(id: string): void {
+  const rt = runtime
+  if (!rt || !rt.ready) return
   const current = currentProject().data
   if (!current.sessions.some((s) => s.id === id)) return
-  install({ ...current, activeSessionId: id })
-  changed()
+  install(rt, { ...current, activeSessionId: id })
+  markChanged(rt)
 }
 export function renameProjectSession(id: string, name: string): boolean {
+  const rt = runtime
+  if (!rt || !rt.ready) return false
   if (!name.trim() || name.trim().length > 200) return false
   const current = currentProject().data
   if (!current.sessions.some((s) => s.id === id)) return false
-  install({ ...current, sessions: current.sessions.map((s) => s.id === id ? { ...s, name: name.trim(), updatedAt: nowIso() } : s) })
-  changed()
+  install(rt, { ...current, sessions: current.sessions.map((s) => s.id === id ? { ...s, name: name.trim(), updatedAt: nowIso() } : s) })
+  markChanged(rt)
   return true
 }
 export function duplicateProjectSession(id: string): void {
+  const rt = runtime
+  if (!rt || !rt.ready) return
   const current = currentProject().data
   const original = current.sessions.find((s) => s.id === id)
   if (!original || current.sessions.length >= 500) return
   const session = { ...structuredClone(original), id: createId('session'), name: `${original.name.slice(0, 190)} copy`, createdAt: nowIso(), updatedAt: nowIso() }
-  install({ ...current, sessions: [...current.sessions, session] })
-  changed()
+  install(rt, { ...current, sessions: [...current.sessions, session] })
+  markChanged(rt)
 }
 export function deleteProjectSession(id: string): void {
+  const rt = runtime
+  if (!rt || !rt.ready) return
   const current = currentProject().data
   let sessions = current.sessions.filter((s) => s.id !== id)
   if (!sessions.length) sessions = [createStudioSession()]
-  install({ ...current, sessions, activeSessionId: sessions.some((s) => s.id === current.activeSessionId) ? current.activeSessionId : sessions[0]!.id })
-  changed()
+  install(rt, { ...current, sessions, activeSessionId: sessions.some((s) => s.id === current.activeSessionId) ? current.activeSessionId : sessions[0]!.id })
+  markChanged(rt)
+}
+async function replaceProjectInScope(rt: ScopeRuntime, project: ProjectEnvelope): Promise<boolean> {
+  validateProject(project)
+  if (runtime !== rt) return false
+  if (rt.saving) await rt.saving
+  if (runtime !== rt || rt.disposed) return false
+  install(rt, structuredClone(project.data))
+  markChanged(rt)
+  return saveProject()
 }
 export async function replaceProject(project: ProjectEnvelope): Promise<boolean> {
-  validateProject(project)
-  if (saving) await saving
-  install(structuredClone(project.data))
-  changed()
-  return storageBlocked ? false : saveProject()
+  const rt = runtime
+  if (!rt) return false
+  return replaceProjectInScope(rt, project)
 }

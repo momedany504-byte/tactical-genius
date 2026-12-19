@@ -17,7 +17,8 @@ const completed = (transaction: IDBTransaction): Promise<void> => new Promise((r
 export class IndexedDbAdapter implements PersistenceAdapter {
   private connection: Promise<IDBDatabase> | null = null
   private readonly name: string
-  constructor(name = 'tactical-genius-projects') { this.name = name }
+  /** Account/guest-scoped database name; unscoped legacy storage must never be used as an active store. */
+  constructor(name: string) { this.name = name }
   private open(): Promise<IDBDatabase> {
     if (this.connection) return this.connection
     this.connection = new Promise((resolve, reject) => {

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -46,6 +47,9 @@ function scenarioSquad(scenario: SimulationScenario, side: TeamSide): Squad {
 
 export function SimulatorPage() {
   useDocumentTitle('Match Simulator')
+  const scopeKey = useSyncExternalStore(subscribeLocalScope, getLocalScopeKey, getLocalScopeKey)
+  // Every simulator read/write from this render stays pinned to the rendered account/guest scope.
+  const scope = useMemo(() => scopeForKey(scopeKey), [scopeKey])
   const format = useStudioStore(selectActiveFormat)
   const workspace = useStudioStore(selectActiveWorkspace)
   const squads = useStudioStore((state) => state.squads)
@@ -94,18 +98,18 @@ export function SimulatorPage() {
   }), [workspace])
 
   const refresh = useCallback(async () => {
-    const [nextItems, backups] = await Promise.all([listSimulationScenarios(), getCorruptSimulationBackups()])
+    const [nextItems, backups] = await Promise.all([listSimulationScenarios(scope), getCorruptSimulationBackups(scope)])
     setItems(nextItems); setCorruptBackups(backups)
-  }, [])
+  }, [scope])
   useEffect(() => {
     let active = true
-    void Promise.all([listSimulationScenarios(), getCorruptSimulationBackups()]).then(([nextItems, backups]) => {
+    void Promise.all([listSimulationScenarios(scope), getCorruptSimulationBackups(scope)]).then(([nextItems, backups]) => {
       if (active) { setItems(nextItems); setCorruptBackups(backups) }
     }).catch((error: unknown) => {
       if (active) setMessage(error instanceof Error ? error.message : 'Could not open saved scenarios.')
     })
     return () => { active = false }
-  }, [])
+  }, [scope])
   useEffect(() => {
     if (!playing || !run) return
     const timer = window.setInterval(() => setFrameIndex((index) => {
@@ -123,7 +127,7 @@ export function SimulatorPage() {
     setBusy(true); setMessage('')
     try {
       const next = scenario ?? makeSnapshot()
-      await saveSimulation(next, null)
+      await saveSimulation(next, null, scope)
       syncCurrentProjectToCloud()
       setScenario(next); await refresh(); setMessage('Scenario snapshot saved locally.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario could not be saved.') } finally { setBusy(false) }
@@ -133,7 +137,7 @@ export function SimulatorPage() {
     try {
       const next = scenario ?? makeSnapshot()
       const result = simulateScenario(next)
-      await saveSimulation(next, result)
+      await saveSimulation(next, result, scope)
       syncCurrentProjectToCloud()
       setScenario(next); setRun(result); setFrameIndex(0); setPlaying(false); await refresh()
       setMessage(`Completed ${result.frames.length.toLocaleString()} frames with ${result.events.length} simulated events.`)
@@ -142,7 +146,7 @@ export function SimulatorPage() {
   const openScenario = async (id: string) => {
     setBusy(true); setMessage('')
     try {
-      const saved = await loadSimulation(id)
+      const saved = await loadSimulation(id, scope)
       setScenario(saved.scenario); setRun(saved.run); setFrameIndex(0); setPlaying(false)
       setName(saved.scenario.name); setDuration(saved.scenario.duration); setTickSeconds(saved.scenario.tickSeconds); setSeed(saved.scenario.seed)
       setPossession(saved.scenario.possession); setBallX(Math.round(saved.scenario.ballStart.x * 100)); setBallY(Math.round(saved.scenario.ballStart.y * 100))
@@ -152,13 +156,13 @@ export function SimulatorPage() {
   const startFresh = () => { setScenario(null); setRun(null); setFrameIndex(0); setPlaying(false); setName('Tactical rehearsal'); setMessage('Current Studio workspace will be captured when you save or run.') }
   const removeScenario = async () => {
     if (!scenario || !window.confirm(`Delete “${scenario.name}” and its saved simulation?`)) return
-    try { await deleteSimulationScenario(scenario.id); syncCurrentProjectToCloud(); startFresh(); await refresh(); setMessage('Scenario deleted.') }
+    try { await deleteSimulationScenario(scenario.id, scope); syncCurrentProjectToCloud(); startFresh(); await refresh(); setMessage('Scenario deleted.') }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario could not be deleted.') }
   }
   const duplicateScenario = async () => {
     if (!scenario) return
     const duplicate = { ...structuredClone(scenario), id: createId('scenario'), name: `${scenario.name.slice(0, 190)} copy`, createdAt: new Date().toISOString() }
-    try { await saveSimulation(duplicate, null); syncCurrentProjectToCloud(); setScenario(duplicate); setRun(null); setFrameIndex(0); setName(duplicate.name); await refresh(); setMessage('A new scenario snapshot was created. Its next run will be independently reproduced.') }
+    try { await saveSimulation(duplicate, null, scope); syncCurrentProjectToCloud(); setScenario(duplicate); setRun(null); setFrameIndex(0); setName(duplicate.name); await refresh(); setMessage('A new scenario snapshot was created. Its next run will be independently reproduced.') }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario could not be duplicated.') }
   }
   const exportScenario = () => { if (scenario) downloadJson({ schemaVersion: 1, scenario }, `${scenario.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`) }
@@ -169,7 +173,7 @@ export function SimulatorPage() {
       const candidate = (raw as { scenario?: SimulationScenario }).scenario
       if (!candidate || candidate.schemaVersion !== 1) throw new Error('Choose a Phase 6 scenario JSON file.')
       const imported = { ...candidate, id: createId('scenario'), name: `${candidate.name.slice(0, 190)} copy`, createdAt: new Date().toISOString() }
-      await saveSimulation(imported, null); syncCurrentProjectToCloud(); await refresh(); await openScenario(imported.id); setMessage('Scenario imported. Saved runs reproduce only when their original engine version is supported.')
+      await saveSimulation(imported, null, scope); syncCurrentProjectToCloud(); await refresh(); await openScenario(imported.id); setMessage('Scenario imported. Saved runs reproduce only when their original engine version is supported.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario file could not be imported.') } finally { setBusy(false); if (fileRef.current) fileRef.current.value = '' }
   }
 
@@ -177,7 +181,7 @@ export function SimulatorPage() {
     if (!scenario || !run) return
     setBusy(true)
     try {
-      const alternative = await loadSimulation(id)
+      const alternative = await loadSimulation(id, scope)
       if (!alternative.run) throw new Error('Run this saved scenario first to compare it.')
       const result = compareSimulationRuns(run, alternative.run)
       setMessage(`Compared “${scenario.name}” with “${alternative.scenario.name}”. Deltas below are alternative minus current.`)

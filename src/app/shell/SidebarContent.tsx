@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -8,7 +9,7 @@ import { BRAND } from '@/config/brand'
 import { NAV_SECTIONS } from '@/config/modules'
 import type { ModuleDefinition } from '@/config/modules'
 import { cn } from '@/lib/cn'
-import { readCloudSession } from '@/services/cloud/client'
+import { readCloudSession, subscribeCloudSession } from '@/services/cloud/client'
 import { useLanguage } from '@/services/localization'
 
 interface SidebarContentProps {
@@ -29,6 +30,7 @@ export function SidebarContent({
   onToggleCollapsed,
 }: SidebarContentProps) {
   const { t } = useLanguage()
+  const session = useSyncExternalStore(subscribeCloudSession, readCloudSession, readCloudSession)
   const isMobile = variant === 'mobile'
   const isCollapsed = !isMobile && collapsed
 
@@ -104,7 +106,7 @@ export function SidebarContent({
 
       <nav aria-label="Primary" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4">
         <div className="mb-4 grid gap-1">
-          {readCloudSession() ? (
+          {session ? (
             <NavLink to="/workspace" aria-label={t('Account & workspace')} title={isCollapsed ? t('Account & workspace') : undefined} onClick={onNavigate} className="flex h-10 items-center gap-3 rounded-xl border border-turf-400/25 bg-turf-400/[0.06] px-3 text-[13px] font-semibold text-turf-100">
               <span aria-hidden="true">●</span><span className={isCollapsed ? 'sr-only' : ''}>{t('Account & workspace')}</span>
             </NavLink>

@@ -29,7 +29,7 @@ try {
   await full.locator('[data-project-status="error"]').waitFor()
   check((await full.locator('main').innerText()).includes('storage is full'), 'quota error is visible')
   const rowsAfterFailure = await full.evaluate(() => new Promise((resolve, reject) => {
-    const open = indexedDB.open('tactical-genius-projects')
+    const open = indexedDB.open('tactical-genius-projects:guest')
     open.onerror = () => reject(open.error)
     open.onsuccess = () => { const db = open.result; const tx = db.transaction('sessions', 'readonly'); const count = tx.objectStore('sessions').count(); count.onsuccess = () => resolve(count.result); tx.oncomplete = () => db.close() }
   }))
@@ -44,7 +44,7 @@ try {
   const broken = await corrupt.newPage()
   await broken.goto(url, { waitUntil: 'networkidle' }); await broken.locator('[data-project-status="saved"]').waitFor()
   await broken.evaluate(() => new Promise((resolve, reject) => {
-    const open = indexedDB.open('tactical-genius-projects')
+    const open = indexedDB.open('tactical-genius-projects:guest')
     open.onerror = () => reject(open.error)
     open.onsuccess = () => {
       const db = open.result; const tx = db.transaction('meta', 'readwrite'); const store = tx.objectStore('meta'); const get = store.get('project')

@@ -2,22 +2,24 @@ import type { ProjectEnvelope } from '@/services/persistence/project'
 import { validateProject } from '@/services/persistence/validation'
 import { validateBundle } from './bundle'
 import { getCloudConfig } from './config'
+import { readCloudSession, writeCloudSession, type CloudSession } from './session'
 
-export interface CloudSession { access_token: string; refresh_token: string; expires_at?: number; user: { id: string; email?: string } }
-export interface CloudOrganization { id: string; name: string; role: string; created_at: string }
+export type { CloudSession }
+export { readCloudSession, subscribeCloudSession, CLOUD_SESSION_STORAGE_KEY } from './session'
+
+export interface CloudOrganization {
+  id: string
+  name: string
+  role: string
+  kind: 'personal' | 'team'
+  ownerId: string | null
+  created_at: string
+}
 export interface CloudProjectRecord { project: ProjectEnvelope; revision: number; simulations: unknown[]; legacy?: boolean }
 
 export class CloudClientError extends Error {
   readonly code: 'not-configured' | 'network' | 'unauthorized' | 'conflict' | 'server'
   constructor(message: string, code: CloudClientError['code'] = 'server') { super(message); this.code = code }
-}
-
-function sessionKey(): string { return 'tg:cloud-session:v1' }
-export function readCloudSession(): CloudSession | null {
-  try { const value: unknown = JSON.parse(window.localStorage.getItem(sessionKey()) ?? 'null'); return value && typeof value === 'object' && typeof (value as CloudSession).access_token === 'string' ? value as CloudSession : null } catch { return null }
-}
-function writeCloudSession(value: CloudSession | null): void {
-  try { if (value) window.localStorage.setItem(sessionKey(), JSON.stringify(value)); else window.localStorage.removeItem(sessionKey()) } catch { /* Local mode remains available. */ }
 }
 
 async function activeSession(): Promise<CloudSession> {
@@ -26,9 +28,20 @@ async function activeSession(): Promise<CloudSession> {
   if (!session.expires_at || session.expires_at * 1000 > Date.now() + 60_000) return session
   if (!session.refresh_token) { writeCloudSession(null); throw new CloudClientError('Cloud authentication has expired. Sign in again.', 'unauthorized') }
   const refreshed = await request('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token }) }) as CloudSession
-  if (!refreshed?.access_token || !refreshed.user?.id) { writeCloudSession(null); throw new CloudClientError('Cloud authentication has expired. Sign in again.', 'unauthorized') }
-  writeCloudSession(refreshed)
-  return refreshed
+  if (!refreshed?.access_token || !refreshed.user?.id || refreshed.user.id !== session.user.id) {
+    if (readCloudSession()?.user.id === session.user.id) writeCloudSession(null)
+    throw new CloudClientError('Cloud authentication has expired. Sign in again.', 'unauthorized')
+  }
+  const current = readCloudSession()
+  if (!current || current.user.id !== session.user.id) throw new CloudClientError('The signed-in account changed. Sign in again.', 'unauthorized')
+  const next: CloudSession = {
+    access_token: refreshed.access_token,
+    refresh_token: refreshed.refresh_token ?? session.refresh_token,
+    ...(typeof refreshed.expires_at === 'number' ? { expires_at: refreshed.expires_at } : {}),
+    user: refreshed.user,
+  }
+  writeCloudSession(next)
+  return next
 }
 
 async function request(path: string, init: RequestInit = {}, token?: string): Promise<unknown> {
@@ -38,11 +51,17 @@ async function request(path: string, init: RequestInit = {}, token?: string): Pr
   try {
     response = await fetch(`${config.url}${path}`, { ...init, headers: { apikey: config.anonKey, 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...init.headers } })
   } catch { throw new CloudClientError('The cloud service could not be reached. Local work remains available.', 'network') }
-  if (response.status === 401 || response.status === 403) throw new CloudClientError('Cloud authentication has expired. Sign in again.', 'unauthorized')
+  if (response.status === 401 || response.status === 403) throw new CloudClientError('Cloud authentication has expired or does not allow this action. Sign in again.', 'unauthorized')
   if (response.status === 409) throw new CloudClientError('The cloud record conflicts with another change.', 'conflict')
   if (!response.ok) throw new CloudClientError(`The cloud service returned HTTP ${response.status}.`, 'server')
   if (response.status === 204) return null
   try { return await response.json() } catch { return null }
+}
+
+function requireAccount(session: CloudSession, expectedUserId: string): void {
+  if (!expectedUserId || session.user.id !== expectedUserId) {
+    throw new CloudClientError('The signed-in account changed. Reload your workspace and try again.', 'conflict')
+  }
 }
 
 export async function signIn(email: string, password: string): Promise<CloudSession> {
@@ -59,27 +78,87 @@ export async function signUp(email: string, password: string): Promise<CloudSess
   return null
 }
 
-export async function signOut(): Promise<void> { const session = readCloudSession(); if (session) await request('/auth/v1/logout', { method: 'POST' }, session.access_token).catch(() => {}); writeCloudSession(null) }
+export async function signOut(): Promise<void> {
+  const session = readCloudSession()
+  if (session) await request('/auth/v1/logout', { method: 'POST' }, session.access_token).catch(() => {})
+  writeCloudSession(null)
+}
+
+function mapOrganization(record: { organization?: unknown; role?: unknown }): CloudOrganization | null {
+  const organization = record.organization as Partial<CloudOrganization> | undefined
+  if (!organization || typeof organization.id !== 'string' || typeof organization.name !== 'string') return null
+  return {
+    id: organization.id,
+    name: organization.name,
+    role: typeof record.role === 'string' ? record.role : 'member',
+    kind: organization.kind === 'personal' ? 'personal' : 'team',
+    ownerId: typeof organization.ownerId === 'string' ? organization.ownerId : null,
+    created_at: typeof organization.created_at === 'string' ? organization.created_at : '',
+  }
+}
+
+async function organizationsFor(session: CloudSession): Promise<CloudOrganization[]> {
+  const value = await request('/rest/v1/organization_memberships?select=organization:organizations(id,name,created_at,kind,owner_id),role&order=created_at.asc', {}, session.access_token)
+  return Array.isArray(value)
+    ? value.flatMap((item) => {
+        const record = item as { organization?: { id?: unknown; name?: unknown; created_at?: unknown; kind?: unknown; owner_id?: unknown }; role?: unknown }
+        const mapped = mapOrganization({ organization: record.organization ? { ...record.organization, ownerId: record.organization.owner_id } : undefined, role: record.role })
+        return mapped ? [mapped] : []
+      })
+    : []
+}
 
 export async function listOrganizations(): Promise<CloudOrganization[]> {
-  const session = await activeSession()
-  const value = await request('/rest/v1/organization_memberships?select=organization:organizations(id,name,created_at),role&order=created_at.asc', {}, session.access_token)
-  return Array.isArray(value) ? value.flatMap((item) => { const record = item as { organization?: CloudOrganization; role?: string }; return record.organization ? [{ ...record.organization, role: record.role ?? 'member' }] : [] }) : []
+  return organizationsFor(await activeSession())
 }
 
 export async function createOrganization(name: string): Promise<CloudOrganization> {
   const session = await activeSession()
-  const value = await request('/rest/v1/organizations', { method: 'POST', headers: { prefer: 'return=representation' }, body: JSON.stringify({ name, owner_id: session.user.id }) }, session.access_token)
+  const value = await request('/rest/v1/organizations', { method: 'POST', headers: { prefer: 'return=representation' }, body: JSON.stringify({ name, owner_id: session.user.id, kind: 'team' }) }, session.access_token)
   const record = Array.isArray(value) ? value[0] : value
   if (!record || typeof (record as CloudOrganization).id !== 'string') throw new CloudClientError('The cloud workspace response was invalid.', 'server')
-  return { ...(record as CloudOrganization), role: 'owner' }
+  const row = record as Partial<CloudOrganization> & { owner_id?: unknown }
+  return {
+    id: row.id as string,
+    name: typeof row.name === 'string' ? row.name : name,
+    role: 'owner',
+    kind: 'team',
+    ownerId: typeof row.owner_id === 'string' ? row.owner_id : session.user.id,
+    created_at: typeof row.created_at === 'string' ? row.created_at : '',
+  }
 }
 
-export async function migrateProject(project: ProjectEnvelope, organizationId: string, expectedRevision?: number, simulations: unknown[] = [], expectedUserId?: string): Promise<number> {
+/** Each account gets one personal workspace created by the database trigger/backfill. */
+export async function ensurePersonalWorkspace(): Promise<CloudOrganization> {
+  const session = await activeSession()
+  const query = new URLSearchParams({ select: 'id,name,created_at,kind,owner_id', kind: 'eq.personal', owner_id: `eq.${session.user.id}`, limit: '1' })
+  const readPersonal = async () => {
+    const value = await request(`/rest/v1/organizations?${query}`, {}, session.access_token)
+    const row = Array.isArray(value) ? value[0] as { id?: unknown; name?: unknown; created_at?: unknown; owner_id?: unknown } | undefined : undefined
+    return row && typeof row.id === 'string'
+      ? { id: row.id, name: typeof row.name === 'string' ? row.name : 'Personal workspace', role: 'owner', kind: 'personal' as const, ownerId: typeof row.owner_id === 'string' ? row.owner_id : session.user.id, created_at: typeof row.created_at === 'string' ? row.created_at : '' }
+      : null
+  }
+  const existing = await readPersonal()
+  if (existing) return existing
+  try {
+    const value = await request('/rest/v1/organizations', { method: 'POST', headers: { prefer: 'return=representation' }, body: JSON.stringify({ name: 'Personal workspace', owner_id: session.user.id, kind: 'personal' }) }, session.access_token)
+    const row = (Array.isArray(value) ? value[0] : value) as { id?: unknown; name?: unknown; created_at?: unknown; owner_id?: unknown } | null
+    if (row && typeof row.id === 'string') return { id: row.id, name: typeof row.name === 'string' ? row.name : 'Personal workspace', role: 'owner', kind: 'personal', ownerId: typeof row.owner_id === 'string' ? row.owner_id : session.user.id, created_at: typeof row.created_at === 'string' ? row.created_at : '' }
+  } catch (error) {
+    if (!(error instanceof CloudClientError && error.code === 'conflict')) throw error
+  }
+  const retry = await readPersonal()
+  if (retry) return retry
+  throw new CloudClientError('Your private workspace could not be created.', 'server')
+}
+
+export async function migrateProject(project: ProjectEnvelope, organizationId: string, expectedRevision: number | undefined, simulations: unknown[], expectedUserId: string): Promise<number> {
+  if (!organizationId) throw new CloudClientError('A workspace is required to sync.', 'server')
   const validated = validateProject(project)
   const validSimulations = validateBundle({ schemaVersion: 1, project: validated, simulations }).simulations
   const session = await activeSession()
-  if (expectedUserId && session.user.id !== expectedUserId) throw new CloudClientError('The signed-in account changed. Review the workspace again.', 'conflict')
+  requireAccount(session, expectedUserId)
   const query = new URLSearchParams({ organization_id: `eq.${organizationId}` })
   if (expectedRevision !== undefined) {
     query.set('revision', `eq.${expectedRevision}`)
@@ -93,11 +172,13 @@ export async function migrateProject(project: ProjectEnvelope, organizationId: s
   return Number.isSafeInteger(row.revision) ? row.revision as number : 1
 }
 
-export async function loadCloudProject(organizationId: string): Promise<CloudProjectRecord | null> {
+export async function loadCloudProject(organizationId: string, expectedUserId: string): Promise<CloudProjectRecord | null> {
+  if (!organizationId) throw new CloudClientError('A workspace is required to load cloud work.', 'server')
   const session = await activeSession()
+  requireAccount(session, expectedUserId)
   const query = new URLSearchParams({ select: 'schema_version,payload,simulation_records,local_saved_at,revision', organization_id: `eq.${organizationId}`, limit: '1' })
   const value = await request(`/rest/v1/workspace_snapshots?${query}`, {}, session.access_token)
-  if (!Array.isArray(value)) throw new CloudClientError('The shared workspace response was invalid.', 'server')
+  if (!Array.isArray(value)) throw new CloudClientError('The workspace response was invalid.', 'server')
   if (value.length === 0) {
     const legacyQuery = new URLSearchParams({ select: 'schema_version,payload,local_saved_at,revision', organization_id: `eq.${organizationId}`, owner_id: `eq.${session.user.id}`, limit: '1' })
     const legacy = await request(`/rest/v1/projects?${legacyQuery}`, {}, session.access_token)
@@ -108,6 +189,6 @@ export async function loadCloudProject(organizationId: string): Promise<CloudPro
   }
   const row = value[0] as { schema_version?: unknown; payload?: unknown; simulation_records?: unknown; local_saved_at?: unknown; revision?: unknown }
   if (row.schema_version !== 1 || !row.payload || typeof row.payload !== 'object' || typeof row.local_saved_at !== 'string' || !Number.isSafeInteger(row.revision) || (row.revision as number) < 1) throw new CloudClientError('The cloud project uses an unsupported or invalid schema.', 'server')
-  if (row.simulation_records !== undefined && !Array.isArray(row.simulation_records)) throw new CloudClientError('The shared simulator library is invalid.', 'server')
+  if (row.simulation_records !== undefined && !Array.isArray(row.simulation_records)) throw new CloudClientError('The simulator library is invalid.', 'server')
   return { project: { schemaVersion: 1, savedAt: row.local_saved_at, data: row.payload as ProjectEnvelope['data'] }, revision: row.revision as number, simulations: (row.simulation_records as unknown[] | undefined) ?? [] }
 }

@@ -16,6 +16,9 @@ vi.mock('../client', () => ({
   },
   loadCloudProject: memory.loadCloudProject,
   migrateProject: memory.migrateProject,
+  ensurePersonalWorkspace: vi.fn(async () => ({ id: 'personal-workspace', name: 'Personal workspace', role: 'owner', kind: 'personal' })),
+}))
+vi.mock('../session', () => ({
   readCloudSession: () => ({ access_token: 'test-token', user: { id: 'coach-1' } }),
 }))
 vi.mock('../config', () => ({ cloudConfigured: () => true }))
