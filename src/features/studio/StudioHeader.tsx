@@ -17,7 +17,7 @@ export function StudioHeader({ format, standard, onFormatChange }: StudioHeaderP
 
   return (
     <PageHeader
-      eyebrow="Workspace · Live 3D"
+      eyebrow="Workspace · Tactical board"
       title="Tactical Studio"
       description="Link squads, apply formations and move players on three format-accurate pitches. Draw tactical plans, edit player and team instructions, and undo or redo your changes."
       icon={Presentation}

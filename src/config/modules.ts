@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
-export type NavGroupId = 'workspace' | 'intelligence' | 'organisation'
+export type NavGroupId = 'workspace' | 'intelligence'
 export type ModuleStatus = 'live' | 'planned'
 
 export interface NavGroup {
@@ -23,7 +23,6 @@ export interface NavGroup {
 export const NAV_GROUPS: readonly NavGroup[] = [
   { id: 'workspace', label: 'Workspace' },
   { id: 'intelligence', label: 'Intelligence' },
-  { id: 'organisation', label: 'Organisation' },
 ]
 
 export interface ModuleDefinition {
@@ -73,22 +72,7 @@ export const MODULES: readonly ModuleDefinition[] = [
     icon: FolderKanban,
     group: 'workspace',
     status: 'live',
-    targetPhase: 'Phase 5',
-    phaseBadge: 'P5',
     summary: 'Create, organise and reopen tactical sessions.',
-    notYet:
-      'Session saving and the project library arrive in Phase 5 alongside local persistence. Nothing is stored or loaded in this build.',
-    highlights: [
-      'Create, rename, duplicate and delete tactical sessions with clear confirmation for destructive actions.',
-      'Debounced autosave to IndexedDB with load-time validation, schema versions and migrations.',
-      'A session library with search, sort, format badges and last-updated context.',
-      'PNG scene export plus JSON project export and import for sharing or backup.',
-    ],
-    foundation: [
-      'Versioned session schema (v1) with one workspace per match format.',
-      'Summary helper and per-format workspace helpers already unit-tested.',
-      'Pitch and formation validators ready to feed the persistence validation layer.',
-    ],
   },
   {
     id: 'squads',
@@ -117,22 +101,7 @@ export const MODULES: readonly ModuleDefinition[] = [
     icon: Library,
     group: 'workspace',
     status: 'live',
-    targetPhase: 'Phase 5',
-    phaseBadge: 'P5',
     summary: 'Saved squads, custom formations and session templates in one place.',
-    notYet:
-      'The tactical library is built in Phase 5 on top of the persistence layer. There is nothing saved to list yet.',
-    highlights: [
-      'Save reusable squads and custom formations independently of any single session.',
-      'Duplicate, rename, delete and organise library items, then reuse them across sessions.',
-      'Filter by format and type once real saved content exists.',
-      'Extend to shared and cloud-backed libraries in Phase 8.',
-    ],
-    foundation: [
-      'Serialisable Squad, Formation and TacticalSession records with stable prefixed IDs.',
-      'Reusable squad profiles already separated from session lineups.',
-      'Versioned schema baseline ready for Phase 5 storage envelopes.',
-    ],
   },
   {
     id: 'simulator',
@@ -142,40 +111,15 @@ export const MODULES: readonly ModuleDefinition[] = [
     group: 'intelligence',
     status: 'live',
     summary: 'Deterministic rehearsal of real lineups, with 3D playback and scenario comparison.',
-    highlights: [
-      'Freeze coach-entered lineup slots, team instructions and drawn areas into a scenario snapshot.',
-      'Run a bounded, seeded movement and passing model with reproducible results.',
-      'Inspect 3D playback, actual rule events, movement and possession totals.',
-      'Compare equal-duration runs and save or exchange scenario JSON.',
-    ],
-    foundation: [
-      'Structured TeamTactics, PlayerInstruction duties and 16 controlled instruction tags.',
-      'Drawing kinds including pressing zones and tactical areas in global pitch space.',
-      'Metre conversions and format-specific pitch dimensions for physical state.',
-    ],
   },
   {
     id: 'analyst',
-    label: 'AI Tactical Analyst',
+    label: 'Tactical Analyst',
     path: '/analyst',
     icon: Sparkles,
     group: 'intelligence',
     status: 'live',
-    targetPhase: 'Phase 7',
-    phaseBadge: 'P7',
-    summary: 'Grounded AI analysis of your actual tactical setup.',
-    notYet: undefined,
-    highlights: [
-      'Structured findings linked to real players, drawings, zones and coordinates when the server function is configured.',
-      'Secure server-side API integration — provider keys never ship in the browser bundle.',
-      'Analyses built only from supplied workspace and simulation facts, with explicit uncertainty.',
-      'Clear not-configured, insufficient-data, loading and rate-limit states.',
-    ],
-    foundation: [
-      'Plain, validated JSON workspaces ready to serialise into a compact analysis payload.',
-      'Deterministic spatial facts such as line spacing and zone occupancy are computed locally.',
-      'Phase 6 simulation outputs are available for optional grounding.',
-    ],
+    summary: 'Grounded analysis of your actual tactical setup.',
   },
   {
     id: 'performance',
@@ -185,41 +129,15 @@ export const MODULES: readonly ModuleDefinition[] = [
     group: 'intelligence',
     status: 'live',
     summary: 'Performance analysis from completed simulation runs and coach-entered workspace data.',
-    notYet: undefined,
-    highlights: [
-      'Analysis built from completed saved simulation runs and coach-entered workspace data.',
-      'Passing, drawn-zone occupancy, workload summaries and run comparisons.',
-      'Clear data-source and coverage labelling so no figure is ever detached from its origin.',
-      'Exportable coaching reports generated from real content.',
-    ],
-    foundation: [
-      'Session, squad, formation and lineup records identify the source context.',
-      'Simulation run events and player-distance totals are reproducible from saved snapshots.',
-      'No external match-data import is configured; empty states route to real data creation.',
-    ],
   },
   {
     id: 'workspace',
     label: 'Coach Workspace',
     path: '/workspace',
     icon: Building2,
-    group: 'organisation',
+    group: 'workspace',
     status: 'live',
-    targetPhase: 'Phase 8',
-    phaseBadge: 'P8',
     summary: 'Coach workspace with optional cloud accounts, project migration and reports.',
-    notYet: undefined,
-    highlights: [
-      'Optional Supabase authentication, Postgres storage and row-level security for tenant isolation.',
-      'Organizations with owner/admin/coach/analyst/viewer membership roles in the RLS schema.',
-      'Explicit local-to-cloud project migration and confirmed cloud-to-local restore.',
-      'Real-content JSON and HTML report exports plus deployment guidance.',
-    ],
-    foundation: [
-      'Local-first session, squad and formation models designed for versioned persistence.',
-      'Local-first project storage stays usable when cloud configuration is absent.',
-      'A typed fetch adapter and migration contract keep provider credentials out of the client.',
-    ],
   },
 ]
 

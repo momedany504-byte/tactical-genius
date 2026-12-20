@@ -147,7 +147,7 @@ export function SquadsPage() {
       <div className="space-y-5 sm:space-y-6">
         <ProjectStatus />
         <PageHeader
-          eyebrow="Workspace · Phase 3"
+          eyebrow="Workspace · Team setup"
           title="Squads & players"
           description="Build reusable squad profiles and real player rosters, then link them to teams in Tactical Studio. Enter only what you know — attributes are optional and nothing is generated."
           icon={Users}

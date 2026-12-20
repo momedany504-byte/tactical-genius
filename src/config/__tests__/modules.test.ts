@@ -47,9 +47,19 @@ describe('module configuration', () => {
     for (const module of MODULES) {
       expect(groupIds.has(module.group)).toBe(true)
     }
+    expect(NAV_GROUPS.map((group) => group.id)).toEqual(['workspace', 'intelligence'])
+    expect(MODULES.find((module) => module.id === 'workspace')?.group).toBe('workspace')
     expect(NAV_SECTIONS).toHaveLength(NAV_GROUPS.length)
     const sectionTotal = NAV_SECTIONS.reduce((total, section) => total + section.items.length, 0)
     expect(sectionTotal).toBe(MODULES.length)
+  })
+
+  it('does not carry planned-phase content on live modules', () => {
+    for (const module of MODULES.filter((candidate) => candidate.status === 'live')) {
+      for (const field of ['targetPhase', 'phaseBadge', 'notYet', 'highlights', 'foundation']) {
+        expect(Object.prototype.hasOwnProperty.call(module, field), `${module.id}.${field}`).toBe(false)
+      }
+    }
   })
 
   it('gives every planned module complete, honest status content', () => {

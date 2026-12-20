@@ -61,9 +61,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             This view hit an unexpected problem.
           </h1>
           <p className="mt-3 text-[13.5px] leading-6 text-ink-muted">
-            Nothing you entered was sent anywhere — this build stores no data. Try rendering the view
-            again, or return to the dashboard. If the problem repeats, include the reference below
-            when reporting it.
+            Something went wrong while showing this page. Try opening the view again, or return to
+            the dashboard. If the problem repeats, include the reference below when reporting it.
           </p>
 
           {this.state.reference ? (
@@ -88,7 +87,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </div>
 
           <p className="mt-6 border-t border-line/70 pt-4 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-subtle">
-            {BRAND.name} v{BRAND.version} · {BRAND.phase}
+            {BRAND.name} v{BRAND.version} - {BRAND.phase}
           </p>
         </div>
       </div>

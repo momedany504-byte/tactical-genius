@@ -62,7 +62,7 @@ if (ACTIVE_VIEWPORTS.length === 0) throw new Error('SMOKE_VIEWPORT must be deskt
 
 const LIVE_ROUTES = [
   { path: '/simulator', label: 'Match Simulator' },
-  { path: '/analyst', label: 'AI Tactical Analyst' },
+  { path: '/analyst', label: 'Tactical Analyst' },
   { path: '/performance', label: 'Performance Analysis' },
   { path: '/performance-analysis', label: 'Performance Analysis' },
   { path: '/workspace', label: 'Coach Workspace' },
@@ -1022,7 +1022,7 @@ async function runViewport(viewport) {
       await page.getByRole('button', { name: 'Open navigation' }).click()
       await page.locator('#mobile-navigation a[href="/analyst"]').click()
     }
-    await page.getByRole('heading', { level: 1, name: 'AI Tactical Analyst' }).waitFor()
+    await page.getByRole('heading', { level: 1, name: 'Tactical Analyst' }).waitFor()
     check(new URL(page.url()).pathname === '/analyst', 'next planned module link should open /analyst')
     check(
       !(await page.locator('main').innerText()).includes('Not built yet'),
@@ -1032,7 +1032,7 @@ async function runViewport(viewport) {
     await page.getByRole('heading', { level: 1, name: 'Match Simulator' }).waitFor()
     check(new URL(page.url()).pathname === '/simulator', 'browser back should return to /simulator')
     await page.goForward()
-    await page.getByRole('heading', { level: 1, name: 'AI Tactical Analyst' }).waitFor()
+    await page.getByRole('heading', { level: 1, name: 'Tactical Analyst' }).waitFor()
     check(new URL(page.url()).pathname === '/analyst', 'browser forward should return to /analyst')
   })
 
@@ -1201,7 +1201,7 @@ async function runViewport(viewport) {
         'clipboard should contain the current build summary',
       )
       check(
-        clipboardText.includes('Live modules: Dashboard, Tactical Studio, Sessions, Squads, Formations, Tactical Library, Match Simulator, AI Tactical Analyst, Performance Analysis, Coach Workspace.'),
+        clipboardText.includes('Live modules: Dashboard, Tactical Studio, Sessions, Squads, Formations, Tactical Library, Match Simulator, Tactical Analyst, Performance Analysis, Coach Workspace.'),
         'clipboard build summary should list all live modules',
       )
     }

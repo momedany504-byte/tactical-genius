@@ -161,7 +161,7 @@ export function FormationsPage() {
       <div className="space-y-5 sm:space-y-6">
         <ProjectStatus />
         <PageHeader
-          eyebrow="Workspace · Phase 3"
+          eyebrow="Workspace · Shape and structure"
           title="Formations"
           description="Browse format-specific built-in shapes, duplicate one as a starting template, or design a custom formation slot by slot. Built-in presets stay protected; custom shapes autosave in your local library."
           icon={Network}

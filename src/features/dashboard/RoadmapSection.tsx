@@ -125,7 +125,7 @@ export function RoadmapSection() {
 
       <div className="border-t border-line/80 px-5 py-4 text-[11.5px] leading-5 text-ink-subtle sm:px-6">
         Performance Analysis uses completed saved simulations; external match-data imports are not connected.
-        Match Simulator, AI Tactical Analyst and Coach Workspace are live. No sample metrics or fabricated AI insights are shown.
+        Match Simulator, Tactical Analyst and Coach Workspace are live. No sample metrics or fabricated AI insights are shown.
       </div>
     </section>
   )

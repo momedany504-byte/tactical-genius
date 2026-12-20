@@ -133,6 +133,47 @@ Object.assign(messages, {
   'Current evidence': 'الأدلة الحالية', 'home assigned players': 'اللاعبون المعيّنون للمضيف', 'away assigned players': 'اللاعبون المعيّنون للضيف', 'home starting width': 'عرض تمركز المضيف', 'away starting width': 'عرض تمركز الضيف', 'home starting depth': 'عمق تمركز المضيف', 'away starting depth': 'عمق تمركز الضيف', 'home pressing zones': 'مناطق ضغط المضيف', 'away pressing zones': 'مناطق ضغط الضيف', 'home defensive duties': 'المهام الدفاعية للمضيف', 'away defensive duties': 'المهام الدفاعية للضيف', 'home': 'المضيف', 'away': 'الضيف', 'workspace': 'مساحة العمل', 'evidence link': 'رابط دليل', 'evidence links': 'روابط الأدلة', 'grounded facts': 'حقائق موثقة', 'Assigned inputs:': 'المدخلات المعيّنة:', 'real players ·': 'لاعبون حقيقيون ·', 'drawings ·': 'رسومات ·', 'grounded facts.': 'حقائق موثقة.',  'Workspace · Live 3D': 'مساحة العمل · عرض ثلاثي الأبعاد مباشر', 'Intelligence · real data only': 'التحليل · بيانات فعلية فقط', 'completed run': 'محاكاة مكتملة',  'Separate source': 'مصدر منفصل', 'Scenario setup': 'إعداد السيناريو', 'Assigned players:': 'اللاعبون المعيّنون:', 'home ·': 'للمضيف ·', 'away. Both sides need at least one real lineup player.': 'للضيف. يحتاج كل جانب إلى لاعب حقيقي واحد على الأقل.',  'Phase 8': 'المرحلة ٨', 'Professional Workspace & Launch': 'مساحة عمل احترافية وإطلاق', '· Planned modules stay labelled until functional': '· تبقى الوحدات المخطط لها واضحة حتى اكتمالها',
 })
 
+Object.assign(messages, {
+  // Analyst page copy
+  'Tactical Analyst': 'المحلل التكتيكي',
+  'Intelligence · grounded analysis': 'التحليل · تحليل مستند إلى الأدلة',
+  'Get practical suggestions for your current setup, based on the players, roles and spaces you have already mapped.': 'احصل على اقتراحات عملية لإعدادك الحالي، بناءً على اللاعبين والأدوار والمساحات التي حددتها.',
+  'Based on your setup': 'مستند إلى إعدادك',
+  'Review your setup': 'راجع إعدادك',
+  'We look at the players, roles, drawings and spacing in your current workspace.': 'نلقي نظرة على اللاعبين والأدوار والرسومات والتباعد في مساحة عملك الحالية.',
+  'What we use': 'ما نستخدمه',
+  'Drawings:': 'الرسومات:',
+  'Measured facts:': 'القياسات:',
+  'Analysing your setup…': 'جارٍ تحليل إعدادك…',
+  'Analyse my setup': 'حلّل إعدادي',
+  'Add at least one player to your lineup before asking for analysis.': 'أضف لاعباً واحداً على الأقل إلى تشكيلتك قبل طلب التحليل.',
+  'Your history': 'سجلك',
+  'Saved analyses': 'التحليلات المحفوظة',
+  'Your analyses are kept in this browser so you can return to them.': 'تُحفظ تحليلاتك في هذا المتصفح لتعود إليها متى شئت.',
+  'Saved analysis': 'تحليل محفوظ',
+  'No saved analyses yet.': 'لا توجد تحليلات محفوظة بعد.',
+  'This review is based on your workspace setup, not on match events or results. Each finding notes what is missing or uncertain.': 'يستند هذا التحليل إلى إعداد مساحة عملك، لا إلى أحداث المباراة أو نتائجها. وتوضح كل نتيجة ما ينقصها وما هو غير مؤكد.',
+  'Analysis complete. Saved on this device.': 'اكتمل التحليل. حُفظ على هذا الجهاز.',
+  'Analysis is not available yet. Please check back later.': 'التحليل غير متاح بعد. يُرجى العودة لاحقاً.',
+  'Analysis is not available right now. Please try again in a moment.': 'التحليل غير متاح الآن. حاول مرة أخرى بعد قليل.',
+  'The analysis could not be read. Please try again.': 'تعذّر قراءة التحليل. حاول مرة أخرى.',
+  'Too many requests for now. Please wait a moment and try again.': 'طلبات كثيرة جداً حالياً. انتظر قليلاً ثم حاول مرة أخرى.',
+  'Analysis could not be completed. Please try again.': 'تعذّر إكمال التحليل. حاول مرة أخرى.',
+  'Analysis result': 'نتيجة التحليل',
+  'Info': 'معلومة', 'Low': 'منخفضة', 'Medium': 'متوسطة',
+  'Spacing': 'التباعد', 'Positioning': 'التمركز', 'Defensive gap': 'فجوة دفاعية', 'Pressing structure': 'بنية الضغط', 'Transitions': 'التحولات', 'Setup suggestion': 'اقتراح للإعداد',
+  // Drawing inspector copy
+  'Drawings': 'الرسومات', 'Caption': 'التسمية التوضيحية', 'Note text': 'نص الملاحظة',
+  'Stroke width': 'سماكة الخط', 'Colour preview': 'معاينة اللون', 'Opacity': 'الشفافية', 'Drawing opacity': 'شفافية الرسم',
+  'Use a six-digit hex colour, valid stroke values and a non-empty text note.': 'استخدم رمز لون من ستة أرقام ست عشرية (مثل #3fc884)، وقيم خط صحيحة، وملاحظة نصية غير فارغة.',
+  // Page section labels
+  'Workspace · Shape and structure': 'مساحة العمل · الشكل والبنية',
+  'Workspace · Team setup': 'مساحة العمل · إعداد الفريق',
+  'Workspace · Tactical board': 'مساحة العمل · اللوحة التكتيكية',
+  'Intelligence · Rule-based simulation': 'التحليل · محاكاة بقواعد محددة',
+  'players': 'لاعبين', 'ratio': 'نسبة', 'count': 'عدد',
+})
+
 let language: Language = 'en'
 const listeners = new Set<() => void>()
 export function translate(text: string, locale = language): string {

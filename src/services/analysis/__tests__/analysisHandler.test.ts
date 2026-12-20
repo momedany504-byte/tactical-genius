@@ -114,4 +114,115 @@ describe('analysis provider request', () => {
     expect(response.status).toBe(403)
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
+
+  it('rejects an unsupported payload language before authentication', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const response = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', facts: [], language: 'fr' }),
+    }), {
+      AI_PROVIDER_URL: 'https://provider.example.test/chat/completions',
+      AI_PROVIDER_API_KEY: 'provider-key',
+      AI_PROVIDER_MODEL: 'configured-model',
+      SUPABASE_URL: 'https://supabase.example.test',
+      SUPABASE_ANON_KEY: 'anon-key',
+    })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'unsupported_payload' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('validates the payload before reporting missing authentication or configuration', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/auth/v1/user')
+      ? new Response('{}', { status: 200 })
+      : new Response('true', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const malformed = new Request('https://app.example.test/api/analyze', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 2, facts: [] }),
+    })
+    const invalid = await handleAnalysisRequest(malformed, {})
+    expect(invalid.status).toBe(400)
+    expect(await invalid.json()).toEqual({ error: 'unsupported_payload' })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const unauthenticated = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', facts: [] }),
+    }), { AI_PROVIDER_URL: 'https://provider.example.test', AI_PROVIDER_API_KEY: 'key', AI_PROVIDER_MODEL: 'model', SUPABASE_URL: 'https://supabase.example.test', SUPABASE_ANON_KEY: 'anon-key' })
+    expect(unauthenticated.status).toBe(401)
+    expect(await unauthenticated.json()).toEqual({ error: 'authentication_required' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('reports missing provider configuration as unavailable only after authentication', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/auth/v1/user')
+      ? new Response('{}', { status: 200 })
+      : new Response('true', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const request = () => new Request('https://app.example.test/api/analyze', {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', facts: [] }),
+    })
+    const env = { SUPABASE_URL: 'https://supabase.example.test', SUPABASE_ANON_KEY: 'anon-key' }
+    const response = await handleAnalysisRequest(request(), env)
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: 'analysis_not_configured' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const anonymous = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', facts: [] }),
+    }), env)
+    expect(anonymous.status).toBe(401)
+  })
+
+  it('keeps server metadata and facts and ignores other fields from the provider result', async () => {
+    const payload = { schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', language: 'ar', workspace: { id: 'workspace-1' }, facts: [] }
+    const providerContent = {
+      schemaVersion: 999,
+      analysisId: 'provider-forged-id',
+      createdAt: '1999-01-01T00:00:00.000Z',
+      provider: { model: 'forged-model', version: 'forged' },
+      facts: [{ id: 'forged-fact', label: 'Forged', value: 1, unit: 'count', evidence: [] }],
+      extra: 'not part of the result schema',
+      disclaimer: '  تحليل تجريبي يستند إلى مساحة العمل.  ',
+      findings: [],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      if (String(input).endsWith('/auth/v1/user')) return new Response('{}', { status: 200 })
+      if (String(input).includes('/rpc/tg_can_analyze_workspace')) return new Response('true', { status: 200 })
+      return new Response(JSON.stringify({ model: 'actual-provider-model', choices: [{ message: { content: JSON.stringify(providerContent) } }] }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const response = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
+      method: 'POST',
+      headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    }), {
+      AI_PROVIDER_URL: 'https://provider.example.test/chat/completions',
+      AI_PROVIDER_API_KEY: 'provider-key',
+      AI_PROVIDER_MODEL: 'configured-model',
+      SUPABASE_URL: 'https://supabase.example.test',
+      SUPABASE_ANON_KEY: 'anon-key',
+    })
+    expect(response.status).toBe(200)
+    const result = await response.json()
+    expect(result).toMatchObject({
+      schemaVersion: 1,
+      provider: { model: 'configured-model', version: 'actual-provider-model' },
+      disclaimer: 'تحليل تجريبي يستند إلى مساحة العمل.',
+      findings: [],
+      facts: [],
+    })
+    expect(result.analysisId).not.toBe('provider-forged-id')
+    expect(result.createdAt).not.toBe('1999-01-01T00:00:00.000Z')
+    expect(result).not.toHaveProperty('extra')
+    const body = JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body)) as { messages: Array<{ role: string; content: string }> }
+    expect(body.messages[0]?.content).toContain('"disclaimer":"string","findings"')
+    expect(body.messages[0]?.content).not.toContain('"analysisId":"string"')
+  })
 })

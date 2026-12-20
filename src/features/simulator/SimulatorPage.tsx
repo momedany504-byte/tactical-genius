@@ -195,7 +195,7 @@ export function SimulatorPage() {
   return (
     <div className="mx-auto w-full max-w-[1240px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
       <div className="space-y-5 sm:space-y-6">
-        <PageHeader eyebrow="Phase 6 · Rule-based simulation" title="Match Simulator" description="Rehearse the saved lineup and tactical instructions with deterministic movement rules. Every result below comes from simulated frames, not match data or a prediction." meta={<Badge tone="gold">Rule-based · simulated</Badge>} />
+        <PageHeader eyebrow="Intelligence · Rule-based simulation" title="Match Simulator" description="Rehearse the saved lineup and tactical instructions with deterministic movement rules. Every result below comes from simulated frames, not match data or a prediction." meta={<Badge tone="gold">Rule-based · simulated</Badge>} />
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold-300/20 bg-gold-300/[0.04] px-4 py-3 text-[12px] leading-5 text-ink-muted">

@@ -14,7 +14,7 @@ Phase 7 keeps provider credentials in a server runtime. The browser sends a vers
 
 Add each value directly in Vercel's dashboard or with `vercel env add`, then redeploy so the function receives the settings. For local Vercel development, add the same values to `.env.local` (which must remain untracked) or retrieve them with `vercel env pull .env.local`. Do not commit real credentials or put any of these server variables in browser code. The app's separate `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` settings remain public client configuration and do not replace the server variables above.
 
-The function uses Gemini's OpenAI-compatible chat completions endpoint with JSON-object response mode. The handler's prompt specifies the `AnalysisResult` structure, then the server attaches the validated request facts and trusted provider/timestamp metadata before running the existing result validator. Supabase authentication, request validation, evidence checks, and safe provider error responses remain in `server/analysisHandler.ts`.
+The function uses Gemini's OpenAI-compatible chat completions endpoint with JSON-object response mode. The handler's prompt asks the provider for a disclaimer and findings only; the server then attaches the validated request facts and trusted provider/timestamp metadata before running the existing result validator. Supabase authentication, request validation, evidence checks, and safe provider error responses remain in `server/analysisHandler.ts`.
 
 Vercel automatically routes `/api/analyze` to this function while `vercel.json` continues to provide the SPA fallback for client routes.
 
@@ -26,16 +26,14 @@ The Vite client accepts `VITE_TG_ANALYSIS_ENDPOINT` for a deployed endpoint and 
 
 ## Provider contract
 
-The server sets `temperature: 0` and asks the provider for JSON matching `AnalysisResult` in `src/domain/analysis.ts`. The response must contain:
+The server sets `temperature: 0` and asks the provider for a JSON object containing only:
 
-- `schemaVersion: 1`;
-- provider model/version metadata;
-- a disclaimer;
-- findings with one of the controlled categories and severities;
-- evidence entries whose IDs refer to supplied players, slots, drawings or facts;
-- assumptions for uncertainty.
+- a `disclaimer`;
+- `findings` with one of the controlled categories and severities, evidence entries whose IDs refer to supplied players, slots, drawings or facts, and assumptions for uncertainty.
 
-The server validates the response before returning it. Invalid provider output, provider errors and rate limits become safe HTTP errors. The client validates the response again before displaying or storing it.
+The server adds `schemaVersion`, `analysisId`, `createdAt`, provider model/version metadata and the original request facts, then validates the complete `AnalysisResult` from `src/domain/analysis.ts` before returning it. Any other provider fields are ignored. Invalid provider output, provider errors and rate limits become safe HTTP errors. The client validates the response again before displaying or storing it.
+
+The request body must be a version-1 payload with a `facts` array, a workspace UUID (`organizationId`) and, when present, a `language` of `en` or `ar`. Invalid payloads return `400 unsupported_payload` before authentication or configuration is checked. An authenticated caller receives `503 analysis_not_configured` when the provider environment variables are missing.
 
 ## Data handling
 

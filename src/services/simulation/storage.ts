@@ -54,7 +54,7 @@ export async function flushSimulationSaves(scope: LocalScope = currentLocalScope
     pending = pendingWrites.get(database)
   }
   if (failedWrites.get(database)?.size) {
-    throw new Error('A simulator save could not be confirmed. Export a scenario backup and retry the save before signing out.')
+    throw new Error('We could not confirm that your simulation was saved. Try saving again before you sign out.')
   }
 }
 
@@ -62,20 +62,20 @@ function open(database: string): Promise<IDBDatabase> {
   const existing = connections.get(database)
   if (existing) return existing
   const connection = new Promise<IDBDatabase>((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB is unavailable. Export scenario backups before leaving.')); return }
+    if (typeof indexedDB === 'undefined') { reject(new Error('This browser cannot save simulations right now. Your scenarios will not be kept after you leave this page.')); return }
     const opening = indexedDB.open(database, 1)
     let rejected = false
     opening.onupgradeneeded = () => {
       if (!opening.result.objectStoreNames.contains('scenarios')) opening.result.createObjectStore('scenarios', { keyPath: 'id' })
     }
-    opening.onblocked = () => { rejected = true; connections.delete(database); reject(new Error('Simulation storage is blocked. Close other tabs and retry.')) }
+    opening.onblocked = () => { rejected = true; connections.delete(database); reject(new Error('Your browser is busy with another tab. Close other tabs and try again.')) }
     opening.onsuccess = () => {
       const db = opening.result
       if (rejected) { db.close(); return }
       db.onversionchange = () => { db.close(); if (connections.get(database) === connection) connections.delete(database) }
       resolve(db)
     }
-    opening.onerror = () => { rejected = true; connections.delete(database); reject(opening.error ?? new Error('Unable to open simulation storage.')) }
+    opening.onerror = () => { rejected = true; connections.delete(database); reject(opening.error ?? new Error('Saved simulations could not be opened.')) }
   })
   connections.set(database, connection)
   connection.catch(() => { if (connections.get(database) === connection) connections.delete(database) })
@@ -102,9 +102,9 @@ export async function readValidSimulationRecords(scope: LocalScope = currentLoca
 
 /** Replace the library only after the caller has reviewed and confirmed a copy choice. */
 export function replaceSimulationRecords(rawRecords: unknown[], scope: LocalScope = currentLocalScope()): Promise<void> {
-  if (!Array.isArray(rawRecords) || rawRecords.length > 100) throw new Error('The shared simulation library is invalid or exceeds 100 records.')
+  if (!Array.isArray(rawRecords) || rawRecords.length > 100) throw new Error('The shared simulation library could not be restored. It may be full or contain items this version cannot read.')
   const records = rawRecords.map(parseSavedSimulation)
-  if (new Set(records.map((record) => record.id)).size !== records.length) throw new Error('The shared simulation library contains duplicate scenario IDs.')
+  if (new Set(records.map((record) => record.id)).size !== records.length) throw new Error('The shared simulation library lists the same saved simulation more than once.')
   const database = simulationDatabaseName(scope)
   return trackWrite(database, '*', (async () => {
     const db = await open(database); const tx = db.transaction('scenarios', 'readwrite'); const complete = done(tx)
@@ -119,11 +119,11 @@ export function replaceSimulationRecords(rawRecords: unknown[], scope: LocalScop
 }
 
 export function parseSavedSimulation(raw: unknown): SavedRecord {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Saved scenario is damaged. Export the raw backup before recovering.')
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('This saved scenario cannot be read. It may have been damaged.')
   const value = raw as SavedRecord
-  if (value.schemaVersion !== 1 || Object.keys(value).some((key) => !['id', 'schemaVersion', 'scenario', 'engineVersion'].includes(key)) || ![null, SIMULATION_ENGINE_VERSION].includes(value.engineVersion)) throw new Error('Unsupported saved simulation version. Raw data has been preserved.')
+  if (value.schemaVersion !== 1 || Object.keys(value).some((key) => !['id', 'schemaVersion', 'scenario', 'engineVersion'].includes(key)) || ![null, SIMULATION_ENGINE_VERSION].includes(value.engineVersion)) throw new Error('This saved simulation was created by a different version and cannot be opened here. Its original data is still kept.')
   const scenario = parseSimulationScenario(value.scenario)
-  if (value.id !== scenario.id) throw new Error('Saved scenario identifiers do not match.')
+  if (value.id !== scenario.id) throw new Error('This saved scenario does not match its own details and cannot be opened.')
   return { ...value, scenario }
 }
 
@@ -153,7 +153,7 @@ export async function loadSimulation(id: string, scope: LocalScope = currentLoca
 
 export function saveSimulation(scenario: SimulationScenario, run: SimulationRun | null, scope: LocalScope = currentLocalScope()): Promise<void> {
   validateSimulationScenario(scenario)
-  if (run && (run.scenarioId !== scenario.id || run.engineVersion !== SIMULATION_ENGINE_VERSION)) throw new Error('Run and scenario do not match.')
+  if (run && (run.scenarioId !== scenario.id || run.engineVersion !== SIMULATION_ENGINE_VERSION)) throw new Error('This saved run does not belong to the scenario you are saving.')
   const database = simulationDatabaseName(scope)
   return trackWrite(database, scenario.id, (async () => {
     const db = await open(database); const tx = db.transaction('scenarios', 'readwrite'); const complete = done(tx)
@@ -162,7 +162,7 @@ export function saveSimulation(scenario: SimulationScenario, run: SimulationRun 
       const store = tx.objectStore('scenarios')
       const existing = await request(store.get(scenario.id))
       if (existing && JSON.stringify(parseSavedSimulation(existing).scenario) !== JSON.stringify(scenario)) throw new Error('This saved snapshot has changed in another tab. Save it as a new scenario.')
-      if (!existing && await request(store.count()) >= 100) throw new Error('The simulation library is limited to 100 scenarios. Export and remove an older scenario first.')
+      if (!existing && await request(store.count()) >= 100) throw new Error('You can keep up to 100 saved scenarios. Remove an older scenario before saving another.')
       store.put({ id: scenario.id, schemaVersion: 1, scenario: structuredClone(scenario), engineVersion: run ? SIMULATION_ENGINE_VERSION : existing?.engineVersion ?? null } satisfies SavedRecord)
       await complete
     } catch (error) { try { tx.abort() } catch { /* Already aborted. */ } throw error }

@@ -21,8 +21,8 @@ try {
     const goto = async (path) => page.goto(new URL(path, base).href, { waitUntil: 'networkidle' })
     try {
       await goto('/analyst')
-      check(await page.getByRole('heading', { name: 'AI Tactical Analyst' }).count() === 1, 'analyst route is live')
-      check(await page.getByRole('button', { name: 'Run server analysis' }).isDisabled(), 'analysis is disabled without real assigned players')
+      check(await page.getByRole('heading', { name: 'Tactical Analyst' }).count() === 1, 'analyst route is live')
+      check(await page.getByRole('button', { name: 'Analyse my setup' }).isDisabled(), 'analysis is disabled without real assigned players')
       check((await page.locator('[data-analysis-result]').count()) === 0, 'no canned findings are rendered')
 
       await goto('/squads')
@@ -44,7 +44,7 @@ try {
       await page.locator('[data-project-status="saved"]').waitFor()
       await goto('/analyst')
       await page.locator('[data-analysis-result]').waitFor({ state: 'detached' })
-      check(await page.getByRole('button', { name: 'Run server analysis' }).isEnabled(), 'assigned workspace enables analysis')
+      check(await page.getByRole('button', { name: 'Analyse my setup' }).isEnabled(), 'assigned workspace enables analysis')
 
       let requestPayload
       await page.route('**/api/analyze', async (route) => {
@@ -54,11 +54,11 @@ try {
           schemaVersion: 1, analysisId: `ana_${viewport.name}`, createdAt: new Date().toISOString(), provider: { model: 'browser-test-model', version: 'mock-1' }, disclaimer: 'Mocked server response for browser verification.', facts: requestPayload.facts, findings: [{ id: 'finding-1', category: 'positioning', severity: 'info', title: 'Review the supplied shape', explanation: 'This finding cites a fact supplied by the active workspace.', recommendation: 'Review the referenced setup with the coaching staff.', evidence: [{ kind: 'fact', id: firstFact.id, label: firstFact.label }], assumptions: ['Browser test provider response.'] }],
         }) })
       })
-      await page.getByRole('button', { name: 'Run server analysis' }).click()
+      await page.getByRole('button', { name: 'Analyse my setup' }).click()
       await page.locator('[data-analysis-result]').waitFor()
       check(requestPayload?.schemaVersion === 1 && requestPayload?.workspace && Array.isArray(requestPayload?.facts), 'request contains versioned workspace and grounded facts')
       check((await page.locator('[data-analysis-result]').innerText()).includes('Review the supplied shape'), 'validated evidence-linked finding renders')
-      check(await page.getByText('browser-test-model').count() > 0, 'provider metadata is visible')
+      check((await page.locator('[data-analysis-result]').innerText()).includes('Suggested adjustment:'), 'guidance renders with the validated finding')
       await page.screenshot({ path: join(output, `phase7-analyst-${viewport.name}.png`), fullPage: true })
       check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), 'no horizontal overflow')
       check(errors.length === 0, `console errors: ${errors.join(' | ')}`)

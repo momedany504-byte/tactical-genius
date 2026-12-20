@@ -20,16 +20,11 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
 export async function handleAnalysisRequest(request: Request, env: AnalysisEnvironment): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
-  const authorization = request.headers.get('authorization')
-  if (!authorization?.startsWith('Bearer ') || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return json({ error: 'authentication_required' }, 401)
-  if (!env.AI_PROVIDER_URL || !env.AI_PROVIDER_API_KEY || !env.AI_PROVIDER_MODEL) return json({ error: 'analysis_not_configured' }, 501)
-  let identity: Response
-  try {
-    identity = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/user`, { headers: { apikey: env.SUPABASE_ANON_KEY, authorization } })
-  } catch { return json({ error: 'authentication_unavailable' }, 502) }
-  if (!identity.ok) return json({ error: 'unauthorized' }, 401)
   const contentLength = Number(request.headers.get('content-length') ?? 0)
   if (contentLength > 1_500_000) return json({ error: 'payload_too_large' }, 413)
   let payload: unknown
@@ -38,9 +33,20 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     if (body.length > 1_500_000) return json({ error: 'payload_too_large' }, 413)
     payload = JSON.parse(body)
   } catch { return json({ error: 'invalid_json' }, 400) }
-  if (!payload || typeof payload !== 'object' || (payload as { schemaVersion?: unknown }).schemaVersion !== 1 || !Array.isArray((payload as { facts?: unknown }).facts)) return json({ error: 'unsupported_payload' }, 400)
-  const organizationId = (payload as { organizationId?: unknown }).organizationId
+  // Validate request content before checking auth or deployment configuration so malformed requests always get a 400.
+  if (!isRecord(payload) || payload.schemaVersion !== 1 || !Array.isArray(payload.facts)) return json({ error: 'unsupported_payload' }, 400)
+  if (payload.language !== undefined && payload.language !== 'en' && payload.language !== 'ar') return json({ error: 'unsupported_payload' }, 400)
+  const organizationId = payload.organizationId
   if (typeof organizationId !== 'string' || !/^[a-f0-9-]{36}$/i.test(organizationId)) return json({ error: 'workspace_required' }, 403)
+  const authorization = request.headers.get('authorization')
+  if (!authorization?.startsWith('Bearer ') || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return json({ error: 'authentication_required' }, 401)
+  let identity: Response
+  try {
+    identity = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/user`, { headers: { apikey: env.SUPABASE_ANON_KEY, authorization } })
+  } catch { return json({ error: 'authentication_unavailable' }, 502) }
+  if (!identity.ok) return json({ error: 'unauthorized' }, 401)
+  // Only authenticated callers learn that the analysis provider is not configured yet.
+  if (!env.AI_PROVIDER_URL || !env.AI_PROVIDER_API_KEY || !env.AI_PROVIDER_MODEL) return json({ error: 'analysis_not_configured' }, 503)
   let analysisAccess: Response
   try {
     analysisAccess = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/tg_can_analyze_workspace`, {
@@ -60,7 +66,7 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
         temperature: 0,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: `Return one JSON object with this exact structure: {"schemaVersion":1,"analysisId":"string","createdAt":"ISO-8601 timestamp","provider":{"model":"string","version":"string"},"disclaimer":"string","findings":[{"id":"string","category":"spatial-weakness|positioning|defensive-gap|pressing-structure|transition|set-up-suggestion","severity":"info|low|medium|high","title":"string","explanation":"string","recommendation":"string","evidence":[{"kind":"player|slot|drawing|fact|workspace","id":"an id from the supplied payload","label":"string"}],"assumptions":["string"]}],"facts":[]}. The payload language is the required response language: write every human-readable field, including disclaimer, titles, explanations, recommendations, evidence labels and assumptions, entirely in that language. For Arabic, use natural, complete Arabic. Preserve player names, position abbreviations and numeric values exactly as supplied. Analyze only the supplied workspace evidence. Rank actionable findings by tactical importance; explain the observed pattern, why it matters, likely trade-offs, and a specific adjustment or coaching action. Cite evidence IDs for every finding. Use team principles as coaching intent: assess alignment and explain conflicts, without treating principles as proof of what happened. Distinguish a configured workspace from simulation output and real-match evidence: simulation evidence describes only that simulation, and workspace structure alone is not evidence of match events or outcomes. State missing information and uncertainty in assumptions. Never invent names, metrics, events, causes, or outcomes. Return no findings when evidence cannot support a useful conclusion. The server replaces facts with the original validated numeric facts and supplies trusted analysis metadata.` },
+          { role: 'system', content: `Return one JSON object with this exact structure: {"disclaimer":"string","findings":[{"id":"string","category":"spatial-weakness|positioning|defensive-gap|pressing-structure|transition|set-up-suggestion","severity":"info|low|medium|high","title":"string","explanation":"string","recommendation":"string","evidence":[{"kind":"player|slot|drawing|fact|workspace","id":"an id from the supplied payload","label":"string"}],"assumptions":["string"]}]}. The payload language is the required response language: write every human-readable field, including disclaimer, titles, explanations, recommendations, evidence labels and assumptions, entirely in that language. For Arabic, use natural, complete Arabic. Preserve player names, position abbreviations and numeric values exactly as supplied. Analyze only the supplied workspace evidence. Rank actionable findings by tactical importance; explain the observed pattern, why it matters, likely trade-offs, and a specific adjustment or coaching action. Cite evidence IDs for every finding. Use team principles as coaching intent: assess alignment and explain conflicts, without treating principles as proof of what happened. Distinguish a configured workspace from simulation output and real-match evidence: simulation evidence describes only that simulation, and workspace structure alone is not evidence of match events or outcomes. State missing information and uncertainty in assumptions. Never invent names, metrics, events, causes, or outcomes. Return no findings when evidence cannot support a useful conclusion. Only disclaimer and findings are read from your response; the server adds the original validated numeric facts and trusted analysis metadata.` },
           { role: 'user', content: JSON.stringify(payload) },
         ],
       }),
@@ -84,16 +90,21 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   const content = (provider as { choices?: Array<{ message?: { content?: unknown } }> }).choices?.[0]?.message?.content
   if (typeof content !== 'string') return json({ error: 'provider_missing_content' }, 502)
   try {
-    const analysisPayload = payload as AnalysisPayload
-    const providerResult = JSON.parse(content) as Record<string, unknown>
+    const analysisPayload = payload as unknown as AnalysisPayload
+    const parsedResult: unknown = JSON.parse(content)
+    if (!isRecord(parsedResult)) return json({ error: 'analysis_schema_invalid' }, 502)
+    // Only these two provider fields are read. Identity, timestamps, provider metadata
+    // and numeric facts always come from the server and the validated request.
+    const providerResult = parsedResult
     const actualModel = (provider as { model?: unknown }).model
+    const disclaimer = typeof providerResult.disclaimer === 'string' ? providerResult.disclaimer.trim() : ''
     const result = validateAnalysisResult({
       schemaVersion: 1,
       analysisId: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
       provider: { model: env.AI_PROVIDER_MODEL, version: typeof actualModel === 'string' && actualModel ? actualModel : env.AI_PROVIDER_MODEL },
-      disclaimer: typeof providerResult.disclaimer === 'string' && providerResult.disclaimer.trim()
-        ? providerResult.disclaimer
+      disclaimer: disclaimer
+        ? disclaimer
         : analysisPayload.language === 'ar'
           ? 'يستند هذا التحليل إلى أدلة مساحة العمل المقدمة فقط.'
           : 'This analysis uses only the supplied workspace evidence.',
