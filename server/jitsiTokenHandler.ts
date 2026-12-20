@@ -102,5 +102,5 @@ export async function handleJitsiTokenRequest(request: Request, env: JitsiEnviro
       token = signJwt({ iss: env.JITSI_JWT_ISSUER, aud: env.JITSI_JWT_AUDIENCE, sub: env.JITSI_JWT_SUBJECT, room: jitsiRoom, iat: now, nbf: now - 5, exp: now + TOKEN_LIFETIME_SECONDS, context }, algorithm as 'HS256' | 'RS256', env.JITSI_JWT_SECRET)
     }
   } catch { return json({ error: 'jitsi_not_configured' }, 503) }
-  return json({ provider, domain, externalApiUrl: script, roomName: jitsiRoom, token, expiresAt: now + TOKEN_LIFETIME_SECONDS, publicMode: false, endConferenceSupported: env.JITSI_END_CONFERENCE_SUPPORTED === 'true' })
+  return json({ provider, domain, externalApiUrl: script, roomName: provider === 'jaas' ? `${env.JITSI_JAAS_APP_ID}/${jitsiRoom}` : jitsiRoom, token, expiresAt: now + TOKEN_LIFETIME_SECONDS, publicMode: false, endConferenceSupported: env.JITSI_END_CONFERENCE_SUPPORTED === 'true' })
 }
