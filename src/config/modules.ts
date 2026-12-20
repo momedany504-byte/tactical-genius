@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   Library,
   Network,
+  Radio,
   Presentation,
   Sparkles,
   Users,
@@ -64,6 +65,15 @@ export const MODULES: readonly ModuleDefinition[] = [
     status: 'live',
     summary:
       'Live 3D studio with three format-accurate pitches, camera presets, squad lineups and draggable player tokens.',
+  },
+  {
+    id: 'live-lecture',
+    label: 'Live Lecture',
+    path: '/live-lecture',
+    icon: Radio,
+    group: 'workspace',
+    status: 'live',
+    summary: 'Share a live, read-only tactical board and peer-to-peer audio with your class.',
   },
   {
     id: 'sessions',

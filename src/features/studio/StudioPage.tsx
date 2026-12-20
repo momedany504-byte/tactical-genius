@@ -18,15 +18,16 @@ import { StudioViewport } from './StudioViewport'
 import { EditorToolbar } from './editor/EditorToolbar'
 import { NoteDialog } from './editor/NoteDialog'
 import { useEditorKeyboard } from './editor/useEditorKeyboard'
+import type { SimulationFrame } from '@/domain/simulation'
 
 /**
  * Live Tactical Studio (Phase 3): 3D pitch engine, per-format workspaces,
  * squad-linked lineups with draggable player tokens, custom formations and
  * player label modes.
  */
-export function StudioPage() {
+export function StudioPage({ embedded = false, simulationFrame }: { embedded?: boolean; simulationFrame?: SimulationFrame | null }) {
   useEditorKeyboard()
-  useDocumentTitle('Tactical Studio')
+  useDocumentTitle(embedded ? 'Live Lecture' : 'Tactical Studio')
   const format = useStudioStore(selectActiveFormat)
   const workspace = useStudioStore(selectActiveWorkspace)
   const preset = useStudioStore(selectActiveCameraPreset)
@@ -81,12 +82,13 @@ export function StudioPage() {
             onSelectPreset={setCameraPreset}
             onResetCamera={resetActiveCamera}
             onMetrics={handleMetrics}
+            simulationFrame={simulationFrame}
           />
           </div>
           <StudioInspector format={format} workspace={workspace} quality={quality} metrics={metrics} />
         </div>
 
-        <section
+        {!embedded && <section
           id="formats"
           aria-labelledby="studio-formats-heading"
           className="tg-rise tg-rise-3 scroll-mt-24"
@@ -105,7 +107,7 @@ export function StudioPage() {
             />
             <FormatSpecExplorer idPrefix="studio-format-tabs" className="mt-5" />
           </Card>
-        </section>
+        </section>}
       </div>
     </div>
   )

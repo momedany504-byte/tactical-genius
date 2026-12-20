@@ -86,6 +86,18 @@ const workspace: Validator = (value, path) => {
   const result = validatePitchConfiguration(record.format as MatchFormatId, record.pitch as PitchConfiguration)
   if (!result.valid) fail(`${path}.pitch`, result.errors.join('; '))
 }
+/** A standalone canonical workspace, without requiring the sender's private squad library. */
+export function validateWorkspaceSnapshot(value: unknown): void {
+  workspace(value, 'workspace')
+  const data = value as import('@/domain').SessionWorkspace
+  const expected = { '11-a-side': 11, '7-a-side': 7, '5-a-side': 5 }[data.format]
+  for (const team of [data.home, data.away]) {
+    if (team.lineup.length !== 0 && team.lineup.length !== expected) fail('workspace.lineup', 'lineup size does not match format')
+    unique(team.lineup.map((slot) => slot.id), 'workspace.slot ids')
+    unique(team.lineup.map((slot) => slot.key), 'workspace.slot keys')
+  }
+  unique(data.drawings.map((drawing) => drawing.id), 'workspace.drawings')
+}
 /** Runtime boundary shared by immutable simulation snapshots. No live library lookup is needed. */
 export function validateScenarioShape(value: unknown): void {
   shape({ schemaVersion: choice([1]), id, name: text(200, 1), createdAt: date, workspace,

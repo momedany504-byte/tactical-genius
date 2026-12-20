@@ -6,6 +6,7 @@ import {
 } from '@/config/studio'
 import type { CameraPresetId, DisplayQuality } from '@/config/studio'
 import { validateSquadDraft } from '@/domain'
+import { validateWorkspaceSnapshot } from '@/services/persistence/validation'
 import type {
   EntityId,
   Formation,
@@ -33,13 +34,23 @@ import {
   setPlayerLabelMode,
 } from './studioState'
 import type { StudioState } from './studioState'
+import type { SessionWorkspace } from '@/domain/session'
 import { createEditorActions } from './editorActions'
 import type { EditorActions } from './editorActions'
-import { beginHistoryGroup, endHistoryGroup, cancelHistoryGroup, recordHistory, travelHistory } from './editorHistory'
+import { beginHistoryGroup, endHistoryGroup, cancelHistoryGroup, recordHistory, travelHistory, emptyHistory } from './editorHistory'
 
 export interface StudioStore extends StudioState, EditorActions {
   /** Activates a format's workspace, lazily creating one when missing. */
   setActiveFormat: (format: MatchFormatId) => void
+  /** Applies a validated canonical workspace snapshot received from a live host. */
+  applyRemoteWorkspace: (format: MatchFormatId, workspace: SessionWorkspace) => boolean
+  /** Never part of the project session, autosave, cloud sync, or undo history. */
+  liveRemoteWorkspace: SessionWorkspace | null
+  clearRemoteWorkspace: () => void
+  /** A private restore point, never serialized. Live editing uses existing studio actions. */
+  liveLectureBackup: StudioState | null
+  beginLiveLecture: () => void
+  endLiveLecture: () => void
   /** Rebuilds the active workspace pitch as official or training (validated). */
   setPitchStandard: (standard: PitchStandard) => void
   /** Selects a camera preset for the active format and refits the camera. */
@@ -148,6 +159,27 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
   undo: () => rawSet((state) => travelHistory(state, 'undo')),
   redo: () => rawSet((state) => travelHistory(state, 'redo')),
   setActiveFormat: (format) => set((state) => activateFormat(state, format)),
+  liveRemoteWorkspace: null,
+  liveLectureBackup: null,
+  beginLiveLecture: () => {
+    const state = get()
+    if (state.liveLectureBackup) return
+    const backup: StudioState = Object.fromEntries(Object.keys(createInitialStudioState()).map((key) => [key, state[key as keyof StudioState]])) as unknown as StudioState
+    rawSet({ liveLectureBackup: backup, session: structuredClone(state.session), squads: structuredClone(state.squads), customFormations: structuredClone(state.customFormations), history: emptyHistory(), selectedSlot: null, selectedDrawingId: null })
+  },
+  endLiveLecture: () => {
+    const backup = get().liveLectureBackup
+    if (backup) rawSet({ ...backup, liveLectureBackup: null, liveRemoteWorkspace: null })
+  },
+  clearRemoteWorkspace: () => rawSet({ liveRemoteWorkspace: null }),
+  applyRemoteWorkspace: (format, workspace) => {
+    try {
+      if (workspace.format !== format || new TextEncoder().encode(JSON.stringify(workspace)).byteLength > 128_000) return false
+      validateWorkspaceSnapshot(workspace)
+    } catch { return false }
+    rawSet({ liveRemoteWorkspace: structuredClone(workspace) })
+    return true
+  },
   setPitchStandard: (standard) => set((state) => applyPitchStandard(state, standard)),
   setCameraPreset: (preset) => set((state) => applyCameraPreset(state, preset)),
   resetActiveCamera: () => set((state) => resetActiveCamera(state)),

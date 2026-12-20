@@ -24,6 +24,35 @@ async function setup() {
 }
 
 describe('project save coordinator', () => {
+  it('keeps live edits out of autosave and explicit exports, then restores the original workspace', async () => {
+    const app = await setup()
+    app.rename('Saved coach workspace')
+    await app.saveProject()
+    const original = app.useStudioStore.getState().session
+    const writes = storage.save.mock.calls.length
+    app.useStudioStore.getState().beginLiveLecture()
+    app.rename('Temporary live board')
+    app.useStudioStore.getState().setActiveFormat('5-a-side')
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(storage.save).toHaveBeenCalledTimes(writes)
+    expect(app.currentProject().data.sessions[0]!.name).toBe('Saved coach workspace')
+    await app.saveProject()
+    expect((storage.save.mock.calls.at(-1)![0] as ProjectEnvelope).data.sessions[0]!.name).toBe('Saved coach workspace')
+    app.useStudioStore.getState().endLiveLecture()
+    expect(app.useStudioStore.getState().session).toBe(original)
+    expect(app.useStudioStore.getState().liveLectureBackup).toBeNull()
+    expect(app.useProjectStore.getState().status).toBe('saved')
+  })
+
+  it('does not restore a previous live backup over an explicitly replaced project', async () => {
+    const app = await setup()
+    app.useStudioStore.getState().beginLiveLecture()
+    expect(app.createProjectSession('Replacement', '', '7-a-side')).toBe(true)
+    app.useStudioStore.getState().endLiveLecture()
+    expect(app.useStudioStore.getState().session.name).toBe('Replacement')
+    expect(app.useStudioStore.getState().liveLectureBackup).toBeNull()
+  })
+
   it('serializes edits made during a save and only then reports saved', async () => {
     const app = await setup()
     await app.saveProject()

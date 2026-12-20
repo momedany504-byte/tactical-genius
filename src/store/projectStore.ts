@@ -42,7 +42,8 @@ let listening = false
 const pendingPreservations = new Set<Promise<void>>()
 
 export function currentProject(): ProjectEnvelope {
-  const studio = useStudioStore.getState()
+  const state = useStudioStore.getState()
+  const studio = state.liveLectureBackup ?? state
   const sessions = useProjectStore.getState().sessions
   const catalog = sessions.some((s) => s.id === studio.session.id) ? sessions.map((s) => s.id === studio.session.id ? studio.session : s) : [...sessions, studio.session]
   return { schemaVersion: 1, savedAt: nowIso(), data: { activeSessionId: studio.session.id, sessions: catalog, squads: studio.squads, formations: studio.customFormations } }
@@ -52,7 +53,7 @@ function install(rt: ScopeRuntime, data: ProjectData): void {
   const session = data.sessions.find((s) => s.id === data.activeSessionId)!
   suppress = true
   try {
-    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality }), session, squads: data.squads, customFormations: data.formations, history: emptyHistory() })
+    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality }), session, squads: data.squads, customFormations: data.formations, history: emptyHistory(), liveLectureBackup: null })
     useProjectStore.setState({ sessions: data.sessions })
   } finally { suppress = false }
 }
@@ -67,6 +68,7 @@ function markChanged(rt: ScopeRuntime): void {
 }
 function onStudioChange(next: ReturnType<typeof useStudioStore.getState>, previous: ReturnType<typeof useStudioStore.getState>): void {
   if (suppress) return
+  if (next.liveLectureBackup || previous.liveLectureBackup) return
   const rt = runtime
   if (!rt || !rt.ready || rt.disposed) return
   if (next.session === previous.session && next.squads === previous.squads && next.customFormations === previous.customFormations) return
@@ -176,7 +178,7 @@ function switchToScope(scope: LocalScope): void {
   suppress = true
   try {
     useProjectStore.setState({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null })
-    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality }), history: emptyHistory() })
+    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality }), history: emptyHistory(), liveLectureBackup: null, liveRemoteWorkspace: null })
   } finally { suppress = false }
   rt.load = loadScope(rt)
 }

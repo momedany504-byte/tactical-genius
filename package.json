@@ -17,6 +17,7 @@
     "smoke:phase6": "node scripts/smoke-phase6.mjs",
     "smoke:phase7": "node scripts/smoke-phase7.mjs",
     "smoke:phase8": "node scripts/smoke-phase8.mjs",
+    "smoke:live": "node scripts/smoke-live-lecture.mjs",
     "smoke:performance": "node scripts/smoke-performance.mjs",
     "preview": "vite preview"
   },
@@ -26,6 +27,7 @@
     "@fontsource-variable/noto-sans-arabic": "^5.3.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "@supabase/realtime-js": "^2.120.1",
     "@tailwindcss/vite": "^4.3.5",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
