@@ -100,6 +100,7 @@ export class RoomSession {
         params: { apikey: config.anonKey }, accessToken: async () => this.capability?.token ?? '',
       })
       this.client = client
+      await client.setAuth(capability.token)
       this.hostChannel = client.channel(`live:${this.options.room}:host`, { config: { private: true, broadcast: { ack: true }, presence: { key: this.localId } } })
       this.members = client.channel(`live:${this.options.room}:members`, { config: { private: true, presence: { key: this.localId } } })
       // This topic is write-authorized only for the viewer's server-issued session.
