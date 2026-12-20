@@ -177,7 +177,7 @@ Object.assign(messages, {
 
 Object.assign(messages, {
   'WORKSPACE · LIVE': 'مساحة العمل · مباشر',
-  'Share your tactical board with a live class, with ephemeral audio and no room recording.': 'شارك لوحتك التكتيكية مباشرةً مع صفك عبر صوت مؤقت دون تسجيل الحصة.',
+  'Share your tactical board with a live class.': 'شارك لوحتك التكتيكية مباشرةً مع صفك.',
   'Start a live lecture': 'ابدأ محاضرة مباشرة', 'Host access requires a signed-in coach account. The viewer URL never grants host controls.': 'تتطلب الاستضافة حساب مدرب مسجلاً. لا يمنح رابط المشاهد صلاحيات المضيف أبداً.',
   'Create room': 'إنشاء غرفة', 'Join live lecture': 'انضم إلى المحاضرة المباشرة', 'Display name': 'اسم العرض',
   'Your microphone and camera start off. Your name is stored only in this tab.': 'يبدأ الميكروفون والكاميرا متوقفين. يُحفظ اسمك في علامة التبويب هذه فقط.', 'Join room': 'انضم إلى الغرفة',
@@ -222,6 +222,14 @@ Object.assign(messages, {
   'You were removed from this lecture.': 'تمت إزالتك من هذه المحاضرة.',
   'Request fresh snapshot': 'طلب نسخة لوحة جديدة',
   'Remote participant audio': 'صوت المشارك البعيد', 'Participant camera': 'كاميرا المشارك', 'Coach': 'المدرب',
+  'Hide Tactical Studio': 'إخفاء الاستوديو التكتيكي', 'Show Tactical Studio': 'إظهار الاستوديو التكتيكي',
+  'Connection failed': 'فشل الاتصال', 'Participant': 'مشارك',
+  'Sign in with the account that created this room.': 'سجّل الدخول بالحساب الذي أنشأ هذه الغرفة.',
+  'Jitsi is not configured for this deployment.': 'لم يتم إعداد Jitsi لهذا النشر.', 'Could not authorize the Jitsi meeting.': 'تعذّر التصريح باجتماع Jitsi.',
+  'Jitsi returned invalid meeting configuration.': 'أعاد Jitsi إعداد اجتماع غير صالح.', 'Jitsi API script failed to load. Check the configured provider and content security policy.': 'تعذّر تحميل Jitsi API. تحقّق من مزود الخدمة وسياسة أمان المحتوى.',
+  'Public Jitsi is for development only. Do not use it for production or sensitive sessions.': 'Jitsi العام للتطوير فقط. لا تستخدمه للإنتاج أو للجلسات الحساسة.',
+  'You': 'أنت',
+  'Jitsi device permission failed.': 'تعذّر منح Jitsi إذن الجهاز.', 'Jitsi meeting could not be started. Check provider configuration and try again.': 'تعذّر بدء اجتماع Jitsi. تحقّق من إعداد المزود وحاول مجدداً.',
 })
 
 Object.assign(messages, {

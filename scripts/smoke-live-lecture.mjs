@@ -1,6 +1,4 @@
-/** Local, real two-tab WebRTC test. Requires Vite dev server (not preview).
- * Signaling is relayed in-memory by Playwright: this does NOT test deployed Supabase/RLS/TURN.
- */
+/** Local browser smoke for the Jitsi IFrame lifecycle. Uses a mocked API and token endpoint; not a provider/device test. */
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 
@@ -8,61 +6,48 @@ const base = process.env.SMOKE_URL ?? 'http://127.0.0.1:5173/'
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true })
 let checks = 0
 const check = (value, description) => { assert.ok(value, description); checks++; console.log(`✓ ${description}`) }
+const roomId = `11111111-1111-4111-8111-111111111111.${'a'.repeat(32)}`
 try {
   const context = await browser.newContext()
-  // No production cloud calls or credentials are needed for this local transport check.
-  await context.route('**/*', (route) => new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  await context.route('**/api/jitsi-token', (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'cache-control': 'no-store' }, body: JSON.stringify({
+    provider: 'self-hosted', domain: 'meet.example.test', externalApiUrl: new URL('/test-jitsi.js', base).href,
+    roomName: `tactical-genius-${'a'.repeat(32)}`, token: 'mock-jwt', endConferenceSupported: false,
+  }) }))
+  await context.route('**/test-jitsi.js', (route) => route.fulfill({ contentType: 'application/javascript', body: `
+    window.__jitsiSmoke = { created: 0, disposed: 0, options: null };
+    window.JitsiMeetExternalAPI = class {
+      constructor(domain, options) { window.__jitsiSmoke.created++; window.__jitsiSmoke.options = { domain, options }; this.listeners = {}; setTimeout(() => this.listeners.videoConferenceJoined?.({}), 0); }
+      on(event, listener) { this.listeners[event] = listener; }
+      off(event) { delete this.listeners[event]; }
+      executeCommand(command) { window.__jitsiSmoke.lastCommand = command; }
+      dispose() { window.__jitsiSmoke.disposed++; }
+    };
+  ` }))
   const pages = [await context.newPage(), await context.newPage()]
   await Promise.all(pages.map((page) => page.goto(new URL('/live-lecture', base).href)))
+  await pages[0].getByRole('heading', { name: 'Live Lecture', exact: true }).waitFor()
   check(await pages[0].getByRole('heading', { name: 'Live Lecture', exact: true }).count() === 1, 'standalone Live Lecture route renders')
   await pages[0].getByRole('button', { name: 'Create room', exact: true }).click()
-  check(await pages[0].getByRole('status').filter({ hasText: 'Sign in to host' }).count() === 1, 'unsigned users cannot host')
-  for (const [index, page] of pages.entries()) {
-    await page.exposeFunction('relaySignal', async (signal) => { await pages[1 - index].evaluate((incoming) => window.liveTest.peer.receive(incoming), signal) })
-    await page.evaluate(async (host) => {
-      const { PeerSession } = await import('/src/features/live-lecture/PeerSession.ts')
-      const hostId = '11111111-1111-4111-8111-111111111111', viewerId = '22222222-2222-4222-8222-222222222222'
-      const test = { received: [], errors: [], statuses: [], opens: 0, peer: null }
-      window.liveTest = test
-      test.peer = new PeerSession({ host, room: `${hostId}.${'a'.repeat(32)}`, epoch: hostId, localId: host ? hostId : viewerId, remoteId: host ? viewerId : hostId,
-        connectionId: '33333333-3333-4333-8333-333333333333', iceServers: [], stream: null,
-        // Do not await remote receive here: offers/answers would otherwise deadlock.
-        signal: (signal) => { void window.relaySignal(signal); return Promise.resolve() },
-        onOpen: () => test.opens++, onMessage: (message) => test.received.push(message), onStream: () => undefined,
-        onStatus: (status) => test.statuses.push(status), onError: (error) => test.errors.push(error) })
-    }, index === 0)
+  check(await pages[0].getByRole('alert').filter({ hasText: 'Sign in to host' }).count() === 1, 'unsigned users cannot host')
+
+  for (const page of pages) {
+    await page.goto(new URL(`/live-lecture?live=${roomId}`, base).href)
+    await page.getByLabel('Display name').fill('Coach assistant')
+    await page.getByRole('button', { name: 'Join room', exact: true }).click()
+    await page.getByText('Connected', { exact: true }).waitFor()
   }
-  const [host, viewer] = pages
-  await host.evaluate(() => window.liveTest.peer.offer())
-  await Promise.all(pages.map((page) => page.waitForFunction(() => window.liveTest.peer.open, { timeout: 20_000 })))
-  check(true, 'native ordered reliable DataChannel opens between two tabs')
-  const snapshot = await host.evaluate(async () => {
-    const { createInitialStudioState } = await import('/src/store/studioState.ts')
-    const { getActiveWorkspace } = await import('/src/domain/index.ts')
-    const state = createInitialStudioState()
-    return { format: state.session.activeFormat, workspace: getActiveWorkspace(state.session), paused: true, revision: 1 }
-  })
-  const envelope = { v: 1, epoch: '11111111-1111-4111-8111-111111111111', sessionId: '11111111-1111-4111-8111-111111111111' }
-  const board = { ...envelope, type: 'board', sequence: 1, snapshot }
-  await host.evaluate((message) => window.liveTest.peer.send(message), board)
-  await viewer.waitForFunction(() => window.liveTest.received.some((message) => message.type === 'board'))
-  check(await viewer.evaluate(() => window.liveTest.received[0].snapshot.paused), 'canonical board snapshot arrives intact')
-  await viewer.evaluate((message) => window.liveTest.peer.send({ ...message, sessionId: '22222222-2222-4222-8222-222222222222' }), board)
-  await host.waitForFunction(() => window.liveTest.errors.some((error) => error.startsWith('Invalid live message')))
-  check(await host.evaluate(() => window.liveTest.received.length === 0), 'viewer board mutations are rejected by the host')
-  await viewer.evaluate((message) => window.liveTest.peer.send({ ...message, sessionId: '22222222-2222-4222-8222-222222222222', type: 'snapshot-request' }), envelope)
-  await host.waitForFunction(() => window.liveTest.received.some((message) => message.type === 'snapshot-request'))
-  check(true, 'viewer snapshot requests arrive over DataChannel')
-  await host.evaluate(() => window.liveTest.peer.offer(true))
-  await host.evaluate((message) => window.liveTest.peer.send(message), { ...board, sequence: 2, snapshot: { ...snapshot, paused: false } })
-  await viewer.waitForFunction(() => window.liveTest.received.some((message) => message.type === 'board' && message.sequence === 2))
-  check(true, 'board updates continue during a host-driven ICE restart')
-  await host.evaluate((message) => window.liveTest.peer.send({ ...message, type: 'control', action: 'mute' }), envelope)
-  await viewer.waitForFunction(() => window.liveTest.received.some((message) => message.type === 'control' && message.action === 'mute'))
-  check(true, 'moderation controls arrive over DataChannel')
-  await Promise.all(pages.map((page) => page.evaluate(() => { window.liveTest.peer.dispose(); window.liveTest.peer.dispose() })))
-  check((await Promise.all(pages.map((page) => page.evaluate(() => window.liveTest.peer.pc.connectionState)))).every((state) => state === 'closed'), 'both peer connections close cleanly')
+  check(await Promise.all(pages.map((page) => page.evaluate(() => window.__jitsiSmoke.created))).then((values) => values.every((value) => value === 1)), 'viewer rooms initialize one Jitsi IFrame API instance per tab')
+  const options = await pages[0].evaluate(() => window.__jitsiSmoke.options.options)
+  check(options.roomName === `tactical-genius-${'a'.repeat(32)}` && options.jwt === 'mock-jwt', 'IFrame receives only the random-suffix room name and short-lived token')
+  check(options.configOverwrite.startWithAudioMuted && options.configOverwrite.startWithVideoMuted, 'viewer starts with microphone and camera muted')
+
+  await pages[0].getByRole('button', { name: 'Leave lecture', exact: true }).click()
+  await pages[0].getByRole('status').filter({ hasText: 'Lecture ended' }).waitFor()
+  check(await pages[0].evaluate(() => window.__jitsiSmoke.disposed) === 1, 'explicit leave disposes the meeting once')
+  await pages[1].close()
+  check(await pages[1].isClosed(), 'second participant page can leave independently')
   await context.close()
+
   for (const width of [390, 768, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } })
     await page.goto(new URL('/live-lecture', base).href)
@@ -71,4 +56,4 @@ try {
     await page.close()
   }
 } finally { await browser.close() }
-console.log(`${checks} local Live Lecture checks passed; deployed authorization, TURN and real device media remain manual.`)
+console.log(`${checks} mocked local Jitsi checks passed; provider JWT acceptance, device media, deployed headers and capacity remain manual.`)

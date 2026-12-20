@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Copy, Hand, LockKeyhole, Mic, MicOff, Radio, Video, VideoOff, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Copy, Radio } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
@@ -7,178 +7,141 @@ import { readCloudSession } from '@/services/cloud/client'
 import { useLanguage } from '@/services/localization'
 import { useStudioStore } from '@/store'
 import { StudioPage } from '@/features/studio/StudioPage'
-import { LIVE_PARTICIPANT_WARNING_THRESHOLD, createRoomId, sanitizeDisplayName, validRoomId } from './protocol'
-import type { BoardSnapshot } from './protocol'
-import { RoomSession } from './RoomSession'
-import type { Person, LiveStatus } from './RoomSession'
-import { LiveBoard } from './LiveBoard'
+import { createRoomId, sanitizeDisplayName, validRoomId } from './protocol'
+import { JitsiMeeting } from './JitsiMeeting'
+import type { JitsiMeetingConfig, JitsiApi, JitsiEvent, JitsiEventName } from './jitsi'
+import { safeJitsiError } from './jitsi'
 
-const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-40'
 const nameKey = 'tg:live-name:v1'
+const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-40'
+type Status = 'connecting' | 'joined' | 'reconnecting' | 'failed' | 'ended'
+type TokenResponse = { provider: 'jaas' | 'self-hosted'; domain: string; externalApiUrl: string; roomName: string; token: string; endConferenceSupported: boolean }
+
+async function requestMeeting(roomId: string, role: 'host' | 'viewer', displayName: string, signal: AbortSignal): Promise<JitsiMeetingConfig> {
+  if (import.meta.env.DEV) {
+    const domain = import.meta.env.VITE_JITSI_DEV_DOMAIN
+    const externalApiUrl = import.meta.env.VITE_JITSI_DEV_EXTERNAL_API_URL
+    if (domain === 'meet.jit.si' && externalApiUrl === 'https://meet.jit.si/external_api.js') {
+      return { provider: 'public', domain, externalApiUrl, roomName: `tactical-genius-${roomId.split('.')[1]}`, publicMode: true, endConferenceSupported: false }
+    }
+  }
+  const session = role === 'host' ? readCloudSession() : null
+  const response = await fetch('/api/jitsi-token', {
+    method: 'POST', signal, headers: { 'content-type': 'application/json', ...(session?.access_token ? { authorization: `Bearer ${session.access_token}` } : {}) },
+    body: JSON.stringify({ roomId, role, displayName }), cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as { error?: string }
+    throw new Error(body.error === 'host_auth_required' ? 'Sign in with the account that created this room.' : body.error === 'jitsi_not_configured' ? 'Jitsi is not configured for this deployment.' : 'Could not authorize the Jitsi meeting.')
+  }
+  const result = await response.json() as TokenResponse
+  if (!['jaas', 'self-hosted'].includes(result.provider) || !result.domain || !result.externalApiUrl || !result.roomName || !result.token) throw new Error('Jitsi returned invalid meeting configuration.')
+  return { ...result, publicMode: false }
+}
 
 export function LiveLecturePage() {
   const { t, language } = useLanguage()
   useDocumentTitle(t('Live Lecture'))
-  const [room, setRoom] = useState(() => new URLSearchParams(location.search).get('live') ?? '')
+  const initialRoom = new URLSearchParams(location.search).get('live') ?? ''
+  const initialHost = validRoomId(initialRoom) && readCloudSession()?.user.id === initialRoom.split('.')[0]
+  const [room, setRoom] = useState(initialRoom)
   const [name, setName] = useState(() => { try { return sessionStorage.getItem(nameKey) ?? '' } catch { return '' } })
-  const [host, setHost] = useState(() => {
-    const id = new URLSearchParams(location.search).get('live') ?? ''
-    return validRoomId(id) && readCloudSession()?.user.id === id.split('.')[0]
-  })
-  const [joined, setJoined] = useState(host)
+  const [host, setHost] = useState(initialHost)
+  const [joined, setJoined] = useState(initialHost)
+  const [studioVisible, setStudioVisible] = useState(true)
+  const [config, setConfig] = useState<JitsiMeetingConfig | null>(null)
+  const [status, setStatus] = useState<Status>('connecting')
   const [error, setError] = useState('')
-  const [status, setStatus] = useState<LiveStatus>('connecting')
-  const [locked, setLocked] = useState(false)
-  const [people, setPeople] = useState<Person[]>([])
-  const [paused, setPaused] = useState(true)
-  const [stripOpen, setStripOpen] = useState(false)
-  const [micOn, setMicOn] = useState(false)
-  const [cameraOn, setCameraOn] = useState(false)
-  const [mediaBusy, setMediaBusy] = useState(false)
-  const [audioUnlocked, setAudioUnlocked] = useState(false)
-  const [streams, setStreams] = useState<Record<string, MediaStream>>({})
-  const [snapshot, setSnapshot] = useState<BoardSnapshot | null>(null)
-  const [localId, setLocalId] = useState('')
-  const [attempt, setAttempt] = useState(0)
-  const runtime = useRef<RoomSession | null>(null)
-  const localStream = useRef<MediaStream | null>(null)
-  const busy = useRef(false)
-  const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const remoteAudio = useRef(new Map<string, HTMLMediaElement>())
-  const threshold = Math.max(2, Math.min(32, Number(import.meta.env.VITE_LIVE_PARTICIPANT_WARNING_THRESHOLD) || LIVE_PARTICIPANT_WARNING_THRESHOLD))
+  const [participants, setParticipants] = useState(new Map<string, { name: string; microphoneMuted?: boolean; cameraMuted?: boolean; handRaised?: boolean }>())
+  const [api, setApi] = useState<JitsiApi | null>(null)
+  const [participantCount, setParticipantCount] = useState(0)
+  const [endSupported, setEndSupported] = useState(false)
+  const abort = useRef<AbortController | null>(null)
+  const lifecycle = useRef(0)
+  const hasEndedStudio = useRef(false)
 
+  useEffect(() => () => { abort.current?.abort(); lifecycle.current += 1 }, [])
   useEffect(() => {
     if (!joined || !validRoomId(room)) return
-    let active = true
-    if (host) useStudioStore.getState().beginLiveLecture()
-    const session = new RoomSession({ room, host, name: host ? 'Coach' : sanitizeDisplayName(name),
-      onPeople: (list) => { if (active) { setPeople(list); setLocalId(session.localId) } },
-      onStatus: (value) => { if (active) setStatus(value) },
-      onError: (message) => { if (active) setError(message) },
-      onLocked: (value) => { if (active) setLocked(value) },
-      onBoard: (value) => { if (active) { setSnapshot(value); if (value) setPaused(value.paused) } },
-      onStream: (id, stream) => { if (active) setStreams((old) => { const next = { ...old }; if (stream) next[id] = stream; else delete next[id]; return next }) },
-      onMute: () => { if (active) setMicOn(false) },
-      onEnd: () => { if (active) { setJoined(false); setStatus('ended') } },
-    })
-    runtime.current = session
-    const unsubscribe = host ? useStudioStore.subscribe((next, previous) => {
-      if (previous.liveLectureBackup && !next.liveLectureBackup && active) { session.dispose(); setJoined(false) }
-    }) : () => undefined
-    void session.start()
+    const controller = new AbortController()
+    const sequence = ++lifecycle.current
+    abort.current?.abort(); abort.current = controller
+    if (host) { useStudioStore.getState().beginLiveLecture(); hasEndedStudio.current = false }
+    void requestMeeting(room, host ? 'host' : 'viewer', host ? 'Coach' : sanitizeDisplayName(name), controller.signal)
+      .then((value) => { if (sequence === lifecycle.current && !controller.signal.aborted) { setEndSupported(value.endConferenceSupported); setConfig(value) } })
+      .catch((reason: unknown) => { if (sequence === lifecycle.current && !controller.signal.aborted) { setError(reason instanceof Error ? reason.message : 'Could not authorize the Jitsi meeting.'); setStatus('failed') } })
     return () => {
-      active = false; unsubscribe(); session.dispose()
-      if (runtime.current === session) runtime.current = null
-      if (endTimer.current) clearTimeout(endTimer.current)
-      localStream.current?.getTracks().forEach((track) => track.stop()); localStream.current = null
-      if (host) useStudioStore.getState().endLiveLecture()
+      controller.abort()
+      if (abort.current === controller) abort.current = null
+      if (host && !hasEndedStudio.current) { useStudioStore.getState().endLiveLecture(); hasEndedStudio.current = true }
     }
-    // Names are fixed for this ephemeral joining session.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room, host, joined, attempt])
+  }, [joined, room, host, name])
 
   function startRoom() {
     const session = readCloudSession()
     if (!session) { setError('Sign in to host a live lecture.'); return }
     const id = createRoomId(session.user.id)
-    setRoom(id); setHost(true); setJoined(true); setStatus('connecting'); setError(''); setPeople([]); setPaused(true)
-    setMicOn(false); setCameraOn(false); setStreams({}); setSnapshot(null); setLocked(false)
     history.replaceState(null, '', `${location.pathname}?live=${id}`)
+    setRoom(id); setHost(true); setJoined(true); setConfig(null); setStatus('connecting'); setError(''); setParticipants(new Map()); setParticipantCount(1)
   }
   function joinRoom() {
     if (!validRoomId(room)) { setError('This live lecture link is invalid.'); return }
     const clean = sanitizeDisplayName(name)
     if (!clean) { setError('Enter a display name to join.'); return }
-    setName(clean); try { sessionStorage.setItem(nameKey, clean) } catch { /* memory only */ }
-    setHost(false); setJoined(true); setStatus('connecting'); setError(''); setPeople([]); setStreams({}); setSnapshot(null)
-    setMicOn(false); setCameraOn(false); setAudioUnlocked(false)
+    setName(clean)
+    try { sessionStorage.setItem(nameKey, clean) } catch { /* optional, tab-scoped convenience */ }
+    setHost(false); setJoined(true); setConfig(null); setStatus('connecting'); setError(''); setParticipants(new Map()); setParticipantCount(1)
   }
-  async function toggleMedia(kind: 'audio' | 'video') {
-    const session = runtime.current
-    if (!session || busy.current) return
-    busy.current = true; setMediaBusy(true)
-    try {
-      if (!localStream.current) localStream.current = new MediaStream()
-      const existing = localStream.current.getTracks().filter((track) => track.kind === kind)
-      const enabled = existing.some((track) => track.readyState === 'live' && track.enabled)
-      existing.forEach((track) => { track.stop(); localStream.current?.removeTrack(track) })
-      if (!enabled) {
-        const acquired = await navigator.mediaDevices.getUserMedia({ audio: kind === 'audio' ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true } : false, video: kind === 'video' })
-        if (runtime.current !== session) { acquired.getTracks().forEach((track) => track.stop()); return }
-        acquired.getTracks().forEach((track) => {
-          localStream.current?.addTrack(track)
-          track.onended = () => { if (runtime.current === session) { if (kind === 'audio') setMicOn(false); else setCameraOn(false); void session.setMedia(localStream.current) } }
-        })
-      }
-      await session.setMedia(localStream.current)
-      if (runtime.current === session) { if (kind === 'audio') setMicOn(!enabled); else setCameraOn(!enabled) }
-    } catch { setError(kind === 'audio' ? 'Microphone permission was denied or no microphone is available.' : 'Camera permission was denied or no camera is available.') }
-    finally { busy.current = false; setMediaBusy(false) }
-  }
-  function endOrLeave() {
-    if (host && !window.confirm(t('End this lecture for everyone?'))) return
-    runtime.current?.end()
-    setStatus('ended')
-    endTimer.current = setTimeout(() => setJoined(false), 180)
+  function leave() {
+    if (host && endSupported && !window.confirm(t('End this lecture for everyone?'))) return
+    if (host && endSupported) { try { api?.executeCommand('endConference') } catch { /* local cleanup still proceeds */ } }
+    else { try { api?.executeCommand('hangup') } catch { /* local cleanup still proceeds */ } }
+    setStatus('ended'); setJoined(false); setApi(null); setConfig(null)
+    if (host) { useStudioStore.getState().endLiveLecture(); hasEndedStudio.current = true }
   }
   async function copyLink() {
     try { await navigator.clipboard.writeText(`${location.origin}${location.pathname}?live=${room}`); setError('Viewer link copied.') }
     catch { setError('Could not copy the viewer link. Copy it from the address bar.') }
   }
-  function unlockAudio() {
-    // Call play on the actual elements synchronously in the user-gesture stack.
-    setAudioUnlocked(true)
-    remoteAudio.current.forEach((element) => { void element.play().catch(() => setAudioUnlocked(false)) })
+  function handleEvent(event: JitsiEventName, payload?: JitsiEvent) {
+    if (event === 'videoConferenceJoined') { setStatus('joined'); setError('') }
+    else if (event === 'videoConferenceLeft' || event === 'readyToClose') { setStatus('ended'); setJoined(false) }
+    else if (event === 'connectionInterrupted') setStatus('reconnecting')
+    else if (event === 'connectionRestored') setStatus('joined')
+    else if (event === 'videoConferenceFailed' || event === 'errorOccurred') { setStatus('failed'); setError(safeJitsiError(payload)) }
+    else if (event === 'participantJoined' && typeof payload?.id === 'string') {
+      setParticipants((old) => { const next = new Map(old); next.set(payload.id as string, { name: typeof payload.displayName === 'string' ? payload.displayName : t('Participant') }); setParticipantCount(next.size + 1); return next })
+    } else if (event === 'participantLeft' && typeof payload?.id === 'string') {
+      setParticipants((old) => { const next = new Map(old); next.delete(payload.id as string); setParticipantCount(Math.max(1, next.size + 1)); return next })
+    } else if (((event === 'audioMuteStatusChanged' || event === 'videoMuteStatusChanged' || event === 'raiseHandUpdated') && typeof payload?.muted === 'boolean') || (event === 'raiseHandUpdated' && typeof payload?.handRaised === 'boolean')) {
+      const id = typeof payload?.id === 'string' ? payload.id : 'self'
+      setParticipants((old) => {
+        const next = new Map(old)
+        const previous = next.get(id) ?? { name: id === 'self' ? t('You') : t('Participant') }
+        if (event === 'audioMuteStatusChanged' && typeof payload?.muted === 'boolean') next.set(id, { ...previous, microphoneMuted: payload.muted })
+        if (event === 'videoMuteStatusChanged' && typeof payload?.muted === 'boolean') next.set(id, { ...previous, cameraMuted: payload.muted })
+        if (event === 'raiseHandUpdated' && typeof payload?.handRaised === 'boolean') next.set(id, { ...previous, handRaised: payload.handRaised })
+        return next
+      })
+    } else if (event === 'participantRoleChanged' || event === 'screenSharingStatusChanged') {
+      // Jitsi iframe owns moderation and sharing controls; no claims are inferred from these events.
+    }
   }
-  const bindAudio = useCallback((id: string, element: HTMLMediaElement | null) => {
-    if (element) remoteAudio.current.set(id, element); else remoteAudio.current.delete(id)
-  }, [])
-  const audioBlocked = useCallback(() => setAudioUnlocked(false), [])
-  const local = people.find((person) => person.key === localId)
+
   return <main dir={language === 'ar' ? 'rtl' : 'ltr'} className="space-y-5 p-4 sm:p-6">
-    <PageHeader eyebrow="WORKSPACE · LIVE" title="Live Lecture" description="Share your tactical board with a live class, with ephemeral audio and no room recording." icon={Radio} meta={joined && status === 'live' ? <span className="rounded-full border border-turf-400/30 px-3 py-1 text-xs font-bold text-turf-200">{t('LIVE · مباشر')}</span> : undefined}/>
+    <PageHeader eyebrow="WORKSPACE · LIVE" title="Live Lecture" description="Share your tactical board with a live class." icon={Radio} meta={joined && status === 'joined' ? <span className="rounded-full border border-turf-400/30 px-3 py-1 text-xs font-bold text-turf-200">{t('LIVE · مباشر')}</span> : undefined}/>
     {!joined ? <Card className="mx-auto max-w-xl p-6">
       {status === 'ended' && <p role="status">{t('Lecture ended')}</p>}
       {!validRoomId(room) ? <><h2 className="text-lg font-semibold">{t('Start a live lecture')}</h2><p className="mt-2 text-sm text-ink-muted">{t('Host access requires a signed-in coach account. The viewer URL never grants host controls.')}</p><button className={`${button} mt-5 bg-turf-400 text-ink`} onClick={startRoom}>{t('Create room')}</button></> : <><h2 className="text-lg font-semibold">{t('Join live lecture')}</h2><label className="mt-4 block text-sm">{t('Display name')}<input maxLength={40} value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-2"/></label><p className="mt-2 text-xs text-ink-muted">{t('Your microphone and camera start off. Your name is stored only in this tab.')}</p><button className={`${button} mt-4 bg-turf-400 text-ink`} onClick={joinRoom}>{t('Join room')}</button>{host && <button className={`${button} ms-2`} onClick={startRoom}>{t('Create room')}</button>}</>}
     </Card> : <>
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/60 p-3 text-sm">
-        <span aria-live="polite">{t(status === 'live' ? 'Connected' : status === 'offline' ? 'Reconnecting…' : status === 'ended' ? 'Lecture ended' : 'Connecting…')}</span><span className="text-ink-muted">· {people.length} {t('participants')}</span>
-        {status === 'offline' && <button className={button} onClick={() => { setError(''); setStatus('connecting'); setPeople([]); setStreams({}); setSnapshot(null); setMicOn(false); setCameraOn(false); setAttempt((value) => value + 1) }}>{t('Reconnect')}</button>}
-        {host && <><button className={button} onClick={() => void copyLink()}><Copy size={15} className="me-2 inline"/>{t('Copy viewer link')}</button><button className={button} onClick={() => runtime.current?.setLocked(!locked)}><LockKeyhole size={15} className="me-2 inline"/>{t(locked ? 'Unlock joining' : 'Lock joining')}</button><button className={button} aria-pressed={!paused} onClick={() => { const next = !paused; setPaused(next); runtime.current?.setPaused(next) }}>{t(paused ? 'Play' : 'Pause')}</button><button className={button} onClick={() => people.filter((person) => person.role === 'viewer').forEach((person) => runtime.current?.moderate(person.key, 'mute'))}>{t('Mute all')}</button></>}
-        {!host && <><button className={button} aria-pressed={local?.hand ?? false} onClick={() => runtime.current?.setHand(!local?.hand)}><Hand size={15} className="me-2 inline"/>{t('Raise hand')}</button><button className={button} onClick={() => runtime.current?.requestSnapshot()}>{t('Request fresh snapshot')}</button></>}
-        <button className={`${button} ms-auto text-red-200`} onClick={endOrLeave}>{t(host ? 'End lecture' : 'Leave lecture')}</button>
-      </div>
-      {!host && !snapshot && <p role="status">{t(locked ? 'The coach has paused joining. Try again later.' : status === 'offline' ? 'Host disconnected. Waiting for the coach to reconnect…' : 'Waiting for the host board snapshot')}</p>}
-      <p className="text-xs text-ink-muted">{t('Cameras off is recommended as attendance grows. Peer-to-peer audio/video may need an authorized TURN service when networks block direct connections.')}</p>
-      {people.length >= threshold && <p role="status" className="text-sm text-amber-300">{t('Performance warning: peer-to-peer media can become unreliable as attendance grows. Keep cameras off; consider a managed SFU for larger classes.')}</p>}
-      {host ? <><p className="text-xs text-ink-muted">{t('Live edits are temporary. Your saved workspace is restored when you leave.')}</p><StudioPage embedded simulationFrame={snapshot?.simulationFrame}/></> : snapshot ? <><LiveBoard workspace={snapshot.workspace} simulationFrame={snapshot.simulationFrame}/><p className="text-xs text-ink-muted">{t(paused ? 'Playback paused' : 'Playback playing')}</p></> : <Card className="grid min-h-80 place-items-center p-4">{t('Waiting for the host board snapshot')}</Card>}
-      <section className="rounded-2xl border border-line bg-surface/70"><button className="flex w-full items-center justify-between p-3 text-start text-sm font-semibold" aria-expanded={stripOpen} onClick={() => setStripOpen((value) => !value)}>{t('Participants')} ({people.length})<span>{stripOpen ? '−' : '+'}</span></button>
-        {stripOpen && <div className="flex gap-3 overflow-x-auto border-t border-line p-3">{people.map((person) => <div key={person.key} className="min-w-32 rounded-xl bg-surface-raised p-3 text-xs"><div className="font-semibold">{person.role === 'host' ? t('Coach') : person.name}</div><div className="mt-2 flex gap-2" aria-label={t('Participant media status')}><span title={t(person.mic ? 'Microphone on' : 'Microphone off')}>{person.mic ? <Mic size={14}/> : <MicOff size={14}/>}</span><span title={t(person.camera ? 'Camera on' : 'Camera off')}>{person.camera ? <Video size={14}/> : <VideoOff size={14}/>}</span>{person.hand && <span title={t('Hand raised')}><Hand size={14} className="text-amber-300"/></span>}</div>{host && person.role === 'viewer' && <div className="mt-2 flex gap-2"><button className="text-amber-200" onClick={() => runtime.current?.moderate(person.key, 'mute')}>{t('Mute')}</button><button className="text-red-200" onClick={() => { if (window.confirm(t('Remove this participant? They may rejoin with a new session.'))) runtime.current?.moderate(person.key, 'kick') }}><X size={13} className="me-1 inline"/>{t('Remove')}</button></div>}{streams[person.key] && person.camera && <RemoteVideo stream={streams[person.key]}/>}</div>)}</div>}
-      </section>
-      <div className="sr-only" aria-label={t('Remote participant audio')}>{Object.entries(streams).map(([id, stream]) => <RemoteAudio key={id} id={id} stream={stream} bind={bindAudio} onBlocked={audioBlocked}/>)}</div>
-      <div className="flex flex-wrap gap-2"><button className={button} disabled={mediaBusy} aria-pressed={micOn} onClick={() => void toggleMedia('audio')}>{micOn ? <MicOff size={16} className="me-2 inline"/> : <Mic size={16} className="me-2 inline"/>}{t(micOn ? 'Turn microphone off' : 'Turn microphone on')}</button><button className={button} disabled={mediaBusy} aria-pressed={cameraOn} onClick={() => void toggleMedia('video')}>{cameraOn ? <VideoOff size={16} className="me-2 inline"/> : <Video size={16} className="me-2 inline"/>}{t(cameraOn ? 'Turn camera off' : 'Turn camera on')}</button>{!audioUnlocked && <button className={button} onClick={unlockAudio}>{t('Tap to join audio')}</button>}</div>
-      <p className="text-xs text-ink-muted">{t('Mute controls are application-level requests. A modified client can still change its own device state.')}</p>
-      <p className="text-xs text-ink-muted">{t('Removal blocks the current session only. Anyone with the link may rejoin in a new session.')}</p>
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/60 p-3 text-sm"><span aria-live="polite">{t(status === 'joined' ? 'Connected' : status === 'reconnecting' ? 'Reconnecting…' : status === 'ended' ? 'Lecture ended' : status === 'failed' ? 'Connection failed' : 'Connecting…')}</span><span className="text-ink-muted">· {participantCount} {t('participants')}</span>{host && <><button className={button} onClick={() => void copyLink()}><Copy size={15} className="me-2 inline"/>{t('Copy viewer link')}</button><button className={button} aria-pressed={studioVisible} onClick={() => setStudioVisible((value) => !value)}>{t(studioVisible ? 'Hide Tactical Studio' : 'Show Tactical Studio')}</button></>}<button className={`${button} ms-auto text-red-200`} onClick={leave}>{t(host && endSupported ? 'End lecture' : 'Leave lecture')}</button></div>
+      {config && <JitsiMeeting config={config} displayName={host ? 'Coach' : sanitizeDisplayName(name)} language={language} onApi={setApi} onEvent={handleEvent} onLoadError={() => { setStatus('failed'); setError('Jitsi API script failed to load. Check the configured provider and content security policy.') }}/>}
+      {status !== 'joined' && status !== 'ended' && <p role="status">{t(status === 'failed' ? 'Connection failed' : 'Connecting…')}</p>}
+      {config?.publicMode && <p className="text-xs text-amber-300">{t('Public Jitsi is for development only. Do not use it for production or sensitive sessions.')}</p>}
+      {host && <p className="text-xs text-ink-muted">{t('Live edits are temporary. Your saved workspace is restored when you leave.')}</p>}
+      {host && <div className={studioVisible ? '' : 'sr-only'} aria-hidden={!studioVisible}><StudioPage embedded/></div>}
+      <section className="rounded-2xl border border-line bg-surface/70"><p className="p-3 text-sm font-semibold">{t('Participants')} ({participantCount})</p><div className="flex flex-wrap gap-2 border-t border-line p-3">{host && <span className="rounded-lg bg-surface-raised px-3 py-2 text-xs">{t('Coach')}</span>}{[...participants].map(([id, person]) => <span key={id} className="rounded-lg bg-surface-raised px-3 py-2 text-xs"><span>{person.name}</span>{(person.microphoneMuted !== undefined || person.cameraMuted !== undefined || person.handRaised) && <span className="ms-2 text-ink-muted">{person.microphoneMuted ? t('Microphone off') : person.microphoneMuted === false ? t('Microphone on') : ''}{person.cameraMuted ? ` · ${t('Camera off')}` : person.cameraMuted === false ? ` · ${t('Camera on')}` : ''}{person.handRaised ? ` · ${t('Hand raised')}` : ''}</span>}</span>)}</div></section>
     </>}
-    {error && <p role="status" className="text-sm text-amber-300">{t(error)}</p>}
+    {error && <p role="alert" className="text-sm text-amber-300">{t(error)}</p>}
   </main>
-}
-
-function RemoteAudio({ id, stream, bind, onBlocked }: { id: string; stream: MediaStream; bind: (id: string, element: HTMLMediaElement | null) => void; onBlocked: () => void }) {
-  const element = useRef<HTMLAudioElement>(null)
-  useEffect(() => {
-    const audio = element.current
-    if (!audio) return
-    audio.srcObject = stream; bind(id, audio)
-    void audio.play().catch(onBlocked)
-    return () => { audio.pause(); audio.srcObject = null; bind(id, null) }
-  }, [id, stream, bind, onBlocked])
-  return <audio ref={element} autoPlay playsInline/>
-}
-
-function RemoteVideo({ stream }: { stream: MediaStream | undefined }) {
-  const { t } = useLanguage()
-  const element = useRef<HTMLVideoElement>(null)
-  useEffect(() => { const video = element.current; if (!video) return; video.srcObject = stream ?? null; return () => { video.srcObject = null } }, [stream])
-  return <video ref={element} autoPlay playsInline muted aria-label={t('Participant camera')} className="mt-2 w-28 rounded-lg"/>
 }
