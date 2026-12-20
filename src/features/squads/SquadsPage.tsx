@@ -210,13 +210,13 @@ export function SquadsPage() {
                             : 'border-line/80 bg-canvas/35 hover:border-line-strong hover:bg-canvas/60',
                         )}
                       >
-                        <span
+                        {squad.photoUrl ? <img src={squad.photoUrl} alt="" className="size-10 shrink-0 rounded-lg border border-line object-cover" /> : <span
                           aria-hidden="true"
                           className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-white/15 font-mono text-[10px] font-bold"
                           style={{ backgroundColor: color, color: readableTextOn(color) }}
                         >
                           {squad.shortName}
-                        </span>
+                        </span>}
                         <span className="min-w-0 flex-1">
                           <span
                             className={cn(

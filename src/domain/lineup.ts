@@ -35,6 +35,7 @@ export interface SquadDraft {
   formatScope: SquadFormatScope
   notes: string
   teamPrinciples?: string
+  photoUrl?: string | null
 }
 
 export interface SquadDraftErrors {
@@ -44,6 +45,7 @@ export interface SquadDraftErrors {
   formatScope?: string
   notes?: string
   teamPrinciples?: string
+  photoUrl?: string
 }
 
 export function validateSquadDraft(
@@ -82,6 +84,10 @@ export function validateSquadDraft(
 
   if (draft.notes.length > 300) errors.notes = 'Notes must be 300 characters or fewer.'
   if ((draft.teamPrinciples?.length ?? 0) > 1000) errors.teamPrinciples = 'Team principles must be 1000 characters or fewer.'
+  if (draft.photoUrl !== undefined && draft.photoUrl !== null &&
+    (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(draft.photoUrl) || draft.photoUrl.length > 2_800_000)) {
+    errors.photoUrl = 'Choose a compressed JPEG image no larger than 2 MB.'
+  }
 
   return { valid: Object.keys(errors).length === 0, errors }
 }

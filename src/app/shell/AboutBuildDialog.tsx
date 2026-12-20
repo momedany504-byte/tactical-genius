@@ -1,10 +1,8 @@
-import { CircleCheck, Copy, ShieldCheck } from 'lucide-react'
-import { Badge } from '@/components/ui/Badge'
+import { Copy, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { useToast } from '@/components/ui/toast/toastContext'
 import { BRAND } from '@/config/brand'
-import { PLANNED_MODULES } from '@/config/modules'
 import { copyText } from '@/lib/clipboard'
 import { buildBuildSummary } from './buildSummary'
 
@@ -21,8 +19,8 @@ const INCLUDED = [
   'Formations workspace: 26 built-in presets across three formats and a custom formation editor',
   'Studio lineups with draggable 3D player tokens, bench swaps, captains and label modes',
   'Eight tactical drawing kinds, player/team instructions, keyboard shortcuts and grouped undo/redo',
-  'Local autosave, session management, reusable libraries, JSON projects, PNG export and deterministic simulation',
-  'Rule-based simulation, grounded analysis, saved-run performance summaries and a filterable nine-phase delivery roadmap',
+  'Local autosave, session management, reusable libraries, PNG export and deterministic simulation',
+  'Tactical analysis and saved-run performance summaries',
 ] as const
 
 export function AboutBuildDialog({ open, onClose }: AboutBuildDialogProps) {
@@ -42,7 +40,7 @@ export function AboutBuildDialog({ open, onClose }: AboutBuildDialogProps) {
       open={open}
       onClose={onClose}
       title="About this build"
-      description={`${BRAND.name} v${BRAND.version} · ${BRAND.phase} — ${BRAND.phaseLabel}`}
+      description={`${BRAND.name} v${BRAND.version}`}
       size="lg"
       footer={
         <>
@@ -56,20 +54,7 @@ export function AboutBuildDialog({ open, onClose }: AboutBuildDialogProps) {
         </>
       }
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="turf" icon={CircleCheck}>
-          Phases 0–7 complete
-        </Badge>
-      </div>
-
-      <p className="mt-4 text-[13px] leading-6 text-ink-muted">
-        Tactical Genius is delivered in nine gated phases. Phases 0–7 are complete, including the
-        multi-format studio, local project management, deterministic simulation, grounded analysis and
-        saved-run performance summaries. Phase 8 adds the local-first Coach Workspace; live cloud and
-        hosting checks still need operator configuration.
-      </p>
-
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4">
         <section className="rounded-xl border border-line bg-canvas/45 p-4">
           <h3 className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
             <ShieldCheck className="size-4 text-turf-300" strokeWidth={1.8} aria-hidden="true" />
@@ -87,24 +72,6 @@ export function AboutBuildDialog({ open, onClose }: AboutBuildDialogProps) {
 
       </div>
 
-      <section className="mt-4 rounded-xl border border-line bg-canvas/45 p-4">
-        <h3 className="text-[12.5px] font-semibold text-ink">Planned module targets</h3>
-        <ul className="mt-3 grid gap-x-4 gap-y-2 text-[12px] sm:grid-cols-2">
-          {PLANNED_MODULES.map((module) => (
-            <li key={module.id} className="flex items-center justify-between gap-3">
-              <span className="truncate text-ink-muted">{module.label}</span>
-              <Badge tone="neutral" size="sm">
-                Planned · {module.targetPhase}
-              </Badge>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <p className="mt-4 font-mono text-[10px] uppercase leading-5 tracking-[0.1em] text-ink-subtle">
-        Docs in repository: README.md · docs/ARCHITECTURE.md · docs/DATA_MODELS.md ·
-        docs/IMPLEMENTATION_PLAN.md · DEVELOPMENT_PROGRESS.md
-      </p>
     </Dialog>
   )
 }

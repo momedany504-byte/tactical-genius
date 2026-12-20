@@ -28,6 +28,7 @@ export default async function analyze(request: IncomingMessage, response: Server
     AI_PROVIDER_MODEL: process.env.AI_PROVIDER_MODEL,
     SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+    APP_ORIGIN: process.env.APP_ORIGIN,
   })
 
   response.statusCode = result.status

@@ -45,6 +45,8 @@ export interface Squad {
   notes: string
   /** Optional coaching principles used as context for analysis requests. */
   teamPrinciples?: string
+  /** Compressed JPEG data URL, stored with the local and synced workspace. */
+  photoUrl?: string | null
   createdAt: ISODateString
   updatedAt: ISODateString
 }

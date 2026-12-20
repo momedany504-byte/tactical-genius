@@ -52,6 +52,10 @@ const photo: Validator = (value, path) => {
   text(600_000)(value, path)
   if (typeof value !== 'string' || (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && !/^https?:\/\//i.test(value))) fail(path, 'expected an embedded PNG, JPEG or WebP photo or an HTTP(S) URL')
 }
+const squadPhoto: Validator = (value, path) => {
+  if (value === undefined || value === null) return
+  if (typeof value !== 'string' || value.length > 2_800_000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value)) fail(path, 'expected a compressed JPEG image no larger than 2 MB')
+}
 const attributes: Validator = (value, path) => {
   for (const [key, item] of Object.entries(object(value, path))) {
     choice(PLAYER_ATTRIBUTE_KEYS)(key, path)
@@ -59,7 +63,7 @@ const attributes: Validator = (value, path) => {
   }
 }
 const player = shape({ id, teamId: nullable(id), fullName: text(200, 1), shirtNumber: number(1, 99, true), mainPosition: choice(PLAYER_POSITIONS), secondaryPosition: nullable(choice(PLAYER_POSITIONS)), tacticalRole: text(500), photoUrl: photo, attributes })
-const squad = shape({ id, name: text(200, 1), shortName: text(40, 1), colors, formatScope: choice([...MATCH_FORMAT_IDS, 'all']), players: list(player, 99), notes: text(10000), teamPrinciples: optional(text(1000)), createdAt: date, updatedAt: date })
+const squad = shape({ id, name: text(200, 1), shortName: text(40, 1), colors, formatScope: choice([...MATCH_FORMAT_IDS, 'all']), players: list(player, 99), notes: text(10000), teamPrinciples: optional(text(1000)), photoUrl: optional(squadPhoto), createdAt: date, updatedAt: date })
 const formation = shape({ id, name: text(200, 1), format: choice(MATCH_FORMAT_IDS), description: text(10000), slots: list(shape(slot), 11, 5), isBuiltIn: choice([false]), createdAt: date, updatedAt: date })
 const drawing: Validator = (value, path) => {
   shape({ id, kind: choice(DRAWING_KINDS), points: list(shape(point), 256, 1), style: shape({ color: colour, lineWidthMeters: number(0.05, 1.5), dashed: choice([true, false]), opacity: number(0.1, 1) }), label: nullable(text(240)), team: choice(['home', 'away', null]), createdAt: date })(value, path)

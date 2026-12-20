@@ -108,6 +108,13 @@ describe('squad draft validation', () => {
     expect(validateSquadDraft(valid, [])).toEqual({ valid: true, errors: {} })
   })
 
+  it('accepts compressed JPEG squad images and rejects oversized or unsupported image data', () => {
+    const image = `data:image/jpeg;base64,${'A'.repeat(2_700_000)}`
+    expect(validateSquadDraft({ ...valid, photoUrl: image }, []).valid).toBe(true)
+    expect(validateSquadDraft({ ...valid, photoUrl: `data:image/png;base64,${'A'.repeat(2_700_000)}` }, []).errors.photoUrl).toMatch(/compressed JPEG/)
+    expect(validateSquadDraft({ ...valid, photoUrl: `data:image/jpeg;base64,${'A'.repeat(2_800_001)}` }, []).valid).toBe(false)
+  })
+
   it('requires a unique name, case-insensitively, ignoring the edited squad itself', () => {
     const existing = makeSquad([], 'sqd_a')
     existing.name = 'First XI'

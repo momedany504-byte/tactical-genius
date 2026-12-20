@@ -174,6 +174,21 @@ Object.assign(messages, {
   'players': 'لاعبين', 'ratio': 'نسبة', 'count': 'عدد',
 })
 
+Object.assign(messages, {
+  'Tactical Analyst': 'المحلل التكتيكي',
+  'Tactical findings': 'النتائج التكتيكية',
+  'Evidence:': 'الدليل:',
+  'Suggested adjustment:': 'التعديل المقترح:',
+  'No findings were returned for the supplied evidence.': 'لم تُرجع الأدلة المقدمة أي نتائج.',
+  'High': 'مرتفعة',
+  'What is uncertain': 'ما الذي لا يزال غير مؤكد',
+  'Intelligence · grounded analysis': 'التحليل · قراءة مستندة إلى إعدادك',
+  'Assigned players:': 'اللاعبون المعيّنون:',
+  'Analysis is not available yet. Please check back later.': 'التحليل غير متاح حالياً. حاول مرة أخرى لاحقاً.',
+  'Analysis is not available right now. Please try again in a moment.': 'التحليل غير متاح الآن. حاول مرة أخرى بعد قليل.',
+  'The analysis could not be read. Please try again.': 'تعذّرت قراءة التحليل. حاول مرة أخرى.',
+})
+
 let language: Language = 'en'
 const listeners = new Set<() => void>()
 export function translate(text: string, locale = language): string {

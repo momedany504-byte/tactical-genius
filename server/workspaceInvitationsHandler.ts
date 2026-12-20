@@ -16,6 +16,13 @@ const hashToken = async (token: string) => {
 
 async function handle(request: Request, env: Environment, fetcher: Fetcher): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
+  const requestOrigin = request.headers.get('origin')
+  if (requestOrigin) {
+    try {
+      const expectedOrigin = env.APP_ORIGIN ? new URL(env.APP_ORIGIN).origin : new URL(request.url).origin
+      if (requestOrigin !== expectedOrigin) return json({ error: 'origin_not_allowed' }, 403)
+    } catch { return json({ error: 'origin_not_allowed' }, 403) }
+  }
   const authorization = request.headers.get('authorization')
   if (!authorization?.startsWith('Bearer ') || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return json({ error: 'authentication_required' }, 401)
   if (Number(request.headers.get('content-length')) > 8192) return json({ error: 'request_too_large' }, 413)

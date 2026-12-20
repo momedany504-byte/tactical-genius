@@ -47,13 +47,13 @@ export function SquadDetailCard({
       <Card className="min-w-0 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            <span
+            {squad.photoUrl ? <img src={squad.photoUrl} alt={`${squad.name} squad`} className="mt-0.5 size-14 shrink-0 rounded-xl border border-line object-cover" /> : <span
               aria-hidden="true"
               className="mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/15 font-mono text-[11px] font-bold"
               style={{ backgroundColor: swatchColor(squad.colors.primary), color: readableTextOn(squad.colors.primary) }}
             >
               {squad.shortName}
-            </span>
+            </span>}
             <div className="min-w-0">
               <h2 className="truncate text-[17px] font-semibold tracking-[-0.02em] text-ink">
                 {squad.name}

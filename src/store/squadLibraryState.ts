@@ -33,6 +33,7 @@ export interface SquadDraft {
   formatScope: SquadFormatScope
   notes: string
   teamPrinciples?: string
+  photoUrl?: string | null
 }
 
 export interface PlayerDraft {
@@ -53,6 +54,7 @@ export function squadToDraft(squad: Squad): SquadDraft {
     formatScope: squad.formatScope,
     notes: squad.notes,
     teamPrinciples: squad.teamPrinciples ?? '',
+    photoUrl: squad.photoUrl ?? null,
   }
 }
 
@@ -93,6 +95,7 @@ export function squadFromDraft(
     players,
     notes: draft.notes.trim(),
     teamPrinciples: draft.teamPrinciples?.trim() ?? '',
+    photoUrl: draft.photoUrl ?? null,
     createdAt: now,
     updatedAt: now,
   }
@@ -157,6 +160,7 @@ export function addSquad(
     })),
     notes: squad.notes.trim(),
     teamPrinciples: squad.teamPrinciples?.trim() ?? '',
+    photoUrl: squad.photoUrl ?? null,
     updatedAt: now,
   }
   return { ...state, squads: [...state.squads, clean] }
@@ -181,6 +185,7 @@ export function updateSquad(
     formatScope: draft.formatScope,
     notes: draft.notes.trim(),
     teamPrinciples: draft.teamPrinciples?.trim() ?? '',
+    photoUrl: draft.photoUrl === undefined ? existing.photoUrl ?? null : draft.photoUrl,
     updatedAt: now,
   }
   const withSquad: StudioState = {

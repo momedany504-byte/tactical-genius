@@ -14,6 +14,7 @@ interface AnalysisEnvironment {
   AI_PROVIDER_MODEL?: string
   SUPABASE_URL?: string
   SUPABASE_ANON_KEY?: string
+  APP_ORIGIN?: string
 }
 
 function json(body: unknown, status = 200): Response {
@@ -23,19 +24,45 @@ function json(body: unknown, status = 200): Response {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
+async function readBodyWithinLimit(request: Request, limit: number): Promise<string | null> {
+  if (!request.body) return ''
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > limit) { await reader.cancel(); return null }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+  return new TextDecoder().decode(bytes)
+}
+
 export async function handleAnalysisRequest(request: Request, env: AnalysisEnvironment): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
+  const origin = request.headers.get('origin')
+  let allowedOrigin: string
+  try { allowedOrigin = env.APP_ORIGIN ? new URL(env.APP_ORIGIN).origin : new URL(request.url).origin }
+  catch { return json({ error: 'origin_not_allowed' }, 403) }
+  if (origin && origin !== allowedOrigin) return json({ error: 'origin_not_allowed' }, 403)
   const contentLength = Number(request.headers.get('content-length') ?? 0)
   if (contentLength > 1_500_000) return json({ error: 'payload_too_large' }, 413)
   let payload: unknown
   try {
-    const body = await request.text()
-    if (body.length > 1_500_000) return json({ error: 'payload_too_large' }, 413)
+    const body = await readBodyWithinLimit(request, 1_500_000)
+    if (body === null) return json({ error: 'payload_too_large' }, 413)
     payload = JSON.parse(body)
   } catch { return json({ error: 'invalid_json' }, 400) }
   // Validate request content before checking auth or deployment configuration so malformed requests always get a 400.
-  if (!isRecord(payload) || payload.schemaVersion !== 1 || !Array.isArray(payload.facts)) return json({ error: 'unsupported_payload' }, 400)
-  if (payload.language !== undefined && payload.language !== 'en' && payload.language !== 'ar') return json({ error: 'unsupported_payload' }, 400)
+  if (!isRecord(payload) || payload.schemaVersion !== 1 || !Array.isArray(payload.facts) || payload.facts.length > 500) return json({ error: 'unsupported_payload' }, 400)
+  if (payload.language !== 'en' && payload.language !== 'ar') return json({ error: 'unsupported_payload' }, 400)
+  if (typeof payload.sessionId !== 'string' || !payload.sessionId.trim() || payload.sessionId.length > 200 || typeof payload.sessionName !== 'string' || payload.sessionName.length > 200 || !['11-a-side', '7-a-side', '5-a-side'].includes(String(payload.format)) || !isRecord(payload.workspace)) return json({ error: 'unsupported_payload' }, 400)
+  if (payload.teamPrinciples !== undefined && (!Array.isArray(payload.teamPrinciples) || payload.teamPrinciples.length > 2 || !payload.teamPrinciples.every((item) => isRecord(item) && typeof item.squadName === 'string' && item.squadName.length <= 200 && typeof item.principles === 'string' && item.principles.length <= 1000))) return json({ error: 'unsupported_payload' }, 400)
+  if (!payload.facts.every((fact) => isRecord(fact) && typeof fact.id === 'string' && fact.id.length > 0 && fact.id.length <= 200 && typeof fact.label === 'string' && fact.label.length > 0 && fact.label.length <= 240 && typeof fact.value === 'number' && Number.isFinite(fact.value) && ['players', 'metres', 'degrees', 'count', 'ratio'].includes(String(fact.unit)) && (fact.side === undefined || fact.side === 'home' || fact.side === 'away') && Array.isArray(fact.evidence) && fact.evidence.length <= 100 && fact.evidence.every((item) => isRecord(item) && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 200 && typeof item.label === 'string' && item.label.length <= 240 && ['player', 'slot', 'drawing', 'fact', 'workspace'].includes(String(item.kind)) && (item.side === undefined || item.side === 'home' || item.side === 'away')))) return json({ error: 'unsupported_payload' }, 400)
   const organizationId = payload.organizationId
   if (typeof organizationId !== 'string' || !/^[a-f0-9-]{36}$/i.test(organizationId)) return json({ error: 'workspace_required' }, 403)
   const authorization = request.headers.get('authorization')
@@ -56,6 +83,15 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   } catch { return json({ error: 'authorization_unavailable' }, 502) }
   if (!analysisAccess.ok) return json({ error: 'workspace_access_denied' }, analysisAccess.status >= 500 ? 502 : 403)
   if (await analysisAccess.json() !== true) return json({ error: 'workspace_access_denied' }, 403)
+  let rateLimit: Response
+  try {
+    rateLimit = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/tg_consume_analysis_rate_limit`, {
+      method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ max_requests: 5, window_seconds: 60 }),
+    })
+  } catch { return json({ error: 'rate_limit_unavailable' }, 502) }
+  if (!rateLimit.ok) return json({ error: 'rate_limit_unavailable' }, 502)
+  if (await rateLimit.json() !== true) return json({ error: 'rate_limited' }, 429)
   let response: Response
   try {
     response = await fetch(env.AI_PROVIDER_URL, {

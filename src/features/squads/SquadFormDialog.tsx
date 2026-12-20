@@ -10,6 +10,7 @@ import { useStudioStore } from '@/store'
 import {
   FORMAT_SCOPE_OPTIONS,
   KIT_COLOR_FIELDS,
+  readSquadPhotoFile,
   swatchColor,
   type SquadDraft,
 } from './squadUi'
@@ -40,6 +41,8 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
   }))
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [submitted, setSubmitted] = useState(false)
+  const [photoError, setPhotoError] = useState('')
+  const [photoBusy, setPhotoBusy] = useState(false)
 
   const validation = validateSquadDraft(draft, squads, mode === 'edit' ? (squad?.id ?? undefined) : undefined)
   const errors = validation.errors
@@ -103,6 +106,30 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
             error={show('shortName') ? errors.shortName : undefined}
             data-field="squad-short-name"
           />
+        </div>
+
+        <div className="rounded-xl border border-line/80 bg-canvas/35 p-3">
+          <label htmlFor="squad-photo" className="text-[11px] font-semibold text-ink-muted">Squad image</label>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            {draft.photoUrl ? <img src={draft.photoUrl} alt="Squad image preview" className="size-16 rounded-lg border border-line object-cover" /> : <div className="flex size-16 items-center justify-center rounded-lg border border-dashed border-line bg-canvas/50 text-[10px] text-ink-subtle">No image</div>}
+            <div className="min-w-0 flex-1">
+              <input id="squad-photo" type="file" accept="image/*" disabled={photoBusy} onChange={async (event) => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                if (!file) return
+                setPhotoBusy(true)
+                setPhotoError('')
+                const result = await readSquadPhotoFile(file)
+                setPhotoBusy(false)
+                if (result.ok) patch({ photoUrl: result.dataUrl })
+                else setPhotoError(result.error)
+              }} data-squad-photo-input="" className="block w-full text-[11px] text-ink-muted file:me-2 file:min-h-10 file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:font-semibold file:text-ink" />
+              <p className="mt-1 text-[10px] leading-4 text-ink-subtle">JPEG, PNG or WebP. Images are resized before saving; compressed image limit is 2 MB.</p>
+            </div>
+            {draft.photoUrl ? <Button type="button" size="sm" variant="ghost" onClick={() => { patch({ photoUrl: null }); setPhotoError('') }}>Remove image</Button> : null}
+          </div>
+          {photoBusy ? <p role="status" className="mt-2 text-[11px] text-ink-muted">Preparing image…</p> : null}
+          {photoError || (show('photoUrl') ? errors.photoUrl : undefined) ? <p role="alert" className="mt-2 text-[11px] text-red-300">{photoError || errors.photoUrl}</p> : null}
         </div>
 
         <div data-field="squad-scope">

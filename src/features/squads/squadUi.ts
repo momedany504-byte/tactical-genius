@@ -30,6 +30,7 @@ export type SquadDraft = {
   formatScope: SquadFormatScope
   notes: string
   teamPrinciples: string
+  photoUrl: string | null
 }
 
 export type PlayerDraft = {
@@ -89,8 +90,8 @@ export const KIT_COLOR_FIELDS = [
   { key: 'goalkeeper', label: 'Goalkeeper shirt' },
 ] as const
 
-export const MAX_PHOTO_FILE_BYTES = 400 * 1024
-export const MAX_PHOTO_DATA_LENGTH = 600_000
+export const MAX_PHOTO_FILE_BYTES = 2 * 1024 * 1024
+export const MAX_PHOTO_DATA_LENGTH = 2_800_000
 const ALLOWED_PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 const FALLBACK_SWATCH = '#1b2823'
@@ -103,6 +104,7 @@ export function emptySquadDraft(): SquadDraft {
     formatScope: 'all',
     notes: '',
     teamPrinciples: '',
+    photoUrl: null,
   }
 }
 
@@ -131,6 +133,7 @@ export function buildSquadDraft(
     formatScope: squad.formatScope,
     notes: squad.notes,
     teamPrinciples: squad.teamPrinciples ?? '',
+    photoUrl: squad.photoUrl ?? null,
   }
 }
 
@@ -184,26 +187,56 @@ export function inputsToAttributes(
 
 export type PhotoReadResult = { ok: true; dataUrl: string } | { ok: false; error: string }
 
-/** Reads and validates a coach-selected player photo into a data URL. */
+/** Resize and encode a selected squad image before storing it with the workspace. */
+export async function readSquadPhotoFile(file: File): Promise<PhotoReadResult> {
+  const extension = file.name.split('.').at(-1)?.toLowerCase()
+  if (!(ALLOWED_PHOTO_TYPES as readonly string[]).includes(file.type) || extension === 'heic' || extension === 'heif') {
+    return { ok: false, error: 'This image format is not supported. Choose a JPEG, PNG or WebP image.' }
+  }
+  try {
+    const bitmap = await createImageBitmap(file)
+    const scale = Math.min(1, 1440 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) { bitmap.close(); return { ok: false, error: 'This image could not be prepared. Try another image.' } }
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close()
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78))
+    if (!blob) return { ok: false, error: 'This image could not be prepared. Try another image.' }
+    if (blob.size > MAX_PHOTO_FILE_BYTES) return { ok: false, error: 'The compressed image is over 2 MB. Choose a smaller image.' }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onerror = () => reject(new Error('read failed'))
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+      reader.readAsDataURL(blob)
+    })
+    return dataUrl.length <= MAX_PHOTO_DATA_LENGTH
+      ? { ok: true, dataUrl }
+      : { ok: false, error: 'The compressed image is over 2 MB. Choose a smaller image.' }
+  } catch {
+    return { ok: false, error: 'This image could not be opened. Choose a JPEG, PNG or WebP image.' }
+  }
+}
+
+/** Existing player portrait flow; keep its established 400 KB persisted-data limit. */
 export function readPhotoFile(file: File): Promise<PhotoReadResult> {
+  const maxDataLength = 600_000
   if (!(ALLOWED_PHOTO_TYPES as readonly string[]).includes(file.type)) {
     return Promise.resolve({ ok: false, error: 'Choose a PNG, JPEG or WebP image.' })
   }
-  if (file.size > MAX_PHOTO_FILE_BYTES) {
-    return Promise.resolve({ ok: false, error: 'Image is too large — maximum size is 400 KB.' })
-  }
+  if (file.size > 400 * 1024) return Promise.resolve({ ok: false, error: 'Image is too large — maximum size is 400 KB.' })
   return new Promise((resolve) => {
     const reader = new FileReader()
     reader.onerror = () => resolve({ ok: false, error: 'Could not read that image file.' })
     reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : ''
-      if (!result.startsWith('data:image/')) {
-        resolve({ ok: false, error: 'Choose a PNG, JPEG or WebP image.' })
-      } else if (result.length > MAX_PHOTO_DATA_LENGTH) {
-        resolve({ ok: false, error: 'Image is too large — maximum size is 400 KB.' })
-      } else {
-        resolve({ ok: true, dataUrl: result })
-      }
+      const dataUrl = typeof reader.result === 'string' ? reader.result : ''
+      resolve(dataUrl.startsWith('data:image/') && dataUrl.length <= maxDataLength
+        ? { ok: true, dataUrl }
+        : { ok: false, error: 'Image is too large or is not a supported image.' })
     }
     reader.readAsDataURL(file)
   })

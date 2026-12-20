@@ -34,6 +34,19 @@ describe('project persistence boundary', () => {
     withoutPrinciples.data.squads.push(legacySquad)
     expect(validateProject(JSON.parse(JSON.stringify(withoutPrinciples))).data.squads[0]).not.toHaveProperty('teamPrinciples')
   })
+  it('round-trips a compressed squad image with the workspace and enforces its encoded limit', () => {
+    const project = fixture()
+    const image = 'data:image/jpeg;base64,AAAA'
+    project.data.squads.push({
+      id: 'sqd_photo', name: 'First Team', shortName: 'FST',
+      colors: { primary: '#2FBF7A', secondary: '#0B1F16', goalkeeper: '#F2C14E' },
+      formatScope: 'all', players: [], notes: '', photoUrl: image,
+      createdAt: project.savedAt, updatedAt: project.savedAt,
+    })
+    expect(validateProject(JSON.parse(JSON.stringify(project))).data.squads[0]?.photoUrl).toBe(image)
+    project.data.squads[0]!.photoUrl = `data:image/jpeg;base64,${'A'.repeat(2_800_001)}`
+    expect(() => validateProject(project)).toThrow(/compressed JPEG image no larger than 2 MB/)
+  })
   it('rejects missing nested structures and preserves the raw input', () => {
     const raw = { ...fixture(), data: { sessions: [null] } }
     const before = JSON.stringify(raw)

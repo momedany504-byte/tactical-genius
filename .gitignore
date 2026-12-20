@@ -13,6 +13,9 @@ dist-ssr
 dist-phase5-final
 test-results
 *.local
+.env
+.env.*
+!.env.example
 
 # Editor directories and files
 .vscode/*

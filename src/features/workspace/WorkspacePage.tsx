@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Cloud, Download, FolderSync, LockKeyhole, LogOut, Network, Plus, ShieldCheck, UserPlus, Wifi, WifiOff, X } from 'lucide-react'
+import { Cloud, Download, FolderSync, LockKeyhole, LogOut, Plus, UserPlus, Wifi, WifiOff, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -236,7 +236,7 @@ export function WorkspacePage() {
           description="Keep sessions, squads, formations and simulator work private to your account and available across your signed-in devices."
           meta={<Badge tone={workspaceStatus === 'Synced' ? 'turf' : workspaceStatus === 'Needs attention' || workspaceStatus === 'Review copies' ? 'gold' : 'neutral'} icon={workspaceStatus === 'Needs attention' || !online ? WifiOff : Wifi}>{workspaceStatus}</Badge>}
         />
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+        <div className="grid gap-5">
           <div className="space-y-4">
             <Card className="p-5 sm:p-6">
               <SectionHeader
@@ -452,20 +452,6 @@ export function WorkspacePage() {
                 </div>
               </Card>
             ) : null}
-          </div>
-          <div className="space-y-4">
-            <Card className="p-5 sm:p-6">
-              <SectionHeader eyebrow="Your data" title="Saved safely" headingLevel="h2" />
-              <ul className="mt-4 space-y-3 text-[12px] leading-5 text-ink-muted">
-                <li className="flex gap-2"><ShieldCheck className="size-4 shrink-0 text-turf-300" />Every account has a private local database and a private cloud workspace.</li>
-                <li className="flex gap-2"><Network className="size-4 shrink-0 text-turf-300" />Cloud status changes to Synced only after Supabase confirms the saved workspace.</li>
-                <li className="flex gap-2"><WifiOff className="size-4 shrink-0 text-turf-300" />Offline or cloud-unavailable work is labelled as saved on this device.</li>
-              </ul>
-            </Card>
-            <Card className="p-5 sm:p-6">
-              <SectionHeader eyebrow="Cloud setup" title="Connect your Supabase project" headingLevel="h2" />
-              <p className="mt-3 text-[12px] leading-5 text-ink-muted">Add the public project URL and anon key to the deployment environment. Apply all additive database migrations and never expose a service-role key in the browser.</p>
-            </Card>
           </div>
         </div>
       </div>
