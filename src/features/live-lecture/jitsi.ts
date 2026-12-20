@@ -12,7 +12,7 @@ export interface JitsiApi {
   getMyUserId?(): string
 }
 export interface JitsiExternalApiOptions {
-  roomName: string; parentNode: HTMLElement; jwt?: string; lang: 'ar' | 'en'; userInfo: { displayName: string }
+  roomName: string; parentNode: HTMLElement; width: string; height: string; jwt?: string; lang: 'ar' | 'en'; userInfo: { displayName: string }
   configOverwrite: { prejoinConfig: { enabled: false }; startWithAudioMuted: true; startWithVideoMuted: true; toolbarButtons: readonly string[] }
   interfaceConfigOverwrite: Record<string, unknown>
   onload?: () => void
@@ -20,6 +20,34 @@ export interface JitsiExternalApiOptions {
 export type JitsiExternalApiConstructor = new (domain: string, options: JitsiExternalApiOptions) => JitsiApi
 
 declare global { interface Window { JitsiMeetExternalAPI?: JitsiExternalApiConstructor } }
+
+export const JITSI_VIEWER_ID_KEY = 'tactical_genius_jitsi_viewer_id'
+let inMemoryViewerId: string | null = null
+const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+
+function newUuid(cryptoApi: Crypto): string {
+  if (typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID()
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  return [...bytes].map((byte, index) => `${[4, 6, 8, 10].includes(index) ? '-' : ''}${byte.toString(16).padStart(2, '0')}`).join('')
+}
+
+/** Stable pseudonymous viewer identifier; it has no authorization meaning. */
+export function getOrCreateViewerId(storage?: Pick<Storage, 'getItem' | 'setItem'> | null, cryptoApi: Crypto = crypto): string {
+  try {
+    const target = storage === undefined ? (typeof window === 'undefined' ? null : window.localStorage) : storage
+    const saved = target?.getItem(JITSI_VIEWER_ID_KEY)
+    if (saved && uuidPattern.test(saved)) { inMemoryViewerId = saved.toLowerCase(); return inMemoryViewerId }
+    const created = newUuid(cryptoApi).toLowerCase()
+    inMemoryViewerId = created
+    target?.setItem(JITSI_VIEWER_ID_KEY, created)
+    return created
+  } catch {
+    if (!inMemoryViewerId || !uuidPattern.test(inMemoryViewerId)) inMemoryViewerId = newUuid(cryptoApi).toLowerCase()
+    return inMemoryViewerId
+  }
+}
 
 const scripts = new Map<string, Promise<JitsiExternalApiConstructor>>()
 export function loadJitsiExternalApi(url: string, doc: Document = document, timeoutMs = 15_000): Promise<JitsiExternalApiConstructor> {
@@ -58,7 +86,7 @@ export function loadJitsiExternalApi(url: string, doc: Document = document, time
 export const JITSI_TOOLBAR_BUTTONS = ['microphone', 'camera', 'desktop', 'raisehand', 'participants-pane', 'tileview', 'chat', 'hangup'] as const
 export function createJitsiOptions(input: { roomName: string; parentNode: HTMLElement; token?: string; displayName: string; language: 'ar' | 'en'; onload: () => void }): JitsiExternalApiOptions {
   return {
-    roomName: input.roomName, parentNode: input.parentNode, ...(input.token ? { jwt: input.token } : {}), lang: input.language,
+    roomName: input.roomName, parentNode: input.parentNode, width: '100%', height: '100%', ...(input.token ? { jwt: input.token } : {}), lang: input.language,
     userInfo: { displayName: input.displayName },
     configOverwrite: { prejoinConfig: { enabled: false }, startWithAudioMuted: true, startWithVideoMuted: true, toolbarButtons: JITSI_TOOLBAR_BUTTONS },
     // No cross-origin iframe styling or unsupported branding claims.

@@ -13,7 +13,6 @@ import { SimulatorPage } from '@/features/simulator/SimulatorPage'
 import { AnalystPage } from '@/features/analyst/AnalystPage'
 import { WorkspacePage } from '@/features/workspace/WorkspacePage'
 import { PerformancePage } from '@/features/performance/PerformancePage'
-import { LiveLecturePage } from '@/features/live-lecture/LiveLecturePage'
 
 /**
  * Implemented product modules render inside the shared application shell;
@@ -26,7 +25,7 @@ export function AppRoutes() {
       <Route element={<AppShell />}>
         <Route index element={<DashboardPage />} />
         <Route path="studio" element={<StudioPage />} />
-        <Route path="live-lecture" element={<LiveLecturePage />} />
+        <Route path="live-lecture" element={null} />
         <Route path="squads" element={<SquadsPage />} />
         <Route path="formations" element={<FormationsPage />} />
         <Route path="sessions" element={<SessionsPage />} />

@@ -5,6 +5,7 @@ import { BRAND } from '@/config/brand'
 import { MobileNav } from './MobileNav'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
+import { LiveLecturePage } from '@/features/live-lecture/LiveLecturePage'
 
 const SIDEBAR_STORAGE_KEY = 'tg:ui:sidebar-collapsed'
 
@@ -106,6 +107,7 @@ export function AppShell() {
           className="min-w-0 flex-1 scroll-mt-16 outline-none"
         >
           <Outlet />
+          <LiveLecturePage />
         </main>
 
         <footer className="border-t border-line/70 px-5 py-5 sm:px-8 lg:px-10">

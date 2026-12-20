@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { describe, expect, it, vi } from 'vitest'
 import { handleJitsiTokenRequest } from '../../../../server/jitsiTokenHandler'
-import { bindJitsiEvents, createJitsiOptions, JITSI_TOOLBAR_BUTTONS, loadJitsiExternalApi } from '../jitsi'
+import { bindJitsiEvents, createJitsiOptions, getOrCreateViewerId, JITSI_TOOLBAR_BUTTONS, JITSI_VIEWER_ID_KEY, loadJitsiExternalApi } from '../jitsi'
 import type { JitsiApi, JitsiEvent } from '../jitsi'
 
 const host = '11111111-1111-4111-8111-111111111111'
@@ -18,27 +18,39 @@ async function data(response: Response) { return await response.json() as Record
 function decode(token: string) { return JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as Record<string, unknown> }
 
 describe('Jitsi token handler', () => {
-  it('mints a room-scoped viewer token with no moderator authority and no-store headers', async () => {
-    const response = await handleJitsiTokenRequest(request({ roomId, role: 'viewer', displayName: ' Guest <script>  ' }), env)
+  it('mints a room-scoped viewer token using a valid pseudonymous viewer ID', async () => {
+    const viewerId = '33333333-3333-4333-8333-333333333333'
+    const response = await handleJitsiTokenRequest(request({ roomId, role: 'viewer', displayName: ' Guest <script>  ', viewerId }), env)
     const result = await data(response)
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(result.roomName).toBe(`tactical-genius-${'a'.repeat(32)}`)
     const claims = decode(result.token as string)
     expect(claims.room).toBe(result.roomName)
-    expect((claims.context as { user: { name: string; moderator: boolean } }).user).toMatchObject({ name: 'Guest script', moderator: false })
+    expect((claims.context as { user: { id: string; name: string; moderator: boolean } }).user).toMatchObject({ id: viewerId, name: 'Guest script', moderator: false })
     expect(JSON.stringify(result)).not.toContain(env.JITSI_JWT_SECRET)
   })
 
   it('requires the server-verified user to own a host room', async () => {
     const fetcher = vi.fn(async () => Response.json({ id: host }))
-    const response = await handleJitsiTokenRequest(request({ roomId, role: 'host', displayName: 'Coach' }, 'Bearer access'), env, fetcher)
+    const suppliedViewerId = '33333333-3333-4333-8333-333333333333'
+    const response = await handleJitsiTokenRequest(request({ roomId, role: 'host', displayName: 'Coach', viewerId: suppliedViewerId }, 'Bearer access'), env, fetcher)
     expect(response.status).toBe(200)
     const claims = decode((await data(response)).token as string)
-    expect((claims.context as { user: { moderator: boolean } }).user.moderator).toBe(true)
+    expect((claims.context as { user: { id: string; moderator: boolean } }).user).toMatchObject({ id: host, moderator: true })
     expect(fetcher).toHaveBeenCalledOnce()
     const wrongUser = await handleJitsiTokenRequest(request({ roomId, role: 'host', displayName: 'Coach' }, 'Bearer access'), env, async () => Response.json({ id: '22222222-2222-4222-8222-222222222222' }))
     expect(wrongUser.status).toBe(401)
+  })
+
+  it('falls back to a server UUID when a guest ID is missing or invalid', async () => {
+    for (const viewerId of [undefined, 'not-a-uuid']) {
+      const response = await handleJitsiTokenRequest(request({ roomId, role: 'viewer', displayName: 'Guest', ...(viewerId ? { viewerId } : {}) }), env)
+      const claims = decode((await data(response)).token as string)
+      const user = (claims.context as { user: { id: string; moderator: boolean } }).user
+      expect(user.id).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
+      expect(user.moderator).toBe(false)
+    }
   })
 
   it('rejects malformed input, cross-origin requests, and unconfigured production', async () => {
@@ -51,6 +63,21 @@ describe('Jitsi token handler', () => {
 })
 
 describe('Jitsi IFrame configuration and events', () => {
+  it('reuses a browser-stored viewer ID across joins and refreshes', () => {
+    const values = new Map<string, string>()
+    const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }
+    const first = getOrCreateViewerId(storage)
+    expect(values.get(JITSI_VIEWER_ID_KEY)).toBe(first)
+    expect(getOrCreateViewerId(storage)).toBe(first)
+    expect(first).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i)
+  })
+
+  it('keeps an in-memory viewer ID when browser storage is unavailable', () => {
+    const unavailable = { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('blocked') } }
+    const first = getOrCreateViewerId(unavailable)
+    expect(getOrCreateViewerId(unavailable)).toBe(first)
+  })
+
   it('deduplicates and loads the external API script once', async () => {
     const previousWindow = globalThis.window
     let appended = 0
@@ -81,6 +108,8 @@ describe('Jitsi IFrame configuration and events', () => {
     expect(options.configOverwrite.startWithAudioMuted).toBe(true)
     expect(options.configOverwrite.startWithVideoMuted).toBe(true)
     expect(options.lang).toBe('ar')
+    expect(options.width).toBe('100%')
+    expect(options.height).toBe('100%')
     expect(options.configOverwrite.toolbarButtons).toEqual(JITSI_TOOLBAR_BUTTONS)
     const listeners = new Map<string, (payload?: JitsiEvent) => void>()
     const on = vi.fn((event: string, handler: (payload?: JitsiEvent) => void) => listeners.set(event, handler))

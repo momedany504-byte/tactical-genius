@@ -229,6 +229,7 @@ Object.assign(messages, {
   'Jitsi returned invalid meeting configuration.': 'أعاد Jitsi إعداد اجتماع غير صالح.', 'Jitsi API script failed to load. Check the configured provider and content security policy.': 'تعذّر تحميل Jitsi API. تحقّق من مزود الخدمة وسياسة أمان المحتوى.',
   'Public Jitsi is for development only. Do not use it for production or sensitive sessions.': 'Jitsi العام للتطوير فقط. لا تستخدمه للإنتاج أو للجلسات الحساسة.',
   'You': 'أنت',
+  'Return to lecture': 'العودة إلى المحاضرة',
   'Jitsi device permission failed.': 'تعذّر منح Jitsi إذن الجهاز.', 'Jitsi meeting could not be started. Check provider configuration and try again.': 'تعذّر بدء اجتماع Jitsi. تحقّق من إعداد المزود وحاول مجدداً.',
 })
 

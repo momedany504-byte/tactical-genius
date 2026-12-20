@@ -11,6 +11,7 @@ export interface JitsiEnvironment {
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 const roomPattern = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.([a-f0-9]{32})$/
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
+const guestUuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } })
 const b64 = (value: string | Buffer) => Buffer.from(value).toString('base64url')
 const TOKEN_LIFETIME_SECONDS = 300
@@ -61,7 +62,7 @@ export async function handleJitsiTokenRequest(request: Request, env: JitsiEnviro
     if (!value || typeof value !== 'object' || Array.isArray(value)) return json({ error: 'invalid_request' }, 400)
     body = value as Record<string, unknown>
   } catch { return json({ error: 'invalid_request' }, 400) }
-  if (Object.keys(body).some((key) => !['roomId', 'role', 'displayName'].includes(key)) || typeof body.roomId !== 'string' || !roomPattern.test(body.roomId) || !['host', 'viewer'].includes(String(body.role))) return json({ error: 'invalid_request' }, 400)
+  if (Object.keys(body).some((key) => !['roomId', 'role', 'displayName', 'viewerId'].includes(key)) || typeof body.roomId !== 'string' || !roomPattern.test(body.roomId) || !['host', 'viewer'].includes(String(body.role))) return json({ error: 'invalid_request' }, 400)
   const match = roomPattern.exec(body.roomId)!
   const role = body.role as 'host' | 'viewer'
   const name = sanitizeName(body.displayName)
@@ -74,6 +75,7 @@ export async function handleJitsiTokenRequest(request: Request, env: JitsiEnviro
   const expectedApiHost = provider === 'jaas' ? '8x8.vc' : domain?.toLowerCase()
   if (!domain || !/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(domain) || !script || !apiUrl || apiUrl.hostname.toLowerCase() !== expectedApiHost || provider === 'public' || !['jaas', 'self-hosted'].includes(provider ?? '')) return json({ error: 'jitsi_not_configured' }, 503)
 
+  let verifiedHostId: string | null = null
   if (role === 'host') {
     if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return json({ error: 'jitsi_not_configured' }, 503)
     const authorization = request.headers.get('authorization')
@@ -83,12 +85,15 @@ export async function handleJitsiTokenRequest(request: Request, env: JitsiEnviro
       if (!response.ok) return json({ error: 'host_auth_required' }, 401)
       const user = await response.json() as { id?: unknown }
       if (typeof user.id !== 'string' || !uuidPattern.test(user.id) || user.id !== match[1]) return json({ error: 'host_auth_required' }, 401)
+      verifiedHostId = user.id
     } catch { return json({ error: 'host_auth_unavailable' }, 503) }
   }
 
   const now = Math.floor(Date.now() / 1000)
   const jitsiRoom = `tactical-genius-${match[2]}`
-  const participantId = randomUUID()
+  const participantId = role === 'host'
+    ? verifiedHostId!
+    : typeof body.viewerId === 'string' && guestUuidPattern.test(body.viewerId) ? body.viewerId.toLowerCase() : randomUUID()
   const moderator = role === 'host'
   const context = { user: { id: participantId, name, moderator }, features: { livestreaming: false, recording: false, transcription: false, 'outbound-call': false } }
   let token: string
