@@ -146,7 +146,7 @@ export function LiveLecturePage() {
   const meetingHeight = lectureRoute ? 'calc(100dvh - 220px)' : 'calc(min(78dvh, 680px) - 156px)'
 
   if (broadcastMode === 'youtube' && joined && validRoomId(room)) {
-    return <YouTubeBroadcast roomId={room} host={host} displayName={host ? 'Coach' : sanitizeDisplayName(name)} lectureRoute={lectureRoute} onLeave={leaveBroadcast} onEnd={leaveBroadcast} onCopyLink={() => void copyLink('youtube')} />
+    return <YouTubeBroadcast roomId={room} host={host} displayName={host ? 'Coach' : sanitizeDisplayName(name)} lectureRoute={lectureRoute} onLeave={leaveBroadcast} onEnd={leaveBroadcast} onCopyLink={() => void copyLink('youtube')} onReturn={() => navigate(`/live-lecture?live=${encodeURIComponent(room)}&mode=youtube`)} />
   }
 
   return <section dir={language === 'ar' ? 'rtl' : 'ltr'} className={shellClass} aria-label={t('Live Lecture')}>
