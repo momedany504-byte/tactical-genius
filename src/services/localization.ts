@@ -230,6 +230,12 @@ Object.assign(messages, {
   'Public Jitsi is for development only. Do not use it for production or sensitive sessions.': 'Jitsi العام للتطوير فقط. لا تستخدمه للإنتاج أو للجلسات الحساسة.',
   'You': 'أنت',
   'Return to lecture': 'العودة إلى المحاضرة',
+  'Create YouTube broadcast': 'إنشاء بث YouTube', 'Join YouTube broadcast': 'الانضمام إلى بث YouTube', 'Join broadcast': 'الانضمام إلى البث', 'Join interactive lecture': 'الانضمام إلى المحاضرة التفاعلية',
+  'YouTube Broadcast Mode': 'وضع بث YouTube', 'Watch the coach broadcast with live chat and presence.': 'شاهد بث المدرب مع الدردشة والحضور المباشر.', 'Unlisted YouTube Live URL': 'رابط YouTube Live غير مدرج', 'Publish broadcast': 'نشر البث',
+  'Pause broadcast': 'إيقاف البث مؤقتاً', 'Play broadcast': 'تشغيل البث', 'Mute broadcast': 'كتم البث', 'Unmute broadcast': 'إلغاء كتم البث', 'Fullscreen': 'ملء الشاشة', 'Tap to play and unmute': 'اضغط للتشغيل وإلغاء الكتم',
+  'The coach has not published the broadcast yet.': 'لم ينشر المدرب البث بعد.', 'Live Chat': 'الدردشة المباشرة', 'Write a message…': 'اكتب رسالة…', 'Send': 'إرسال', 'Realtime connected': 'الاتصال المباشر متصل', 'Connecting to live chat…': 'جارٍ الاتصال بالدردشة المباشرة…', 'Live chat connection failed': 'فشل اتصال الدردشة المباشرة', 'viewers': 'مشاهدون', 'Show video preview': 'إظهار معاينة الفيديو', 'Hide video preview': 'إخفاء معاينة الفيديو',
+  'Only the signed-in room owner can manage this broadcast.': 'لا يمكن إدارة هذا البث إلا لمالك الغرفة المسجل دخوله.', 'Live broadcast needs Supabase to be configured.': 'يتطلب البث المباشر إعداد Supabase.', 'Live broadcast authorization failed.': 'فشل التصريح بالبث المباشر.', 'Live broadcast authorization was invalid.': 'تصريح البث المباشر غير صالح.', 'Live broadcast connection failed.': 'فشل اتصال البث المباشر.', 'YouTube could not be loaded. Check your connection and try again.': 'تعذّر تحميل YouTube. تحقّق من الاتصال وحاول مجدداً.',
+  'Enter a valid YouTube watch, youtu.be, live, or embed URL.': 'أدخل رابط YouTube صالحاً من نوع watch أو youtu.be أو live أو embed.', 'Chat messages must be 1–500 characters.': 'يجب أن تتراوح رسائل الدردشة بين حرف واحد و500 حرف.', 'Please wait before sending another message.': 'يرجى الانتظار قبل إرسال رسالة أخرى.',
   'Jitsi device permission failed.': 'تعذّر منح Jitsi إذن الجهاز.', 'Jitsi meeting could not be started. Check provider configuration and try again.': 'تعذّر بدء اجتماع Jitsi. تحقّق من إعداد المزود وحاول مجدداً.',
 })
 
