@@ -3,10 +3,15 @@ import {
   EQUIPMENT_CATEGORIES,
   EQUIPMENT_CATEGORY_IDS,
   EQUIPMENT_ITEM_INFO,
+  EQUIPMENT_MODEL_HEIGHT_METERS,
   EQUIPMENT_TYPES,
   EQUIPMENT_TYPES_BY_CATEGORY,
   MAX_EQUIPMENT,
   MAX_EQUIPMENT_LABEL,
+  PITCH_BALL_SCALE,
+  PITCH_EQUIPMENT_SCALE,
+  PITCH_TOKEN_SCALE,
+  getPitchObjectScale,
   normalizeRotation,
   validEquipment,
   validEquipmentItem,
@@ -77,5 +82,19 @@ describe('training equipment domain', () => {
     expect(normalizeRotation(-90)).toBe(270)
     expect(normalizeRotation(-450)).toBe(270)
     expect(normalizeRotation(725)).toBe(5)
+  })
+
+  it('keeps equipment at 2.5–3.5×, the ball at 2–2.5× and tokens boosted for every pitch format', () => {
+    for (const format of ['11-a-side', '7-a-side', '5-a-side'] as const) {
+      expect(PITCH_EQUIPMENT_SCALE[format]).toBeGreaterThanOrEqual(2.5)
+      expect(PITCH_EQUIPMENT_SCALE[format]).toBeLessThanOrEqual(3.5)
+      expect(PITCH_BALL_SCALE[format]).toBeGreaterThanOrEqual(2)
+      expect(PITCH_BALL_SCALE[format]).toBeLessThanOrEqual(2.5)
+      expect(PITCH_TOKEN_SCALE[format]).toBeGreaterThan(1)
+      expect(getPitchObjectScale(format)).toEqual({
+        equipment: PITCH_EQUIPMENT_SCALE[format], ball: PITCH_BALL_SCALE[format], token: PITCH_TOKEN_SCALE[format],
+      })
+    }
+    for (const type of EQUIPMENT_TYPES) expect(EQUIPMENT_MODEL_HEIGHT_METERS[type]).toBeGreaterThan(0)
   })
 })

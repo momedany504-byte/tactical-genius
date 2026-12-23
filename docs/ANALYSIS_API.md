@@ -1,5 +1,7 @@
 # Tactical Operations Room API (async analysis queue)
 
+> **2026-12-23 update:** completed analyses are now cached by a normalized SHA-256 payload fingerprint, the per-email quota is 5 AI analyses per rolling 24 hours, and finished queue rows are pruned automatically. See [section 9](#9-caching-rolling-quota-and-retention-2026-12-23) for the current contract; the older quota wording in sections 1–4 is superseded.
+
 The Tactical Operations Room uses a zero-cost, non-cached, high-concurrency **asynchronous queue**. The browser enqueues a version-1 `AnalysisPayload`, receives a `job_id`, and renders the completed structured analysis when its own `analysis_queue` row changes. `/api/analyze` also triggers one worker pass immediately after insert, so jobs never wait for a frequent cron.
 
 ```
@@ -189,3 +191,11 @@ Placed training equipment (`src/domain/equipment.ts`, palette `EquipmentPalette.
 - Provider error messages are sanitized (Bearer tokens and configured secrets redacted; capped at 400 characters) before being stored in `provider_health.last_error` or `analysis_queue.error_message`.
 - In production, use a dedicated Supabase project or apply the migration with RLS intact; verify the policy by signing in as two different users and confirming that Realtime delivers only each user's own rows.
 - Completed analyses live in `analysis_queue` until an operator prunes old rows; browser history is limited to 20 validated results per account/guest scope in `localStorage`.
+
+## 9. Caching, rolling quota and retention (2026-12-23)
+
+- **Migration:** apply `supabase/migrations/202612230002_analysis_cache_and_email_quota.sql` after `202612230001_analysis_queue.sql`. It adds nullable `payload_hash text` and `user_email text` columns, backfills email from `auth.users`, and creates `analysis_queue_payload_hash_idx` (partial on completed rows with a hash) plus `analysis_queue_user_email_created_idx` on `(user_email, created_at desc)`.
+- **Deterministic cache:** `src/services/analysis/fingerprint.ts` normalizes the tactical payload (format, mode, sorted players/positions, pitch dimensions, ball start, sorted equipment, drawings, team principles, simulation summary including the SHA-256 `frameDigest` of normalized frames, and response language) and hashes its canonical JSON with SHA-256. `POST /api/analyze` checks `analysis_queue` for a completed row with the same `payload_hash` before quota checks; a hit returns `200 { cached: true, remaining_today: null, result: <completed row> }` and inserts nothing. The browser checks its scoped `localStorage` cache (`tg:analysis-cache:v1:<scope>`) first and returns a hit without any network request.
+- **Rolling quota:** non-admin callers are limited to 5 AI analyses per email per rolling 24 hours, counted from `analysis_queue` rows created in the last 24 hours (cached hits never enqueue a row and never count). Emails in `ADMIN_PRIORITY_EMAILS` (trimmed, case-insensitive) are unlimited. A blocked request returns `429 { error: 'daily_limit_reached', message }` with the exact English/Arabic message shown in the Tactical Analyst UI.
+- **Retention:** `/api/worker/process-queue` calls `cleanupFinishedAnalysisJobs` before processing: completed and failed rows older than `ANALYSIS_RETENTION_HOURS` (36 hours) are deleted. Cleanup failures are logged safely and never interrupt job processing.
+- **Analyst context:** the payload now includes `mode` (`training-drill` auto-detected from equipment unless the coach selects otherwise, or `match-tactic`), `pitch` dimensions, `equipmentSummary` (type counts + thirds/channels) and optional `simulationSummary` (frames, duration, ball travel, pass chain). `server/analysisPrompt.ts` appends this board context and mode-specific coaching focus (match tactics vs training drills) to the shared prompt for every provider without touching provider JSON parsing.

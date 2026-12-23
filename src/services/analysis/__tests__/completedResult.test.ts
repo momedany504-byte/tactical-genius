@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { ResultView } from '@/features/analyst/AnalystPage'
 import { parseAnalysisQueueRow } from '../realtime'
 import { buildQueuedAnalysisResult } from '../validation'
-import { makeTacticalOutput } from '@/test/analysisFixture'
+import { makeQueuedResult, makeTacticalOutput } from '@/test/analysisFixture'
 
 // Mirrors the production row reported from Supabase: a completed Groq job with
 // error_message NULL and the schema-version-2 payload in the jsonb `result`.
@@ -59,12 +59,13 @@ describe('completed analysis queue result', () => {
     expect(() => buildQueuedAnalysisResult(malformed!)).toThrow()
   })
 
-  it('renders every completed result section, provider attribution and RTL direction', () => {
+  it('renders every completed result section, a white-label analyst badge and RTL direction', () => {
     const record = buildQueuedAnalysisResult(parseAnalysisQueueRow(COMPLETED_ROW)!)
     const html = renderToStaticMarkup(createElement(ResultView, { record, language: 'en' }))
     expect(html).toContain('data-analysis-result')
     expect(html).toContain('dir="ltr"')
-    expect(html).toContain('groq')
+    expect(html).toContain('AI analyst')
+    expect(html.toLowerCase()).not.toContain('groq')
     for (const section of [
       'Executive Summary',
       'Principles of Play',
@@ -86,5 +87,28 @@ describe('completed analysis queue result', () => {
 
     const arabic = renderToStaticMarkup(createElement(ResultView, { record, language: 'ar' }))
     expect(arabic).toContain('dir="rtl"')
+  })
+
+  it('never renders raw provider names and keeps mixed Arabic/English player labels isolated in bdi', () => {
+    const mixedLabel = '#78 محمد صلاح (GK)'
+    const record = makeQueuedResult({
+      provider: 'openrouter',
+      result: makeTacticalOutput({
+        player_by_player_movements: [{
+          player_label: mixedLabel,
+          current_role: 'حارس مرمى (GK)',
+          off_ball_movement: 'Stand tall and scan the far post.',
+          trigger: 'Opponent switches play',
+          exact_adjustment: 'Shift two metres toward the near post.',
+        }],
+      }),
+    })
+    const html = renderToStaticMarkup(createElement(ResultView, { record, language: 'en' }))
+    expect(html).toContain(`<bdi>${mixedLabel}</bdi>`)
+    expect(html).toContain('<bdi>حارس مرمى (GK)</bdi>')
+    expect(html).toContain('AI analyst')
+    for (const providerName of ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'github', 'cloudflare']) {
+      expect(html.toLowerCase(), providerName).not.toContain(providerName)
+    }
   })
 })

@@ -117,6 +117,7 @@ function createBackend(options: { provider?: () => Response | Promise<Response> 
         return Response.json([{ id: 'job-1', priority: 0, status: 'processing', attempts: 1, payload: insertedPayload }])
       }
       if (method === 'PATCH') return new Response(null, { status: 204 })
+      if (method === 'GET') return Response.json([])
       return new Response('unexpected queue request', { status: 500 })
     }
     if (url.startsWith(`${BASE}/rest/v1/provider_health`)) {

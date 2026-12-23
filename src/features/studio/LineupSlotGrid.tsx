@@ -55,9 +55,9 @@ export function LineupSlotGrid({ team, squad, side, selectedSlot, onSelectSlot }
             )}
           >
             <span className="w-7 shrink-0 font-mono text-[9.5px] font-bold uppercase tracking-[0.04em] text-turf-200">
-              {slot.label}
+              <bdi>{slot.label}</bdi>
             </span>
-            <span className={cn('truncate', !player && 'text-ink-subtle')}>{text}</span>
+            <span className={cn('truncate', !player && 'text-ink-subtle')}><bdi>{text}</bdi></span>
           </button>
         )
       })}

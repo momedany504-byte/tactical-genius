@@ -118,14 +118,14 @@ export function SelectedSlotCard({ workspace }: SelectedSlotCardProps) {
             )}
             <div className="min-w-0">
               <p data-selected-player-name="" className="truncate text-[13px] font-semibold text-ink">
-                {player.fullName}
+                <bdi>{player.fullName}</bdi>
               </p>
               <p className="mt-0.5 truncate text-[11px] text-ink-muted">
                 #{player.shirtNumber} · {PLAYER_POSITION_LABELS[player.mainPosition]}
                 {player.secondaryPosition ? ` / ${player.secondaryPosition}` : ''}
               </p>
               {player.tacticalRole ? (
-                <p className="mt-0.5 truncate text-[10.5px] text-ink-subtle">{player.tacticalRole}</p>
+                <p className="mt-0.5 truncate text-[10.5px] text-ink-subtle"><bdi>{player.tacticalRole}</bdi></p>
               ) : null}
             </div>
           </div>

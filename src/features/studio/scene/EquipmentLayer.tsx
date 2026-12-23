@@ -4,13 +4,14 @@ import { useThree } from '@react-three/fiber'
 import { DoubleSide, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type { ThreeEvent } from '@react-three/fiber'
-import { clampToPitch, EQUIPMENT_ITEM_INFO, EQUIPMENT_TYPES } from '@/domain'
-import type { EquipmentType, NormalizedPoint, PitchDimensions, TrainingEquipmentItem } from '@/domain'
+import { clampToPitch, EQUIPMENT_ITEM_INFO, EQUIPMENT_MODEL_HEIGHT_METERS, EQUIPMENT_TYPES, getPitchObjectScale } from '@/domain'
+import type { EquipmentType, MatchFormatId, NormalizedPoint, PitchDimensions, TrainingEquipmentItem } from '@/domain'
 import { useStudioStore } from '@/store'
 import { EQUIPMENT_DRAG_MIME } from '../editor/equipmentUi'
 import { useEquipmentDrag } from './useEquipmentDrag'
 
 interface EquipmentLayerProps {
+  format: MatchFormatId
   dimensions: PitchDimensions
   controlsRef: RefObject<OrbitControlsImpl | null>
 }
@@ -56,17 +57,22 @@ function useEquipmentDrop(dimensions: PitchDimensions) {
 /** Three.js representation of every placed training equipment item, with selection and drag. */
 const EMPTY_EQUIPMENT: readonly TrainingEquipmentItem[] = []
 
-export function EquipmentLayer({ dimensions, controlsRef }: EquipmentLayerProps) {
+export function EquipmentLayer({ format, dimensions, controlsRef }: EquipmentLayerProps) {
   const equipment = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.equipment ?? EMPTY_EQUIPMENT)
   const selectedId = useStudioStore((state) => state.selectedEquipmentId)
   const tool = useStudioStore((state) => state.editorTool)
   const { startDrag } = useEquipmentDrag({ controlsRef, dimensions })
   useEquipmentDrop(dimensions)
+  const scale = getPitchObjectScale(format).equipment
 
   return <group>
     {equipment.map((item) => {
       const selected = selectedId === item.id
       const info = EQUIPMENT_ITEM_INFO[item.type]
+      const hitbox = {
+        radius: Math.max(0.45, info.footprintMeters / 2),
+        height: Math.max(0.8, EQUIPMENT_MODEL_HEIGHT_METERS[item.type]),
+      }
       const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
         if (tool !== 'select') return
         const native = event.nativeEvent
@@ -80,15 +86,18 @@ export function EquipmentLayer({ dimensions, controlsRef }: EquipmentLayerProps)
         rotation={[0, -(item.rotation * Math.PI) / 180, 0]}
         onPointerDown={handlePointerDown}
       >
-        <mesh position={[0, 0.5, 0]}>
-          <cylinderGeometry args={[Math.max(0.45, info.footprintMeters / 2), Math.max(0.45, info.footprintMeters / 2), 1.1, 12]} />
-          <meshBasicMaterial visible={false} />
-        </mesh>
-        <EquipmentModel type={item.type} color={item.color} />
-        {selected ? <mesh position={[0, 0.055, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
-          <ringGeometry args={[Math.max(0.55, info.footprintMeters / 2 + 0.08), Math.max(0.68, info.footprintMeters / 2 + 0.2), 40]} />
-          <meshBasicMaterial color="#FFF0BA" transparent opacity={0.95} depthWrite={false} toneMapped={false} side={DoubleSide} />
-        </mesh> : null}
+        {/* One group scale keeps the model, hitbox and selection ring matched to the new visual size. */}
+        <group scale={[scale, scale, scale]}>
+          <mesh position={[0, hitbox.height / 2, 0]}>
+            <cylinderGeometry args={[hitbox.radius, hitbox.radius, hitbox.height, 12]} />
+            <meshBasicMaterial visible={false} />
+          </mesh>
+          <EquipmentModel type={item.type} color={item.color} />
+          {selected ? <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
+            <ringGeometry args={[hitbox.radius + 0.08, hitbox.radius + 0.2, 40]} />
+            <meshBasicMaterial color="#FFF0BA" transparent opacity={0.95} depthWrite={false} toneMapped={false} side={DoubleSide} />
+          </mesh> : null}
+        </group>
       </group>
     })}
   </group>

@@ -8,6 +8,8 @@ import type { Group } from 'three'
 
 interface TokenLabelOverlayProps {
   position: [number, number, number]
+  /** Hovered/selected chips sit above neighbouring labels. */
+  elevated?: boolean
   children: ReactNode
 }
 
@@ -18,7 +20,7 @@ interface TokenLabelOverlayProps {
  * and defer its root disposal until the current commit completes. Each effect
  * owns a fresh host, including StrictMode's setup/cleanup/setup cycle.
  */
-export function TokenLabelOverlay({ position, children }: TokenLabelOverlayProps) {
+export function TokenLabelOverlay({ position, elevated = false, children }: TokenLabelOverlayProps) {
   const gl = useThree((state) => state.gl)
   const groupRef = useRef<Group | null>(null)
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -45,6 +47,10 @@ export function TokenLabelOverlay({ position, children }: TokenLabelOverlayProps
       queueMicrotask(() => root.unmount())
     }
   }, [gl])
+
+  useEffect(() => {
+    if (hostRef.current) hostRef.current.style.zIndex = elevated ? '35' : '20'
+  }, [elevated])
 
   useEffect(() => {
     rootRef.current?.render(children)

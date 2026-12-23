@@ -98,7 +98,7 @@ export function SquadRoster({
                   <div className="min-w-0 flex-1 basis-44">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <p className="min-w-0 truncate text-[13px] font-semibold text-ink">
-                        {player.fullName}
+                        <bdi>{player.fullName}</bdi>
                       </p>
                       <span className="rounded-md border border-line bg-surface/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-turf-200">
                         #{player.shirtNumber}

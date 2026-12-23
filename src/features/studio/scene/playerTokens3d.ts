@@ -32,8 +32,13 @@ export const TOKEN_FIGURE_HEIGHT = 2.05
 /** World height of the floating DOM label chip anchor. */
 export const TOKEN_LABEL_HEIGHT = 2.85
 /** Height of the invisible raycast cylinder so labels stay clickable. */
-export const TOKEN_HIT_HEIGHT = 3.6
-export const TOKEN_HIT_RADIUS = 1.35
+export const TOKEN_HIT_HEIGHT = 3.8
+export const TOKEN_HIT_RADIUS = 1.5
+
+/** Floating labels lift slightly when hovered or selected so nearby chips clear each other. */
+export function tokenLabelHeight(elevated = false): number {
+  return TOKEN_LABEL_HEIGHT + (elevated ? 0.3 : 0)
+}
 
 const DARK_INK = '#08130f'
 const LIGHT_INK = '#f7fbf8'

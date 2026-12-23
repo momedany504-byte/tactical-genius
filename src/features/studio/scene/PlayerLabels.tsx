@@ -9,11 +9,11 @@ import type {
 } from '@/domain'
 import { cn } from '@/lib/cn'
 import {
-  TOKEN_LABEL_HEIGHT,
   getContrastText,
   lineupPointToWorld,
   playerTokenLabel,
   resolveTokenKit,
+  tokenLabelHeight,
 } from './playerTokens3d'
 import { meterToWorld } from '@/domain'
 
@@ -47,15 +47,17 @@ export function PlayerLabel({
   dimensions,
   simulationPosition,
 }: PlayerLabelProps) {
+  const elevated = selected || hovered
+  const labelHeight = tokenLabelHeight(elevated)
   const world = simulationPosition
-    ? meterToWorld(simulationPosition, dimensions, TOKEN_LABEL_HEIGHT)
-    : lineupPointToWorld(slot, side, dimensions, TOKEN_LABEL_HEIGHT)
+    ? meterToWorld(simulationPosition, dimensions, labelHeight)
+    : lineupPointToWorld(slot, side, dimensions, labelHeight)
   const kit = resolveTokenKit(colors, player, slot.position)
   const showNumber = labelMode !== 'name'
   const showName = labelMode !== 'number'
 
   return (
-    <TokenLabelOverlay position={[world.x, world.y, world.z]}>
+    <TokenLabelOverlay position={[world.x, world.y, world.z]} elevated={elevated}>
       <div
         data-player-token={slot.id}
         data-side={side}
@@ -71,7 +73,7 @@ export function PlayerLabel({
         data-player-name={player.fullName}
         data-label-text={playerTokenLabel(player, labelMode)}
         className={cn(
-          'pointer-events-none flex select-none items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none backdrop-blur-sm transition-colors duration-150',
+          'pointer-events-none flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] font-semibold leading-none backdrop-blur-sm transition-colors duration-150',
           selected
             ? 'border-gold-300 bg-[#0d1f17]/95 text-white shadow-[0_0_0_2px_rgba(232,196,104,0.3),0_6px_16px_rgba(0,0,0,0.5)]'
             : hovered
@@ -82,7 +84,7 @@ export function PlayerLabel({
         {isCaptain ? (
           <span
             data-captain-badge=""
-            className="inline-flex size-3.5 items-center justify-center rounded-full bg-gold-300 font-mono text-[8.5px] font-bold text-[#1b1403]"
+            className="inline-flex size-4 items-center justify-center rounded-full bg-gold-300 font-mono text-[9px] font-bold text-[#1b1403]"
           >
             C
           </span>
@@ -92,7 +94,7 @@ export function PlayerLabel({
           <span
             data-shirt-badge=""
             style={{ backgroundColor: kit.shirt, color: getContrastText(kit.shirt) }}
-            className="inline-flex min-w-4 items-center justify-center rounded-full px-1 py-px font-mono text-[9.5px] font-bold tabular-nums"
+            className="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums"
           >
             #{player.shirtNumber}
           </span>
@@ -121,9 +123,9 @@ export function EmptySlotLabel({ slot, side, dimensions }: EmptySlotLabelProps) 
         data-slot-id={slot.id}
         data-slot-x={slot.x}
         data-slot-y={slot.y}
-        className="pointer-events-none flex select-none items-center gap-1 whitespace-nowrap rounded-full border border-dashed border-white/35 bg-[#08130f]/70 px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-white/75"
+        className="pointer-events-none flex select-none items-center gap-1.5 whitespace-nowrap rounded-full border border-dashed border-white/35 bg-[#08130f]/70 px-2 py-1 text-[10px] font-semibold leading-none text-white/75"
       >
-        <span>{slot.label}</span>
+        <bdi>{slot.label}</bdi>
         <span className="text-white/45">Empty</span>
       </div>
     </TokenLabelOverlay>

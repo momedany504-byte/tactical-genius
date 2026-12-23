@@ -26,7 +26,7 @@ import { Card } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { MATCH_FORMATS } from '@/domain'
-import type { AnalysisQueueRow, QueuedAnalysisResult } from '@/domain'
+import type { AnalysisModeSelection, AnalysisQueueRow, QueuedAnalysisResult } from '@/domain'
 import type {
   AnalysisPrinciplesInPossession,
   AnalysisPrinciplesOutOfPossession,
@@ -36,6 +36,8 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { readCloudSession } from '@/services/cloud/session'
 import { buildTacticalFacts } from '@/services/analysis/facts'
 import { AnalysisClientError, enqueueAnalysis } from '@/services/analysis/client'
+import { saveCachedAnalysis } from '@/services/analysis/cache'
+import { hashAnalysisPayload, normalizeFramesForDigest, sha256Canonical } from '@/services/analysis/fingerprint'
 import {
   readQueuedAnalysisHistory,
   replaceQueuedAnalysisHistory,
@@ -46,6 +48,7 @@ import type { LocalGeometricMetrics, TeamGeometricMetrics } from '@/services/ana
 import { buildAnalysisPayload, linkedTeamPrinciples } from '@/services/analysis/payload'
 import { watchAnalysisJob } from '@/services/analysis/realtime'
 import { buildQueuedAnalysisResult } from '@/services/analysis/validation'
+import { readSimulationRunDraft } from '@/services/simulation/draftRun'
 import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
 import { useLanguage } from '@/services/localization'
 import { selectActiveFormat, selectActiveWorkspace, useStudioStore } from '@/store'
@@ -107,6 +110,7 @@ const CLIENT_ERROR_KEYS: Record<AnalysisClientError['code'], string> = {
 interface ActiveJob {
   id: string
   language: 'en' | 'ar'
+  hash: string
 }
 
 interface DisplayedResult {
@@ -139,6 +143,7 @@ export function AnalystPage() {
     setHistoryState({ key: targetKey, items: readQueuedAnalysisHistory(targetScope) })
   }, [])
   const [message, setMessage] = useState<DraftMessage>(null)
+  const [modeChoice, setModeChoice] = useState<AnalysisModeSelection>('auto')
 
   const facts = useMemo(() => buildTacticalFacts(workspace, squads), [workspace, squads])
   // Instant local geometric read: pure synchronous arithmetic, no network or AI call.
@@ -150,6 +155,8 @@ export function AnalystPage() {
   const hasInput = assigned > 0
   const busy = submitting || activeJob !== null
   const signedIn = Boolean(readCloudSession())
+  const simulationDraft = useMemo(() => readSimulationRunDraft(scope.key, format), [scope.key, format])
+  const detectedMode = modeChoice === 'auto' ? ((workspace.equipment?.length ?? 0) > 0 ? 'training-drill' : 'match-tactic') : modeChoice
 
   // Advance the localized progress stages smoothly while the queued job runs.
   useEffect(() => {
@@ -160,11 +167,12 @@ export function AnalystPage() {
     return () => timers.forEach((timer) => clearTimeout(timer))
   }, [activeJob])
 
-  const settleCompleted = useCallback((row: AnalysisQueueRow, resultLanguage: 'en' | 'ar') => {
+  const settleCompleted = useCallback((row: AnalysisQueueRow, resultLanguage: 'en' | 'ar', hash: string) => {
     try {
       const record: QueuedAnalysisResult = buildQueuedAnalysisResult(row)
       setDisplayed({ record, language: resultLanguage })
       saveQueuedAnalysisHistory(record, scope)
+      saveCachedAnalysis(scope, hash, record)
       refreshHistory(scopeKey, scope)
       setActiveJob(null)
       setSubmitting(false)
@@ -198,7 +206,7 @@ export function AnalystPage() {
         if (settled) return
         if (row.status === 'completed') {
           settled = true
-          settleCompleted(row, jobLanguage)
+          settleCompleted(row, jobLanguage, activeJob.hash)
         } else if (row.status === 'failed') {
           settled = true
           settleFailed()
@@ -219,6 +227,12 @@ export function AnalystPage() {
     setDisplayed(null)
     setStage(1)
     try {
+      const simulation = simulationDraft ? {
+        frames: simulationDraft.frames,
+        events: simulationDraft.events,
+        participants: simulationDraft.participants,
+        frameDigest: await sha256Canonical(normalizeFramesForDigest(simulationDraft.frames)),
+      } : null
       const payload = buildAnalysisPayload({
         sessionId: session.id,
         sessionName: session.name,
@@ -228,9 +242,23 @@ export function AnalystPage() {
         squads,
         language,
         includeTeamPrinciples: usePrinciples,
+        mode: modeChoice,
+        simulation,
       })
+      const payloadHash = await hashAnalysisPayload(payload)
       const receipt = await enqueueAnalysis(payload)
-      setActiveJob({ id: receipt.job_id, language })
+      if (receipt.cached_record) {
+        const record = receipt.cached_record
+        setDisplayed({ record, language })
+        saveQueuedAnalysisHistory(record, scope)
+        refreshHistory(scopeKey, scope)
+        saveCachedAnalysis(scope, payloadHash, record)
+        setSubmitting(false)
+        setStage(4)
+        setMessage({ key: 'Same setup found — loaded the saved analysis without a new request.' })
+        return
+      }
+      setActiveJob({ id: receipt.job_id, language, hash: payloadHash })
       setSubmitting(false)
     } catch (error) {
       setStage(1)
@@ -293,6 +321,27 @@ export function AnalystPage() {
                     <li>{t('Response language:')} {t(language === 'ar' ? 'Arabic' : 'English')}</li>
                   </ul>
                 </div>
+                <label className="block rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted">
+                  <span className="font-semibold text-ink">{t('Analysis mode')}</span>
+                  <select
+                    aria-label={t('Analysis mode')}
+                    value={modeChoice}
+                    onChange={(event) => setModeChoice(event.target.value as AnalysisModeSelection)}
+                    className="mt-1.5 h-9 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[12px] text-ink"
+                  >
+                    <option value="auto">{t('Auto-detect')}</option>
+                    <option value="match-tactic">{t('Match Tactic')}</option>
+                    <option value="training-drill">{t('Training Drill')}</option>
+                  </select>
+                  <span className="mt-1.5 block text-[10px] text-ink-subtle">
+                    {t('Detected mode:')} {t(detectedMode === 'training-drill' ? 'Training Drill' : 'Match Tactic')}
+                  </span>
+                  {simulationDraft ? (
+                    <span className="block text-[10px] text-ink-subtle">
+                      {t('Simulation sequence:')} {simulationDraft.frameCount} {t('frames')} · {Math.round(simulationDraft.durationSeconds * 10) / 10} s
+                    </span>
+                  ) : null}
+                </label>
                 <label className="flex items-start gap-2 rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted">
                   <input
                     type="checkbox"
@@ -489,7 +538,7 @@ function HistoryCard({
             {history.map((item) => (
               <li key={item.analysisId} className="flex min-w-0 items-center justify-between gap-2 py-2.5">
                 <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onSelect(item)}>
-                  <span data-user-content="" className="block truncate text-[12px] font-semibold text-ink">{item.result.executive_summary}</span>
+                  <span data-user-content="" className="block truncate text-[12px] font-semibold text-ink"><bdi>{item.result.executive_summary}</bdi></span>
                   <span className="text-[10px] text-ink-subtle">{new Date(item.createdAt).toLocaleString(language === 'ar' ? 'ar' : 'en')}</span>
                 </button>
                 <Clock3 className="size-3.5 shrink-0 text-ink-subtle" />
@@ -519,7 +568,7 @@ function PrinciplesCard({ title, items, icon }: { title: string; items: Readonly
         {items.map((item) => (
           <div key={item.label}>
             <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t(item.label)}</dt>
-            <dd className="mt-1 text-[12px] leading-5 text-ink-muted">{item.value}</dd>
+            <dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.value}</bdi></dd>
           </div>
         ))}
       </dl>
@@ -549,10 +598,10 @@ function ResultListCard({
         <ul className="mt-3 space-y-3">
           {items.map((item, index) => (
             <li key={`${item.title}-${index}`} className="border-t border-line/60 pt-3 first:border-t-0 first:pt-0">
-              <p className="text-[12px] font-semibold text-ink">{item.title}</p>
-              <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.detail}</p>
+              <p className="text-[12px] font-semibold text-ink"><bdi>{item.title}</bdi></p>
+              <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.detail}</bdi></p>
               <p className="mt-2 text-[10px] leading-4 text-ink-subtle">
-                {t(zoneLabel)}: <span className="font-medium text-ink-muted">{item.zone}</span>
+                {t(zoneLabel)}: <span className="font-medium text-ink-muted"><bdi>{item.zone}</bdi></span>
               </p>
             </li>
           ))}
@@ -586,12 +635,12 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
           headingLevel="h2"
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <Badge size="sm" tone="turf" icon={Sparkles}>{record.provider}</Badge>
+              <Badge size="sm" tone="turf" icon={Sparkles}>{t('AI analyst')}</Badge>
               {formattedDate ? <span className="text-[10px] text-ink-subtle">{formattedDate}</span> : null}
             </div>
           }
         />
-        <p className="mt-4 whitespace-pre-line text-[13px] leading-6 text-ink">{result.executive_summary}</p>
+        <p className="mt-4 whitespace-pre-line text-[13px] leading-6 text-ink"><bdi>{result.executive_summary}</bdi></p>
       </Card>
 
       <Card className="p-5 sm:p-6">
@@ -619,22 +668,22 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
               <article key={`${item.player_label}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-                    <Users className="size-4 text-turf-300" />{item.player_label}
+                    <Users className="size-4 text-turf-300" /><bdi>{item.player_label}</bdi>
                   </h3>
-                  <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2 py-1 text-[10px] font-medium text-sky-100">{item.current_role}</span>
+                  <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2 py-1 text-[10px] font-medium text-sky-100"><bdi>{item.current_role}</bdi></span>
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-3">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Off-ball movement')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.off_ball_movement}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.off_ball_movement}</bdi></p>
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Trigger')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.trigger}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.trigger}</bdi></p>
                   </div>
                   <div className="rounded-lg border border-turf-400/25 bg-turf-400/[0.06] p-2.5">
                     <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Exact adjustment')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink">{item.exact_adjustment}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.exact_adjustment}</bdi></p>
                   </div>
                 </div>
               </article>
@@ -654,15 +703,15 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-red-200">{t('Problem')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.problem}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.problem}</bdi></p>
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Solution')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink">{item.solution}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.solution}</bdi></p>
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Expected outcome')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.expected_outcome}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.expected_outcome}</bdi></p>
                   </div>
                 </div>
               </article>

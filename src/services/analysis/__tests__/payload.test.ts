@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyWorkspace } from '@/store/studioState'
-import { analysisMatchFormat, buildAnalysisPayload } from '../payload'
+import { analysisMatchFormat, buildAnalysisPayload, resolveAnalysisMode, summarizeEquipment, summarizeSimulation } from '../payload'
+import type { SimulationEvent, SimulationFrame } from '@/domain/simulation'
+import { validateAnalysisRequestPayload } from '../../../../server/analysisHandler'
 
 describe('analysis request context', () => {
   const workspace = createEmptyWorkspace('11-a-side')
@@ -89,5 +91,74 @@ describe('analysis request context', () => {
     expect(payload.teamPrinciples).toEqual([{ squadName: 'Home Squad', principles: 'Play wide' }])
     expect(analysisMatchFormat('5-a-side')).toBe('5v5-futsal')
     expect(analysisMatchFormat('11-a-side')).toBe('11v11')
+  })
+
+  it('auto-detects a Training Drill from equipment and lets an explicit mode override it', () => {
+    const empty = createEmptyWorkspace('11-a-side')
+    expect(resolveAnalysisMode(empty.equipment)).toBe('match-tactic')
+    expect(resolveAnalysisMode([{ type: 'cone' }])).toBe('training-drill')
+    expect(resolveAnalysisMode([], 'training-drill')).toBe('training-drill')
+    expect(resolveAnalysisMode([{ type: 'mannequin' }], 'match-tactic')).toBe('match-tactic')
+    const match = buildAnalysisPayload({ ...base, workspace: empty, includeTeamPrinciples: false })
+    expect(match.mode).toBe('match-tactic')
+    const drillWorkspace = createEmptyWorkspace('7-a-side')
+    drillWorkspace.equipment = [{ id: 'eq-mannequin', type: 'mannequin', label: 'Training Mannequins', x: 0.2, y: 0.5, rotation: 0, color: '#38BDF8' }]
+    const drill = buildAnalysisPayload({ ...base, format: '7-a-side', workspace: drillWorkspace, includeTeamPrinciples: false })
+    expect(drill.mode).toBe('training-drill')
+    const forced = buildAnalysisPayload({ ...base, format: '7-a-side', workspace: drillWorkspace, includeTeamPrinciples: false, mode: 'match-tactic' })
+    expect(forced.mode).toBe('match-tactic')
+  })
+
+  it('summarizes pitch dimensions, equipment type counts and thirds/channels', () => {
+    const workspace = createEmptyWorkspace('11-a-side')
+    workspace.equipment = [
+      { id: 'eq-1', type: 'cone', label: 'Cones', x: 0.1, y: 0.1, rotation: 0, color: '#F59E0B' },
+      { id: 'eq-2', type: 'cone', label: 'Cones', x: 0.2, y: 0.9, rotation: 0, color: '#F59E0B' },
+      { id: 'eq-3', type: 'mini-goal', label: 'Mini Goals', x: 0.9, y: 0.5, rotation: 0, color: '#F8FAFC' },
+    ]
+    const payload = buildAnalysisPayload({ ...base, workspace, includeTeamPrinciples: false })
+    expect(payload.pitch).toEqual({ format: '11v11', lengthMeters: 105, widthMeters: 68 })
+    expect(payload.equipmentSummary).toEqual({
+      total: 3,
+      countsByType: { cone: 2, 'mini-goal': 1 },
+      zones: { defensiveThird: 2, middleThird: 0, attackingThird: 1, leftChannel: 1, centralChannel: 1, rightChannel: 1 },
+    })
+    expect(summarizeEquipment(undefined)).toMatchObject({ total: 0, countsByType: {}, zones: { defensiveThird: 0 } })
+  })
+
+  it('summarizes simulation frames, ball travel and the pass chain for the prompt', () => {
+    const frame = (tick: number, x: number): SimulationFrame => ({
+      tick, time: tick * 0.5, ball: { x, y: 0 }, possession: 'home', carrierId: null, players: [],
+    })
+    const frames = [frame(0, 0), frame(1, 3), frame(2, 7)]
+    const pass = (tick: number, actorId: string, targetId: string): SimulationEvent => ({
+      tick, time: tick * 0.5, kind: 'pass', side: 'home', actorId, targetId, drawingId: null, position: { x: 0, y: 0 },
+    })
+    const summary = summarizeSimulation({
+      frames,
+      events: [pass(1, 'p1', 'p2')],
+      participants: [{ id: 'p1', name: 'Ali Hassan', shirtNumber: 9 }, { id: 'p2', name: 'Omar Saleh', shirtNumber: 10 }],
+      frameDigest: 'a'.repeat(64),
+    })
+    expect(summary).toEqual({
+      frameCount: 3, durationSeconds: 1, ballDistanceMeters: 7, ballStart: { x: 0, y: 0 }, passCount: 1,
+      passChain: ['#9 Ali Hassan → #10 Omar Saleh'], frameDigest: 'a'.repeat(64),
+    })
+    const workspace = createEmptyWorkspace('11-a-side')
+    const payload = buildAnalysisPayload({ ...base, workspace, includeTeamPrinciples: false, simulation: { frames, events: [pass(1, 'p1', 'p2')] } })
+    expect(payload.simulationSummary).toMatchObject({ frameCount: 3, passChain: ['p1 → p2'] })
+    expect(summarizeSimulation({ frames: [] })).toBeUndefined()
+  })
+
+  it('builds a complete drill payload accepted by the server request validator', () => {
+    const workspace = createEmptyWorkspace('11-a-side')
+    workspace.equipment = [{ id: 'eq-1', type: 'cone', label: 'Cones', x: 0.4, y: 0.5, rotation: 15, color: '#F59E0B' }]
+    const frames: SimulationFrame[] = [{ tick: 0, time: 0, ball: { x: 1, y: 1 }, possession: 'home', carrierId: null, players: [] }]
+    const payload = buildAnalysisPayload({
+      ...base, workspace, includeTeamPrinciples: true, language: 'ar',
+      simulation: { frames, frameDigest: 'a'.repeat(64) },
+    })
+    expect(payload.mode).toBe('training-drill')
+    expect(validateAnalysisRequestPayload(payload)).toBe(true)
   })
 })

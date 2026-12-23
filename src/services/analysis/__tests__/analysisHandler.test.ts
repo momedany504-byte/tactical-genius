@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   ANALYSIS_IN_PROGRESS_MESSAGE,
+  DAILY_LIMIT,
   DAILY_LIMIT_MESSAGE,
   handleAnalysisRequest,
   validateAnalysisRequestPayload,
 } from '../../../../server/analysisHandler'
+import { makeTacticalOutput } from '@/test/analysisFixture'
 
 const SUPABASE = 'https://supabase.example.test'
 
@@ -55,6 +57,7 @@ interface BackendOptions {
   insertId?: string
   workspaceAllowed?: boolean
   failQueue?: boolean
+  cached?: unknown[]
 }
 
 function mockBackend(options: BackendOptions = {}) {
@@ -76,6 +79,7 @@ function mockBackend(options: BackendOptions = {}) {
     }
     if (url.includes('/rest/v1/analysis_queue') && method === 'GET') {
       if (options.failQueue) return new Response('{}', { status: 500 })
+      if (url.includes('payload_hash=eq.')) return Response.json(options.cached ?? [])
       if (url.includes('status=in.')) return Response.json(options.active ?? [])
       if (url.includes('created_at=gte.')) return Response.json(options.today ?? [])
       return Response.json([])
@@ -143,13 +147,13 @@ describe('POST /api/analyze queue handler', () => {
     expect(await response.json()).toEqual({ error: 'unauthorized' })
   })
 
-  it('enqueues a priority 2 first-of-day job and returns the receipt immediately', async () => {
+  it('enqueues a priority 2 first-of-window job and returns the receipt immediately', async () => {
     const backend = mockBackend({ user: defaultUser })
     const payload = makePayload()
     const response = await handleAnalysisRequest(analyzeRequest(payload), env(), backend.fetcher)
     expect(response.status).toBe(202)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 9 })
+    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 4 })
 
     expect(backend.calls[0]).toMatchObject({ url: `${SUPABASE}/auth/v1/user`, method: 'GET' })
     expect(backend.calls[0]?.headers.authorization).toBe('Bearer user-token')
@@ -158,9 +162,14 @@ describe('POST /api/analyze queue handler', () => {
     const todayCall = backend.calls.find((call) => call.method === 'GET' && call.url.includes('created_at=gte.'))
     const activeCall = backend.calls.find((call) => call.method === 'GET' && call.url.includes('status=in.'))
     expect(todayCall?.url).toContain('/rest/v1/analysis_queue?')
-    expect(todayCall?.url).toContain('user_id=eq.user-1')
-    expect(todayCall?.url).toContain('status=neq.failed')
-    expect(todayCall?.url).toMatch(/created_at=gte\.\d{4}-\d{2}-\d{2}T00%3A00%3A00\.000Z/)
+    expect(todayCall?.url).toContain('user_email=eq.coach%40example.test')
+    expect(todayCall?.url).not.toContain('status=neq.failed')
+    expect(todayCall?.url).toContain('limit=6')
+    // Rolling 24-hour window: created_at >= now - 24h (ISO timestamp encoded).
+    const since = todayCall?.url.match(/created_at=gte\.([^&]+)/)?.[1] ?? ''
+    const sinceMs = Date.parse(decodeURIComponent(since))
+    expect(Number.isFinite(sinceMs)).toBe(true)
+    expect(Math.abs(Date.now() - sinceMs - 24 * 60 * 60 * 1000)).toBeLessThan(60_000)
     expect(todayCall?.headers.authorization).toBe('Bearer service-secret')
     expect(activeCall?.url).toContain('status=in.(pending,processing)')
     expect(activeCall?.url).toContain('limit=1')
@@ -172,7 +181,8 @@ describe('POST /api/analyze queue handler', () => {
       prefer: 'return=representation',
       'content-type': 'application/json',
     })
-    expect(insert?.body).toEqual({ user_id: 'user-1', payload, priority: 2, status: 'pending' })
+    expect(insert?.body).toMatchObject({ user_id: 'user-1', user_email: 'coach@example.test', payload, priority: 2, status: 'pending' })
+    expect((insert?.body as { payload_hash?: string } | undefined)?.payload_hash).toMatch(/^[a-f0-9]{64}$/)
   })
 
   it('raises priority to 1 for live broadcast or VIP context without bypassing quota', async () => {
@@ -195,26 +205,28 @@ describe('POST /api/analyze queue handler', () => {
     const backend = mockBackend({ user: defaultUser, today: [{ id: 'earlier-1' }, { id: 'earlier-2' }] })
     const response = await handleAnalysisRequest(analyzeRequest(makePayload()), env(), backend.fetcher)
     expect(response.status).toBe(202)
-    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 7 })
+    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 2 })
     const insert = backend.calls.find((call) => call.method === 'POST')
     expect(insert).toBeDefined()
     expect((insert?.body as { priority?: number } | undefined)?.priority).toBe(3)
   })
 
   it('returns localized 429 quota responses in English and Arabic without inserting', async () => {
-    const today = Array.from({ length: 10 }, (_, index) => ({ id: `job-${index}` }))
+    expect(DAILY_LIMIT).toBe(5)
+    const today = Array.from({ length: 5 }, (_, index) => ({ id: `job-${index}` }))
     const english = mockBackend({ user: defaultUser, today })
     const englishResponse = await handleAnalysisRequest(analyzeRequest(makePayload({ language: 'en' })), env(), english.fetcher)
     expect(englishResponse.status).toBe(429)
     expect(await englishResponse.json()).toEqual({ error: 'daily_limit_reached', message: DAILY_LIMIT_MESSAGE.en })
-    expect(DAILY_LIMIT_MESSAGE.en).toBe('Daily analysis limit reached. You have used all 10 analyses for today; your limit resets tomorrow (UTC).')
+    expect(DAILY_LIMIT_MESSAGE.en).toBe('Daily limit reached (5 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.')
+    expect(DAILY_LIMIT_MESSAGE.ar).toBe('وصلت للحد اليومي (5 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.')
     expect(english.calls.some((call) => call.method === 'POST')).toBe(false)
 
     const arabic = mockBackend({ user: defaultUser, today })
     const arabicResponse = await handleAnalysisRequest(analyzeRequest(makePayload({ language: 'ar' })), env(), arabic.fetcher)
     expect(arabicResponse.status).toBe(429)
     expect(await arabicResponse.json()).toEqual({ error: 'daily_limit_reached', message: DAILY_LIMIT_MESSAGE.ar })
-    expect(DAILY_LIMIT_MESSAGE.ar).toContain('الحد اليومي')
+    expect(DAILY_LIMIT_MESSAGE.ar).toContain('للحد اليومي')
     expect(arabic.calls.some((call) => call.method === 'POST')).toBe(false)
   })
 
@@ -242,10 +254,11 @@ describe('POST /api/analyze queue handler', () => {
     )
     expect(response.status).toBe(202)
     expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: null })
-    expect(backend.calls.some((call) => call.method === 'GET' && call.url.includes('/rest/v1/analysis_queue'))).toBe(false)
+    expect(backend.calls.some((call) => call.method === 'GET' && (call.url.includes('created_at=gte.') || call.url.includes('status=in.')))).toBe(false)
     expect(backend.calls.some((call) => call.url.includes('/rpc/tg_can_analyze_workspace'))).toBe(false)
     const insert = backend.calls.find((call) => call.method === 'POST')
-    expect(insert?.body).toEqual({ user_id: 'admin-1', payload, priority: 0, status: 'pending' })
+    expect(insert?.body).toMatchObject({ user_id: 'admin-1', user_email: 'boss@example.com', payload, priority: 0, status: 'pending' })
+    expect((insert?.body as { payload_hash?: string } | undefined)?.payload_hash).toMatch(/^[a-f0-9]{64}$/)
   })
 
   it('keeps the quota and lock for authenticated users not listed in ADMIN_PRIORITY_EMAILS', async () => {
@@ -324,5 +337,77 @@ describe('POST /api/analyze queue handler', () => {
       backend.fetcher,
     )
     expect(response.status).toBe(405)
+  })
+
+  it('serves a completed analysis with the same payload fingerprint without counting quota or inserting', async () => {
+    const cachedRow = {
+      id: 'cached-job', user_id: 'another-user', status: 'completed', provider_used: 'gemini',
+      result: makeTacticalOutput(), created_at: '2026-12-23T10:00:00.000Z', updated_at: '2026-12-23T10:00:05.000Z',
+    }
+    const backend = mockBackend({
+      user: defaultUser,
+      cached: [cachedRow],
+      today: Array.from({ length: 5 }, (_, index) => ({ id: `job-${index}` })),
+      active: [{ id: 'active-job' }],
+    })
+    const response = await handleAnalysisRequest(analyzeRequest(makePayload()), env(), backend.fetcher)
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body).toMatchObject({ cached: true, remaining_today: null, result: { id: 'cached-job', status: 'completed' } })
+    expect(body.result.result.executive_summary).toBe(cachedRow.result.executive_summary)
+    const cacheLookup = backend.calls.find((call) => call.method === 'GET' && call.url.includes('payload_hash=eq.'))
+    expect(cacheLookup?.url).toContain('payload_hash=eq.')
+    expect(cacheLookup?.url).toContain('status=eq.completed')
+    // No quota reads, active-lock reads or inserts happen for a cache hit.
+    expect(backend.calls.some((call) => call.url.includes('created_at=gte.'))).toBe(false)
+    expect(backend.calls.some((call) => call.url.includes('status=in.'))).toBe(false)
+    expect(backend.calls.some((call) => call.method === 'POST')).toBe(false)
+  })
+
+  it('uses a normalized payload fingerprint so reordered players or equipment hit the same cache entry', async () => {
+    const first = mockBackend({ user: defaultUser })
+    await handleAnalysisRequest(analyzeRequest(makePayload()), env(), first.fetcher)
+    const firstInsert = first.calls.find((call) => call.method === 'POST')
+    const original = makePayload()
+    const reordered = makePayload({
+      teams: {
+        ...original.teams,
+        home: { ...original.teams.home, players: [...original.teams.home.players].reverse() },
+      },
+    })
+    const second = mockBackend({ user: defaultUser })
+    await handleAnalysisRequest(analyzeRequest(reordered), env(), second.fetcher)
+    const secondInsert = second.calls.find((call) => call.method === 'POST')
+    expect((secondInsert?.body as { payload_hash?: string } | undefined)?.payload_hash).toBe((firstInsert?.body as { payload_hash?: string } | undefined)?.payload_hash)
+  })
+
+  it('allows the fifth request in a rolling window, then returns 429 for the sixth', async () => {
+    const fourRows = Array.from({ length: 4 }, (_, index) => ({ id: `job-${index}` }))
+    const allowed = mockBackend({ user: defaultUser, today: fourRows })
+    const ok = await handleAnalysisRequest(analyzeRequest(makePayload()), env(), allowed.fetcher)
+    expect(ok.status).toBe(202)
+    expect(await ok.json()).toEqual({ job_id: 'job-123', remaining_today: 0 })
+
+    for (const language of ['en', 'ar'] as const) {
+      const blocked = mockBackend({ user: defaultUser, today: fiveOrMore() })
+      const response = await handleAnalysisRequest(analyzeRequest(makePayload({ language })), env(), blocked.fetcher)
+      expect(response.status).toBe(429)
+      expect(await response.json()).toEqual({ error: 'daily_limit_reached', message: DAILY_LIMIT_MESSAGE[language] })
+      expect(blocked.calls.some((call) => call.method === 'POST')).toBe(false)
+    }
+    function fiveOrMore() { return Array.from({ length: 5 }, (_, index) => ({ id: `job-${index}` })) }
+  })
+
+  it('validates the new mode, pitch, equipment and simulation context fields', () => {
+    const withContext = makePayload({
+      mode: 'training-drill',
+      pitch: { format: '11v11', lengthMeters: 105, widthMeters: 68 },
+      equipmentSummary: { total: 1, countsByType: { cone: 1 }, zones: { defensiveThird: 1, middleThird: 0, attackingThird: 0, leftChannel: 0, centralChannel: 1, rightChannel: 0 } },
+      simulationSummary: { frameCount: 2, durationSeconds: 0.5, ballDistanceMeters: 5, ballStart: { x: 1, y: 1 }, passCount: 0, passChain: [] },
+    })
+    expect(validateAnalysisRequestPayload(withContext)).toBe(true)
+    expect(validateAnalysisRequestPayload(makePayload({ mode: 'unknown-mode' }))).toBe(false)
+    expect(validateAnalysisRequestPayload(makePayload({ pitch: { format: '7v7', lengthMeters: 105, widthMeters: 68 } }))).toBe(false)
+    expect(validateAnalysisRequestPayload(makePayload({ simulationSummary: { frameCount: 2, durationSeconds: 0.5, ballDistanceMeters: 5, passCount: 0, passChain: 'oops' } }))).toBe(false)
   })
 })

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useThree } from '@react-three/fiber'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type { CameraPresetId } from '@/config/studio'
-import { buildPitchPlan } from '@/domain'
+import { buildPitchPlan, getPitchObjectScale } from '@/domain'
 import type {
   EntityId,
   MatchFormatId,
@@ -151,10 +151,10 @@ export function PitchScene({
       <Goals plan={plan} shadows={renderBudget.shadows} textureAnisotropy={renderBudget.textureAnisotropy} />
       <CornerFlags plan={plan} />
       <TacticalDrawings dimensions={plan.dimensions} />
-      <EquipmentLayer dimensions={plan.dimensions} controlsRef={controlsRef} />
+      <EquipmentLayer format={format} dimensions={plan.dimensions} controlsRef={controlsRef} />
       <PlayerTokens {...tokenProps} side="home" team={homeTeam} squad={homeSquad} />
       <PlayerTokens {...tokenProps} side="away" team={awayTeam} squad={awaySquad} />
-      {simulationFrame ? <SimulationBall position={simulationFrame.ball} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} /> : null}
+      {simulationFrame ? <SimulationBall position={simulationFrame.ball} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} scale={getPitchObjectScale(format).ball} /> : null}
       <CameraRig
         preset={preset}
         resetNonce={resetNonce}
@@ -170,9 +170,19 @@ export function PitchScene({
   )
 }
 
-function SimulationBall({ position, length, width, shadows }: { position: { x: number; y: number }; length: number; width: number; shadows: boolean }) {
-  return <mesh position={[position.x - length / 2, 0.24, position.y - width / 2]} castShadow={shadows}>
-    <sphereGeometry args={[0.34, 12, 10]} />
-    <meshStandardMaterial color="#f8faf8" roughness={0.34} />
-  </mesh>
+function SimulationBall({ position, length, width, shadows, scale }: { position: { x: number; y: number }; length: number; width: number; shadows: boolean; scale: number }) {
+  const radius = 0.34 * scale
+  const x = position.x - length / 2
+  const z = position.y - width / 2
+  return <>
+    <mesh position={[x, radius * 0.94, z]} castShadow={shadows}>
+      <sphereGeometry args={[radius, 18, 14]} />
+      <meshStandardMaterial color="#f8faf8" roughness={0.34} />
+    </mesh>
+    {/* Subtle ground contact ring keeps the ball readable against grass stripes. */}
+    <mesh position={[x, 0.04, z]} rotation={[-Math.PI / 2, 0, 0]}>
+      <ringGeometry args={[radius * 0.92, radius * 1.18, 32]} />
+      <meshBasicMaterial color="#08130f" transparent opacity={0.34} depthWrite={false} toneMapped={false} />
+    </mesh>
+  </>
 }

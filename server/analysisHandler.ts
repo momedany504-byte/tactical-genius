@@ -2,14 +2,17 @@
  * Asynchronous queue entry point for POST /api/analyze.
  *
  * The browser never receives provider keys. This handler verifies the Supabase
- * user, enforces the UTC-day quota and active-job lock (unless the authenticated
+ * user, serves fingerprint-matched completed analyses, and enforces a rolling
+ * 24-hour per-email quota of 5 AI requests plus the active-job lock (unless the authenticated
  * email is listed in ADMIN_PRIORITY_EMAILS), inserts one pending job with the
  * service-role key and returns immediately. A separate worker processes jobs.
  */
-import { ANALYSIS_MATCH_FORMATS } from '../src/domain/analysis.js'
-import type { AnalysisPayload, AnalysisMatchFormat, TacticalFact } from '../src/domain/analysis.js'
+import { ANALYSIS_MATCH_FORMATS, ANALYSIS_MODES } from '../src/domain/analysis.js'
+import type { AnalysisEquipmentSummary, AnalysisMode, AnalysisPayload, AnalysisMatchFormat, AnalysisSimulationSummary, TacticalFact } from '../src/domain/analysis.js'
 import { EQUIPMENT_TYPES } from '../src/domain/equipment.js'
 import type { MatchFormatId } from '../src/domain/format.types.js'
+import { validateTacticalAnalysisOutput } from '../src/domain/analysisQueue.js'
+import { hashAnalysisPayload } from '../src/services/analysis/fingerprint.js'
 
 export interface AnalysisEnvironment {
   SUPABASE_URL?: string
@@ -19,7 +22,9 @@ export interface AnalysisEnvironment {
   ADMIN_PRIORITY_EMAILS?: string
 }
 
-const DAILY_LIMIT = 10
+/** Rolling-window daily allowance for one user email (admins in ADMIN_PRIORITY_EMAILS are unlimited). */
+export const DAILY_LIMIT = 5
+export const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000
 const BODY_LIMIT = 1_500_000
 const UUID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const HEX_COLOUR = /^#[0-9a-f]{6}$/i
@@ -33,8 +38,8 @@ const FACT_UNITS = ['players', 'metres', 'degrees', 'count', 'ratio'] as const
 const EVIDENCE_KINDS = ['player', 'slot', 'drawing', 'fact', 'workspace'] as const
 
 export const DAILY_LIMIT_MESSAGE: Record<'en' | 'ar', string> = {
-  en: 'Daily analysis limit reached. You have used all 10 analyses for today; your limit resets tomorrow (UTC).',
-  ar: 'تم بلوغ الحد اليومي للتحليلات. استخدمت جميع التحليلات العشرة لهذا اليوم، ويُعاد ضبط الحد غداً (بتوقيت UTC).',
+  en: 'Daily limit reached (5 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.',
+  ar: 'وصلت للحد اليومي (5 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.',
 }
 
 export const ANALYSIS_IN_PROGRESS_MESSAGE: Record<'en' | 'ar', string> = {
@@ -130,6 +135,49 @@ function validFacts(value: unknown): value is TacticalFact[] {
   })
 }
 
+function validPitchSummary(value: unknown, matchFormat: unknown): boolean {
+  if (!isRecord(value)) return false
+  if (value.format !== matchFormat || !ANALYSIS_MATCH_FORMATS.includes(value.format as AnalysisMatchFormat)) return false
+  for (const key of ['lengthMeters', 'widthMeters'] as const) {
+    const dimension = value[key]
+    if (typeof dimension !== 'number' || !Number.isFinite(dimension) || dimension <= 0 || dimension > 500) return false
+  }
+  return true
+}
+
+function validEquipmentSummary(value: unknown): value is AnalysisEquipmentSummary {
+  if (!isRecord(value) || !Number.isInteger(value.total) || (value.total as number) < 0 || (value.total as number) > 120) return false
+  if (!isRecord(value.countsByType)) return false
+  for (const [type, count] of Object.entries(value.countsByType)) {
+    if (!EQUIPMENT_TYPES.includes(type as (typeof EQUIPMENT_TYPES)[number])) return false
+    if (!Number.isInteger(count) || (count as number) < 0 || (count as number) > 120) return false
+  }
+  if (!isRecord(value.zones)) return false
+  for (const key of ['defensiveThird', 'middleThird', 'attackingThird', 'leftChannel', 'centralChannel', 'rightChannel'] as const) {
+    const count = value.zones[key]
+    if (!Number.isInteger(count) || (count as number) < 0 || (count as number) > 120) return false
+  }
+  return true
+}
+
+function validSimulationSummary(value: unknown): value is AnalysisSimulationSummary {
+  if (!isRecord(value)) return false
+  const frameCount = value.frameCount
+  const durationSeconds = value.durationSeconds
+  const ballDistanceMeters = value.ballDistanceMeters
+  const passCount = value.passCount
+  if (!Number.isInteger(frameCount) || (frameCount as number) < 0 || (frameCount as number) > 200_000) return false
+  if (typeof durationSeconds !== 'number' || !Number.isFinite(durationSeconds) || durationSeconds < 0 || durationSeconds > 86_400) return false
+  if (typeof ballDistanceMeters !== 'number' || !Number.isFinite(ballDistanceMeters) || ballDistanceMeters < 0 || ballDistanceMeters > 10_000_000) return false
+  if (!Number.isInteger(passCount) || (passCount as number) < 0 || (passCount as number) > 200_000) return false
+  if (!Array.isArray(value.passChain) || value.passChain.length > 80 || !value.passChain.every((entry) => typeof entry === 'string' && entry.length <= 200)) return false
+  if (value.frameDigest !== undefined && (typeof value.frameDigest !== 'string' || !/^[a-f0-9]{64}$/i.test(value.frameDigest))) return false
+  if (value.ballStart !== undefined) {
+    if (!isRecord(value.ballStart) || typeof value.ballStart.x !== 'number' || !Number.isFinite(value.ballStart.x) || typeof value.ballStart.y !== 'number' || !Number.isFinite(value.ballStart.y)) return false
+  }
+  return true
+}
+
 /** Validates the complete analysis request before any authentication or database work. */
 export function validateAnalysisRequestPayload(value: unknown): value is AnalysisPayload {
   if (!isRecord(value) || value.schemaVersion !== 1) return false
@@ -148,15 +196,15 @@ export function validateAnalysisRequestPayload(value: unknown): value is Analysi
   if (!Array.isArray(value.equipment) || value.equipment.length > 120 || !value.equipment.every(validEquipment)) return false
   if (value.liveBroadcast !== undefined && typeof value.liveBroadcast !== 'boolean') return false
   if (value.vip !== undefined && typeof value.vip !== 'boolean') return false
+  if (value.mode !== undefined && !ANALYSIS_MODES.includes(value.mode as AnalysisMode)) return false
+  if (value.pitch !== undefined && !validPitchSummary(value.pitch, value.matchFormat)) return false
+  if (value.equipmentSummary !== undefined && !validEquipmentSummary(value.equipmentSummary)) return false
+  if (value.simulationSummary !== undefined && !validSimulationSummary(value.simulationSummary)) return false
   return true
 }
 
 function adminPriorityEmails(env: AnalysisEnvironment): Set<string> {
   return new Set((env.ADMIN_PRIORITY_EMAILS ?? '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean))
-}
-
-function utcDayStart(now: Date): string {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString()
 }
 
 async function readRows(response: Response): Promise<unknown[]> {
@@ -222,6 +270,39 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
 
   const serviceHeaders = { apikey: serviceKey, authorization: `Bearer ${serviceKey}` }
   const now = new Date()
+  const payloadHash = await hashAnalysisPayload(payload)
+
+  // Completed analyses for an identical normalized tactical payload are served
+  // directly: no new queue row, no provider call and no quota consumption.
+  let cachedRows: unknown[]
+  try {
+    const cacheResponse = await fetcher(
+      `${baseUrl}/rest/v1/analysis_queue?select=id,user_id,status,provider_used,result,created_at,updated_at&payload_hash=eq.${payloadHash}&status=eq.completed&result=not.is.null&order=updated_at.desc&limit=1`,
+      { headers: serviceHeaders, cache: 'no-store' },
+    )
+    if (!cacheResponse.ok) return json({ error: 'queue_unavailable' }, 502)
+    cachedRows = await readRows(cacheResponse)
+  } catch { return json({ error: 'queue_unavailable' }, 502) }
+  const cached = cachedRows[0]
+  if (isRecord(cached) && textWithin(cached.id, 200)) {
+    try {
+      const validatedResult = validateTacticalAnalysisOutput(cached.result)
+      return json({
+        cached: true,
+        remaining_today: null,
+        result: {
+          id: cached.id,
+          user_id: typeof cached.user_id === 'string' ? cached.user_id : '',
+          status: 'completed',
+          provider_used: typeof cached.provider_used === 'string' ? cached.provider_used : null,
+          result: validatedResult,
+          created_at: typeof cached.created_at === 'string' ? cached.created_at : '',
+          updated_at: typeof cached.updated_at === 'string' ? cached.updated_at : '',
+        },
+      })
+    } catch { /* A malformed cached row is ignored and a fresh job is enqueued. */ }
+  }
+
   let todayCount = 0
   let priority: number
   let remainingToday: number | null
@@ -231,12 +312,14 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     remainingToday = null
   } else {
     const encodedUser = encodeURIComponent(userId)
-    const dayStart = encodeURIComponent(utcDayStart(now))
+    const windowStart = encodeURIComponent(new Date(now.getTime() - DAILY_WINDOW_MS).toISOString())
+    // Per-email rolling 24h count; legacy rows without an email fall back to user_id.
+    const emailFilter = email ? `user_email=eq.${encodeURIComponent(email)}` : `user_id=eq.${encodedUser}`
     let todayRows: unknown[]
     let activeRows: unknown[]
     try {
       const [todayResponse, activeResponse] = await Promise.all([
-        fetcher(`${baseUrl}/rest/v1/analysis_queue?select=id&user_id=eq.${encodedUser}&created_at=gte.${dayStart}&status=neq.failed`, { headers: serviceHeaders }),
+        fetcher(`${baseUrl}/rest/v1/analysis_queue?select=id&${emailFilter}&created_at=gte.${windowStart}&limit=${DAILY_LIMIT + 1}`, { headers: serviceHeaders, cache: 'no-store' }),
         fetcher(`${baseUrl}/rest/v1/analysis_queue?select=id&user_id=eq.${encodedUser}&status=in.(pending,processing)&limit=1`, { headers: serviceHeaders }),
       ])
       if (!todayResponse.ok || !activeResponse.ok) return json({ error: 'queue_unavailable' }, 502)
@@ -256,7 +339,7 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     insertResponse = await fetcher(`${baseUrl}/rest/v1/analysis_queue`, {
       method: 'POST',
       headers: { ...serviceHeaders, 'content-type': 'application/json', prefer: 'return=representation' },
-      body: JSON.stringify({ user_id: userId, payload, priority, status: 'pending' }),
+      body: JSON.stringify({ user_id: userId, user_email: email || null, payload_hash: payloadHash, payload, priority, status: 'pending' }),
     })
   } catch { return json({ error: 'queue_unavailable' }, 502) }
   if (!insertResponse.ok) return json({ error: 'queue_unavailable' }, 502)

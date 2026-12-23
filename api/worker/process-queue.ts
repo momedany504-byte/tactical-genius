@@ -18,6 +18,7 @@ export default async function processQueue(request: IncomingMessage, response: S
   const method = request.method ?? 'GET'
   const webRequest = new Request('https://vercel.invalid/api/worker/process-queue', { method, headers })
 
+  // handleProcessQueueRequest prunes finished jobs older than the retention window before processing.
   const result = await handleProcessQueueRequest(
     webRequest,
     readAnalysisWorkerEnvironment(process.env),

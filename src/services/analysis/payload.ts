@@ -1,13 +1,18 @@
 import { formationPointToGlobal, PLAYER_POSITION_LABELS } from '@/domain'
 import type {
   AnalysisMatchFormat,
+  AnalysisMode,
+  AnalysisModeSelection,
   AnalysisPayload,
   AnalysisPayloadEquipment,
   AnalysisPayloadPlayer,
+  AnalysisSimulationSummary,
   AnalysisPayloadTeam,
   TacticalFact,
 } from '@/domain/analysis'
-import type { MatchFormatId, SessionWorkspace, Squad, TeamSide } from '@/domain'
+import type { AnalysisEquipmentSummary } from '@/domain/analysis'
+import type { MatchFormatId, SessionWorkspace, Squad, TeamSide, TrainingEquipmentItem } from '@/domain'
+import type { SimulationEvent, SimulationFrame } from '@/domain/simulation'
 import type { Language } from '@/services/localization'
 
 type SquadPrinciples = Pick<Squad, 'id' | 'name' | 'teamPrinciples'>
@@ -69,6 +74,76 @@ function buildEquipmentPayload(workspace: SessionWorkspace): AnalysisPayloadEqui
   }))
 }
 
+/**
+ * Training equipment on the board automatically marks the setup as a drill;
+ * an explicit coach choice (for example "Match Tactic") always wins.
+ */
+export function resolveAnalysisMode(
+  equipment: readonly Pick<TrainingEquipmentItem, 'type'>[] | undefined,
+  selection: AnalysisModeSelection = 'auto',
+): AnalysisMode {
+  if (selection !== 'auto') return selection
+  return (equipment?.length ?? 0) > 0 ? 'training-drill' : 'match-tactic'
+}
+
+export function summarizeEquipment(equipment: readonly Pick<TrainingEquipmentItem, 'type' | 'x' | 'y'>[] | undefined): AnalysisEquipmentSummary {
+  const summary: AnalysisEquipmentSummary = {
+    total: 0,
+    countsByType: {},
+    zones: { defensiveThird: 0, middleThird: 0, attackingThird: 0, leftChannel: 0, centralChannel: 0, rightChannel: 0 },
+  }
+  for (const item of equipment ?? []) {
+    summary.total += 1
+    summary.countsByType[item.type] = (summary.countsByType[item.type] ?? 0) + 1
+    // Global x runs from the home goal line (0) to the away goal line (1).
+    if (item.x < 1 / 3) summary.zones.defensiveThird += 1
+    else if (item.x > 2 / 3) summary.zones.attackingThird += 1
+    else summary.zones.middleThird += 1
+    if (item.y < 1 / 3) summary.zones.leftChannel += 1
+    else if (item.y > 2 / 3) summary.zones.rightChannel += 1
+    else summary.zones.centralChannel += 1
+  }
+  return summary
+}
+
+export interface AnalysisSimulationInput {
+  frames: readonly SimulationFrame[]
+  events?: readonly SimulationEvent[]
+  participants?: readonly { id: string; name: string; shirtNumber: number }[]
+  /** SHA-256 hex digest of the normalized frames (computed asynchronously by the caller). */
+  frameDigest?: string
+}
+
+/** Summarizes simulated frames/events without ever claiming they are real-match data. */
+export function summarizeSimulation(input: AnalysisSimulationInput | null | undefined): AnalysisSimulationSummary | undefined {
+  if (!input || !input.frames.length) return undefined
+  const frames = input.frames
+  const first = frames[0]!
+  const last = frames[frames.length - 1]!
+  let ballDistanceMeters = 0
+  for (let index = 1; index < frames.length; index += 1) {
+    const previous = frames[index - 1]!.ball
+    const current = frames[index]!.ball
+    ballDistanceMeters += Math.hypot(current.x - previous.x, current.y - previous.y)
+  }
+  const labels = new Map((input.participants ?? []).map((participant) => [participant.id, `#${participant.shirtNumber} ${participant.name}`.trim()]))
+  const passes = (input.events ?? []).filter((event) => event.kind === 'pass').sort((a, b) => a.tick - b.tick || a.time - b.time)
+  const passChain = passes.slice(0, 80).map((event) => {
+    const from = labels.get(event.actorId ?? '') ?? event.actorId ?? 'unknown'
+    const to = labels.get(event.targetId ?? '') ?? event.targetId ?? 'unknown'
+    return `${from} → ${to}`
+  })
+  return {
+    frameCount: frames.length,
+    durationSeconds: Math.round((last.time - first.time) * 100) / 100,
+    ballDistanceMeters: Math.round(ballDistanceMeters * 100) / 100,
+    ballStart: { x: Math.round(first.ball.x * 100) / 100, y: Math.round(first.ball.y * 100) / 100 },
+    passCount: passes.length,
+    passChain,
+    ...(input.frameDigest ? { frameDigest: input.frameDigest } : {}),
+  }
+}
+
 export function buildAnalysisPayload(input: {
   sessionId: string
   sessionName: string
@@ -80,9 +155,15 @@ export function buildAnalysisPayload(input: {
   includeTeamPrinciples: boolean
   liveBroadcast?: boolean
   vip?: boolean
+  /** Auto-detect from equipment unless the coach explicitly overrides the mode. */
+  mode?: AnalysisModeSelection
+  /** Active simulated sequence (frames/events) to summarize for the analyst. */
+  simulation?: AnalysisSimulationInput | null
 }): AnalysisPayload {
   const principles = input.includeTeamPrinciples ? linkedTeamPrinciples(input.workspace, input.squads) : []
   const squadsWithPlayers: readonly SquadWithPlayers[] = input.squads
+  const equipmentSummary = summarizeEquipment(input.workspace.equipment)
+  const simulationSummary = summarizeSimulation(input.simulation)
   return {
     schemaVersion: 1,
     sessionId: input.sessionId,
@@ -97,6 +178,14 @@ export function buildAnalysisPayload(input: {
       away: buildTeamPayload(input.workspace, 'away', squadsWithPlayers),
     },
     equipment: buildEquipmentPayload(input.workspace),
+    mode: resolveAnalysisMode(input.workspace.equipment, input.mode),
+    pitch: {
+      format: analysisMatchFormat(input.format),
+      lengthMeters: input.workspace.pitch.dimensions.length,
+      widthMeters: input.workspace.pitch.dimensions.width,
+    },
+    equipmentSummary,
+    ...(simulationSummary ? { simulationSummary } : {}),
     ...(principles.length ? { teamPrinciples: principles } : {}),
     ...(input.liveBroadcast ? { liveBroadcast: true } : {}),
     ...(input.vip ? { vip: true } : {}),

@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import type { ThreeEvent } from '@react-three/fiber'
 import { CylinderGeometry, MeshBasicMaterial, MeshStandardMaterial } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import { PITCH_TOKEN_SCALE } from '@/domain'
 import type {
   EntityId,
   LineupSlot,
@@ -154,6 +155,7 @@ export function PlayerTokens({
   )
 
   const accent = tokenAccentForFormat(format)
+  const hitScale = PITCH_TOKEN_SCALE[format]
 
   const handlePointerDown = (event: ThreeEvent<PointerEvent>, slotId: EntityId) => {
     if (simulationPositions) return
@@ -209,6 +211,7 @@ export function PlayerTokens({
             resources={resources}
             materials={materials}
             shadows={shadows}
+            hitScale={hitScale}
             onPointerDown={handlePointerDown}
             onHoverStart={handleHoverStart}
               onHoverEnd={handleHoverEnd}
@@ -234,6 +237,7 @@ interface PlayerTokenProps {
   resources: TokenResources
   materials: TokenMaterials
   shadows: boolean
+  hitScale: number
   onPointerDown: (event: ThreeEvent<PointerEvent>, slotId: EntityId) => void
   onHoverStart: (slotId: EntityId) => void
   onHoverEnd: (slotId: EntityId) => void
@@ -254,6 +258,7 @@ function PlayerToken({
   resources,
   materials,
   shadows,
+  hitScale,
   onPointerDown,
   onHoverStart,
   onHoverEnd,
@@ -292,7 +297,8 @@ function PlayerToken({
           </mesh>
         ) : null}
         <mesh
-          position={[0, TOKEN_HIT_HEIGHT / 2, 0]}
+          position={[0, (TOKEN_HIT_HEIGHT * hitScale) / 2, 0]}
+          scale={[hitScale, hitScale, hitScale]}
           geometry={resources.hit}
           material={materials.hit}
           onPointerDown={(event) => onPointerDown(event, slot.id)}

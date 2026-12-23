@@ -48,6 +48,8 @@ export interface ProcessQueueSummary {
 export const PROVIDER_COOLDOWN_MS = 60_000
 /** Billing/account errors (HTTP 402) will not clear on their own, so skip that provider for a day. */
 export const PROVIDER_BILLING_COOLDOWN_MS = 24 * 60 * 60 * 1000
+/** Finished queue rows older than this are pruned to keep the free-tier database near zero. */
+export const ANALYSIS_RETENTION_HOURS = 36
 
 const MAX_CLAIM_ATTEMPTS = 4
 const JOB_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/
@@ -340,6 +342,31 @@ async function updateQueueJob(
 }
 
 /** HTTP entry point used by the Vercel function adapter and tests. */
+export async function cleanupFinishedAnalysisJobs(
+  env: Pick<AnalysisWorkerEnvironment, 'SUPABASE_URL' | 'SUPABASE_SERVICE_ROLE_KEY' | 'CRON_SECRET'>,
+  fetcher: typeof fetch = fetch,
+  now = Date.now(),
+): Promise<boolean> {
+  const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (!baseUrl || !serviceKey) return false
+  const cutoff = new Date(now - ANALYSIS_RETENTION_HOURS * 60 * 60 * 1000).toISOString()
+  try {
+    const response = await fetcher(
+      `${baseUrl}/rest/v1/analysis_queue?status=in.(completed,failed)&updated_at=lt.${encodeURIComponent(cutoff)}`,
+      { method: 'DELETE', headers: serviceHeaders(serviceKey, { prefer: 'return=minimal' }), cache: 'no-store' },
+    )
+    if (!response.ok) {
+      console.error('[worker] analysis_queue cleanup skipped an unavailable store response', { status: response.status })
+      return false
+    }
+    return true
+  } catch (error) {
+    console.error('[worker] analysis_queue cleanup failed safely', sanitizeProviderError(error instanceof Error ? error.message : String(error), [serviceKey, env.CRON_SECRET ?? '']))
+    return false
+  }
+}
+
 export async function handleProcessQueueRequest(
   request: Request,
   env: AnalysisWorkerEnvironment,
@@ -352,6 +379,8 @@ export async function handleProcessQueueRequest(
     return jsonResponse({ error: 'worker_not_configured' }, 503)
   }
   try {
+    // Lightweight, best-effort retention cleanup: a failure here must never stop job processing.
+    await cleanupFinishedAnalysisJobs(env, fetcher).catch(() => undefined)
     const summary = await processNextAnalysisJob(env, fetcher)
     return jsonResponse(summary, 200)
   } catch (error) {

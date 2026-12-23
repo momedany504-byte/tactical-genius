@@ -1,6 +1,11 @@
 import type { AnalysisPayload } from '@/domain/analysis'
+import type { QueuedAnalysisResult } from '@/domain/analysisQueue'
 import { readCloudSession } from '@/services/cloud/client'
 import { getSelectedCloudWorkspace } from '@/services/cloud/sync'
+import { currentLocalScope } from '@/services/persistence/scope'
+import { readCachedAnalysis } from './cache'
+import { hashAnalysisPayload } from './fingerprint'
+import { buildQueuedAnalysisResult } from './validation'
 
 export type AnalysisClientErrorCode =
   | 'not-configured'
@@ -24,6 +29,8 @@ export class AnalysisClientError extends Error {
 export interface AnalysisJobReceipt {
   job_id: string
   remaining_today: number | null
+  /** Present when an identical completed analysis was served from cache without a new job. */
+  cached_record?: QueuedAnalysisResult
 }
 
 export function analysisEndpoint(): string {
@@ -41,8 +48,18 @@ async function readErrorMessage(response: Response): Promise<string> {
   return ''
 }
 
-/** Enqueues analysis and returns immediately; results arrive through Realtime or polling. */
+export const DAILY_ANALYSIS_LIMIT = 5
+export const DAILY_LIMIT_EN_MESSAGE = 'Daily limit reached (5 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.'
+export const DAILY_LIMIT_AR_MESSAGE = 'وصلت للحد اليومي (5 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.'
+
+/**
+ * Checks the local completed-analysis cache first and only then enqueues a new
+ * job. A cached hit never calls the network or creates a queue row.
+ */
 export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSignal): Promise<AnalysisJobReceipt> {
+  const payloadHash = await hashAnalysisPayload(payload)
+  const cached = readCachedAnalysis(currentLocalScope(), payloadHash)
+  if (cached) return { job_id: cached.analysisId, remaining_today: null, cached_record: cached }
   const session = readCloudSession()
   const organizationId = getSelectedCloudWorkspace()
   const authorizedPayload: AnalysisPayload = {
@@ -71,7 +88,8 @@ export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSi
   }
   if (response.status === 429) {
     const message = await readErrorMessage(response)
-    throw new AnalysisClientError(message || 'Daily analysis limit reached. Your limit resets tomorrow (UTC).', 'daily-limit', 429)
+    const fallback = payload.language === 'ar' ? DAILY_LIMIT_AR_MESSAGE : DAILY_LIMIT_EN_MESSAGE
+    throw new AnalysisClientError(message || fallback, 'daily-limit', 429)
   }
   if (response.status === 409) {
     const message = await readErrorMessage(response)
@@ -84,7 +102,15 @@ export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSi
   let body: unknown
   try { body = await response.json() } catch { throw new AnalysisClientError('The analysis response could not be read. Please try again.', 'invalid', response.status) }
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AnalysisClientError('The analysis response could not be read. Please try again.', 'invalid', response.status)
-  const record = body as { job_id?: unknown; remaining_today?: unknown }
+  const record = body as { job_id?: unknown; remaining_today?: unknown; cached?: unknown; result?: unknown }
+  if (record.cached === true && record.result && typeof record.result === 'object' && !Array.isArray(record.result)) {
+    try {
+      const cachedRecord = buildQueuedAnalysisResult(record.result as Parameters<typeof buildQueuedAnalysisResult>[0])
+      return { job_id: cachedRecord.analysisId, remaining_today: null, cached_record: cachedRecord }
+    } catch {
+      throw new AnalysisClientError('The analysis response could not be read. Please try again.', 'invalid', response.status)
+    }
+  }
   if (typeof record.job_id !== 'string' || !record.job_id.trim()) throw new AnalysisClientError('The analysis response could not be read. Please try again.', 'invalid', response.status)
   const remaining = record.remaining_today
   if (remaining !== null && (typeof remaining !== 'number' || !Number.isFinite(remaining))) {

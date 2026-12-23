@@ -16,6 +16,7 @@ import { selectActiveCameraPreset, selectActiveFormat, selectActiveWorkspace } f
 import { createSimulationScenario } from '@/services/simulation/scenario'
 import { compareSimulationRuns, simulateScenario } from '@/services/simulation/engine'
 import { deleteSimulationScenario, getCorruptSimulationBackups, listSimulationScenarios, loadSimulation, saveSimulation } from '@/services/simulation/storage'
+import { cacheSimulationRunDraft, clearSimulationRunDraft } from '@/services/simulation/draftRun'
 import { downloadJson } from '@/services/export/download'
 import { StudioViewport } from '@/features/studio/StudioViewport'
 import { syncCurrentProjectToCloud } from '@/store/projectStore'
@@ -138,6 +139,7 @@ export function SimulatorPage() {
       const next = scenario ?? makeSnapshot()
       const result = simulateScenario(next)
       await saveSimulation(next, result, scope)
+      cacheSimulationRunDraft(scope.key, next, result)
       syncCurrentProjectToCloud()
       setScenario(next); setRun(result); setFrameIndex(0); setPlaying(false); await refresh()
       setMessage(`Completed ${result.frames.length.toLocaleString()} frames with ${result.events.length} simulated events.`)
@@ -147,13 +149,18 @@ export function SimulatorPage() {
     setBusy(true); setMessage('')
     try {
       const saved = await loadSimulation(id, scope)
+      if (saved.run) cacheSimulationRunDraft(scope.key, saved.scenario, saved.run)
+      else clearSimulationRunDraft(scope.key)
       setScenario(saved.scenario); setRun(saved.run); setFrameIndex(0); setPlaying(false)
       setName(saved.scenario.name); setDuration(saved.scenario.duration); setTickSeconds(saved.scenario.tickSeconds); setSeed(saved.scenario.seed)
       setPossession(saved.scenario.possession); setBallX(Math.round(saved.scenario.ballStart.x * 100)); setBallY(Math.round(saved.scenario.ballStart.y * 100))
       setFormat(saved.scenario.workspace.format); setMessage(saved.run ? 'Saved inputs restored; frames were reproduced with the recorded engine version.' : 'Scenario loaded. Run it to produce playback and results.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Saved scenario could not be opened.') } finally { setBusy(false) }
   }
-  const startFresh = () => { setScenario(null); setRun(null); setFrameIndex(0); setPlaying(false); setName('Tactical rehearsal'); setMessage('Current Studio workspace will be captured when you save or run.') }
+  const startFresh = () => {
+    clearSimulationRunDraft(scope.key)
+    setScenario(null); setRun(null); setFrameIndex(0); setPlaying(false); setName('Tactical rehearsal'); setMessage('Current Studio workspace will be captured when you save or run.')
+  }
   const removeScenario = async () => {
     if (!scenario || !window.confirm(`Delete “${scenario.name}” and its saved simulation?`)) return
     try { await deleteSimulationScenario(scenario.id, scope); syncCurrentProjectToCloud(); startFresh(); await refresh(); setMessage('Scenario deleted.') }

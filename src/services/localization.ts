@@ -253,6 +253,16 @@ Object.assign(messages, {
   'Analysis is not available yet. Please check back later.': 'التحليل غير متاح حالياً. حاول مرة أخرى لاحقاً.',
   'Analysis is not available right now. Please try again in a moment.': 'التحليل غير متاح الآن. حاول مرة أخرى بعد قليل.',
   'The analysis could not be read. Please try again.': 'تعذّرت قراءة التحليل. حاول مرة أخرى.',
+  'AI analyst': 'محلل بالذكاء الاصطناعي',
+  'Analysis mode': 'وضع التحليل',
+  'Auto-detect': 'اكتشاف تلقائي',
+  'Match Tactic': 'تكتيك المباراة',
+  'Training Drill': 'تمرين تدريبي',
+  'Detected mode:': 'الوضع المكتشف:',
+  'Simulation sequence:': 'تسلسل المحاكاة:',
+  'frames': 'إطار',
+  'Same setup found — loaded the saved analysis without a new request.': 'وُجد الإعداد نفسه — حُمّل التحليل المحفوظ دون طلب جديد.',
+  'Daily limit reached (5 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.': 'وصلت للحد اليومي (5 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.',
 })
 
 let language: Language = 'en'

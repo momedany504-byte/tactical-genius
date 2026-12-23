@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalysisPayload } from '@/domain/analysis'
-import { AnalysisClientError, analysisEndpoint, enqueueAnalysis } from '../client'
+import { AnalysisClientError, analysisEndpoint, DAILY_LIMIT_EN_MESSAGE, enqueueAnalysis } from '../client'
+import { hashAnalysisPayload } from '../fingerprint'
+import { analysisCacheKey } from '../cache'
+import { makeQueuedResult, makeTacticalOutput } from '@/test/analysisFixture'
 
 const SESSION = {
   access_token: 'access-token',
@@ -90,7 +93,7 @@ describe('analysis queue client', () => {
 
     vi.stubGlobal('fetch', vi.fn(async () => new Response('not json', { status: 429 })))
     await expect(enqueueAnalysis(PAYLOAD)).rejects.toMatchObject({
-      code: 'daily-limit', message: 'Daily analysis limit reached. Your limit resets tomorrow (UTC).',
+      code: 'daily-limit', message: DAILY_LIMIT_EN_MESSAGE,
     })
 
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'analysis_in_progress', message: 'يوجد تحليل قيد الانتظار.' }, { status: 409 })))
@@ -133,5 +136,28 @@ describe('analysis queue client', () => {
     const abort = new DOMException('The operation was aborted.', 'AbortError')
     vi.stubGlobal('fetch', vi.fn(async () => { throw abort }))
     await expect(enqueueAnalysis(PAYLOAD)).rejects.toBe(abort)
+  })
+
+  it('returns a locally cached identical analysis without calling fetch', async () => {
+    const record = makeQueuedResult({ analysisId: 'cached-job' })
+    const hash = await hashAnalysisPayload(PAYLOAD)
+    storage.set(analysisCacheKey('account:user-1'), JSON.stringify([{ hash, savedAt: record.createdAt, record }]))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const receipt = await enqueueAnalysis(PAYLOAD)
+    expect(receipt.cached_record).toEqual(record)
+    expect(receipt.job_id).toBe('cached-job')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('accepts a server-side cache hit without starting a queue job', async () => {
+    const row = {
+      id: 'cached-job', user_id: 'user-1', status: 'completed', provider_used: 'gemini',
+      result: makeTacticalOutput(), created_at: '2026-12-23T10:00:00.000Z', updated_at: '2026-12-23T10:00:05.000Z',
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ cached: true, remaining_today: null, result: row }, { status: 200 })))
+    const receipt = await enqueueAnalysis(PAYLOAD)
+    expect(receipt.cached_record).toMatchObject({ analysisId: 'cached-job', provider: 'gemini' })
+    expect(receipt.remaining_today).toBeNull()
   })
 })

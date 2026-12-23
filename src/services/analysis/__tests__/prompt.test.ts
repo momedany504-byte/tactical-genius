@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AnalysisPayload } from '@/domain/analysis'
-import { buildTacticalAnalysisMessages, buildTacticalAnalysisSystemPrompt } from '../../../../server/analysisPrompt'
+import { buildAnalysisPromptContext, buildTacticalAnalysisMessages, buildTacticalAnalysisSystemPrompt } from '../../../../server/analysisPrompt'
 
 const CONTRACT_KEYS = [
   'executive_summary',
@@ -42,7 +42,8 @@ describe('shared tactical analysis prompt', () => {
     expect(prompt).toContain('FIFA Performance Analyst')
     expect(prompt).toContain('Analyse ONLY the supplied tactical setup')
     expect(prompt).toContain('Zero generic football fluff')
-    expect(prompt).toContain('Global normalised coordinates')
+    expect(prompt).toContain('Pitch zones are named thirds and channels')
+    expect(prompt).not.toContain('Global normalised coordinates')
     expect(prompt).toContain('matchFormat')
     expect(prompt).toContain('11v11')
     expect(prompt).toContain('5v5-futsal')
@@ -59,7 +60,7 @@ describe('shared tactical analysis prompt', () => {
       'Mobility',
       'Penetration',
       'Numerical Superiority',
-      'goalkeeper’s role in build-up',
+      "goalkeeper's role in build-up",
       'Compactness',
       'Delay',
       'Cover and Balance',
@@ -112,8 +113,53 @@ describe('shared tactical analysis prompt', () => {
     const payload = { schemaVersion: 1, language: 'ar', matchFormat: '7v7', teams: { home: { players: [] }, away: { players: [] } } } as unknown as AnalysisPayload
     const messages = buildTacticalAnalysisMessages(payload)
     expect(messages).toHaveLength(2)
-    expect(messages[0]).toEqual({ role: 'system', content: buildTacticalAnalysisSystemPrompt('ar') })
+    expect(messages[0]).toEqual({ role: 'system', content: buildTacticalAnalysisSystemPrompt('ar', buildAnalysisPromptContext(payload)) })
     expect(messages[1]?.role).toBe('user')
+    expect(JSON.parse(messages[1]!.content)).toEqual(payload)
+  })
+
+  it('adds mode, pitch dimensions, equipment and simulation summary context for Training Drills', () => {
+    const prompt = buildTacticalAnalysisSystemPrompt('en', {
+      mode: 'training-drill', matchFormat: '11v11', lengthMeters: 105, widthMeters: 68,
+      equipmentSummary: {
+        total: 4, countsByType: { cone: 2, hurdle: 1, 'mini-goal': 1 },
+        zones: { defensiveThird: 0, middleThird: 3, attackingThird: 1, leftChannel: 1, centralChannel: 2, rightChannel: 1 },
+      },
+      simulationSummary: { frameCount: 60, durationSeconds: 30, ballDistanceMeters: 42.5, passCount: 2, passChain: ['#9 Ali → #10 Omar'] },
+    })
+    expect(prompt).toContain('Mode: Training Drill.')
+    expect(prompt).toContain('Pitch format: 11v11; dimensions: 105 m × 68 m.')
+    expect(prompt).toContain('cone ×2, hurdle ×1, mini-goal ×1')
+    expect(prompt).toContain('60 frame(s) over 30 seconds; ball travelled 42.5 m; 2 simulated pass(es)')
+    expect(prompt).toContain('#9 Ali → #10 Omar')
+    expect(prompt).toContain('MODE-SPECIFIC COACHING FOCUS — TRAINING DRILL')
+    expect(prompt).toContain('drill objective')
+    expect(prompt).toContain('progression and regression')
+    expect(prompt).toContain('work-to-rest ratio')
+    expect(prompt).toContain('space/equipment optimisation')
+    // Existing Upgrade #8 coaching vocabulary remains in place.
+    expect(prompt).toContain('Support and Triangles')
+    expect(prompt).toContain('Write every human-readable string in clear, professional English')
+  })
+
+  it('adds match-tactic coaching focus and forwards context through messages', () => {
+    const payload = {
+      schemaVersion: 1, language: 'en', matchFormat: '7v7', format: '7-a-side',
+      workspace: { pitch: { dimensions: { length: 60, width: 40 } } },
+      equipment: [{ id: 'e1', type: 'cone', label: 'Cones', x: 0.5, y: 0.5, rotation: 0, color: '#F59E0B' }],
+      facts: [], teams: { home: { name: 'Home', formation: '3-2-1', players: [] }, away: { name: 'Away', formation: '3-2-1', players: [] } },
+    } as unknown as AnalysisPayload
+    const messages = buildTacticalAnalysisMessages(payload)
+    const system = messages[0]!.content
+    expect(system).toContain('Pitch format: 7v7; dimensions: 60 m × 40 m.')
+    expect(system).toContain('Mode: Training Drill.')
+    expect(system).toContain('Equipment summary: 1 item(s) (cone ×1)')
+    expect(system).toContain('No simulation frames were supplied. Do not invent simulated sequences or results.')
+    expect(system).toContain('MODE-SPECIFIC COACHING FOCUS — TRAINING DRILL')
+    const matchPrompt = buildTacticalAnalysisSystemPrompt('en', { mode: 'match-tactic', matchFormat: '11v11', lengthMeters: 105, widthMeters: 68 })
+    expect(matchPrompt).toContain('MODE-SPECIFIC COACHING FOCUS — MATCH TACTIC')
+    expect(matchPrompt).toContain('build-up structure, pressing triggers, compactness and spacing, offensive and defensive transitions, and key weaknesses')
+    expect(matchPrompt).toContain('exact per-player adjustments')
     expect(JSON.parse(messages[1]!.content)).toEqual(payload)
   })
 })

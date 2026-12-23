@@ -9,6 +9,11 @@ export const ANALYSIS_SCHEMA_VERSION = 1 as const
 /** Match format names understood by the analysis prompt and queue clients. */
 export const ANALYSIS_MATCH_FORMATS = ['11v11', '7v7', '5v5-futsal'] as const
 export type AnalysisMatchFormat = (typeof ANALYSIS_MATCH_FORMATS)[number]
+
+/** Automatic or coach-selected interpretation of the current board. */
+export const ANALYSIS_MODES = ['training-drill', 'match-tactic'] as const
+export type AnalysisMode = (typeof ANALYSIS_MODES)[number]
+export type AnalysisModeSelection = 'auto' | AnalysisMode
 export const ANALYSIS_CATEGORIES = ['spatial-weakness', 'positioning', 'defensive-gap', 'pressing-structure', 'transition', 'set-up-suggestion'] as const
 export type AnalysisCategory = (typeof ANALYSIS_CATEGORIES)[number]
 export const ANALYSIS_SEVERITIES = ['info', 'low', 'medium', 'high'] as const
@@ -78,6 +83,41 @@ export interface AnalysisPayloadEquipment {
   color: string
 }
 
+/** Pitch format and physical dimensions used for spatial reasoning. */
+export interface AnalysisPitchSummary {
+  format: AnalysisMatchFormat
+  lengthMeters: number
+  widthMeters: number
+}
+
+/** Equipment counts and where the placed items sit across pitch thirds and channels. */
+export interface AnalysisEquipmentSummary {
+  total: number
+  countsByType: Partial<Record<EquipmentType, number>>
+  zones: {
+    defensiveThird: number
+    middleThird: number
+    attackingThird: number
+    leftChannel: number
+    centralChannel: number
+    rightChannel: number
+  }
+}
+
+/** Compact description of a simulated sequence; never a claim about real-match data. */
+export interface AnalysisSimulationSummary {
+  frameCount: number
+  durationSeconds: number
+  ballDistanceMeters: number
+  /** Ball position in metres at the start of the sequence, when frames exist. */
+  ballStart?: { x: number; y: number }
+  passCount: number
+  /** Human-readable pass sequence, e.g. "#9 Ali Hassan → #10 Omar Saleh". */
+  passChain: string[]
+  /** SHA-256 of the normalized frame sequence so cached analyses distinguish identical-looking runs. */
+  frameDigest?: string
+}
+
 export interface AnalysisPayload {
   schemaVersion: typeof ANALYSIS_SCHEMA_VERSION
   /** Selected cloud workspace, checked against the signed-in role by the analysis server. */
@@ -95,6 +135,14 @@ export interface AnalysisPayload {
   teams: { home: AnalysisPayloadTeam; away: AnalysisPayloadTeam }
   /** Placed training equipment in global pitch coordinates. */
   equipment: AnalysisPayloadEquipment[]
+  /** Detected or explicitly selected coaching mode for this board. */
+  mode?: AnalysisMode
+  /** Pitch format and dimensions in metres. */
+  pitch?: AnalysisPitchSummary
+  /** Equipment type counts and rough spatial distribution. */
+  equipmentSummary?: AnalysisEquipmentSummary
+  /** Simulation sequence summary when frames are available. */
+  simulationSummary?: AnalysisSimulationSummary
   /** Live broadcast context grants priority 1 without bypassing the daily quota. */
   liveBroadcast?: boolean
   /** VIP context grants priority 1 without bypassing the daily quota. */

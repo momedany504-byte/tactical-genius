@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getContrastText, lineupPointToWorld, playerTokenLabel, relativeLuminance, resolveTokenKit, tokenAccentForFormat, worldToLineupPoint } from '../playerTokens3d'
+import { getContrastText, lineupPointToWorld, playerTokenLabel, relativeLuminance, resolveTokenKit, tokenAccentForFormat, tokenLabelHeight, worldToLineupPoint } from '../playerTokens3d'
 
 const DIMENSIONS = { length: 105, width: 68 }
 const COLORS = { primary: '#2FBF7A', secondary: '#0B1F16', goalkeeper: '#F2C14E' }
@@ -96,5 +96,10 @@ describe('player token labels and colours', () => {
   it('returns a format accent colour', () => {
     expect(tokenAccentForFormat('5-a-side')).not.toBe(tokenAccentForFormat('11-a-side'))
     expect(tokenAccentForFormat('7-a-side')).not.toBe(tokenAccentForFormat('11-a-side'))
+  })
+
+  it('lifts hovered or selected labels and bumps hitbox constants for the enlarged tokens', () => {
+    expect(tokenLabelHeight(true)).toBeGreaterThan(tokenLabelHeight(false))
+    expect(tokenLabelHeight()).toBeCloseTo(2.85, 5)
   })
 })
