@@ -98,7 +98,7 @@ export function PlayerLabel({
           </span>
         ) : null}
         {showNumber && showName ? ' ' : null}
-        {showName ? <span className="max-w-[120px] truncate">{player.fullName}</span> : null}
+        {showName ? <span className="max-w-[120px] truncate"><bdi>{player.fullName}</bdi></span> : null}
       </div>
     </TokenLabelOverlay>
   )

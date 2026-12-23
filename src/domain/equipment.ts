@@ -1,5 +1,5 @@
 import type { EntityId } from './common'
-
+import type { MatchFormatId } from './format.types'
 /**
  * Training equipment placed on the pitch.
  *
@@ -73,6 +73,23 @@ export const EQUIPMENT_TYPES_BY_CATEGORY: Record<EquipmentCategoryId, readonly E
 export const MAX_EQUIPMENT = 120
 export const MAX_EQUIPMENT_LABEL = 80
 export const EQUIPMENT_COLOR_PATTERN = /^#[0-9a-f]{6}$/i
+
+/** Scale multipliers per pitch format – visual size adjustments for 3D objects.
+ *  11v11 defaults to 1.0; 7v7 is slightly larger proportionally; 5v5/Futsal is
+ *  relatively larger on the smaller pitch so controls stay legible.
+ */
+export const PITCH_EQUIPMENT_SCALE: Record<MatchFormatId, number> = {
+  '5-a-side': 3.2,
+  '7-a-side': 2.8,
+  '11-a-side': 1.0,
+}
+
+/** Scale multiplier for the football (ball) visual size per format. */
+export const PITCH_BALL_SCALE: Record<MatchFormatId, number> = {
+  '5-a-side': 2.5,
+  '7-a-side': 2.3,
+  '11-a-side': 2.0,
+}
 
 export interface TrainingEquipmentItem {
   id: EntityId

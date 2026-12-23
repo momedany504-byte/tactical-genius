@@ -261,6 +261,20 @@ function messageContent(payload: unknown): string {
   throw new Error('The provider response did not include any message content.')
 }
 
+function coerceArrayFields(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const fields = ['strengths', 'weaknesses_and_gaps', 'player_by_player_movements', 'actionable_tactical_solutions']
+  const out = { ...(value as Record<string, unknown>) }
+  for (const f of fields) {
+    const v = out[f]
+    if (v === undefined || Array.isArray(v)) continue
+    if (v && typeof v === 'object') out[f] = [v]
+    else if (typeof v === 'string' && v.trim()) out[f] = f === 'actionable_tactical_solutions' ? [{ problem: v.trim(), solution: '', expected_outcome: '' }] : [v.trim()]
+    else if (v === null || v === '') out[f] = []
+  }
+  return out
+}
+
 /** Calls one provider and validates the structured tactical analysis it returns. */
 export async function requestProviderAnalysis(
   provider: ProviderDefinition,
@@ -333,7 +347,7 @@ export async function requestProviderAnalysis(
   }
 
   try {
-    return validateTacticalAnalysisOutput(extractJsonObject(content))
+    return validateTacticalAnalysisOutput(coerceArrayFields(extractJsonObject(content)))
   } catch (error) {
     throw new ProviderRequestError(provider.name, `Invalid analysis output: ${error instanceof Error ? error.message : 'unknown validation error'}`)
   }
