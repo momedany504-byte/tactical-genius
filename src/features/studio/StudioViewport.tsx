@@ -5,6 +5,7 @@ import { CAMERA_PRESETS } from '@/config/studio'
 import type { CameraPresetId, DisplayQuality } from '@/config/studio'
 import { MATCH_FORMATS } from '@/domain'
 import type {
+  BallState,
   EntityId,
   MatchFormatId,
   NormalizedPoint,
@@ -13,6 +14,7 @@ import type {
   Squad,
   TeamSetup,
   TeamSide,
+  TrainingEquipmentItem,
 } from '@/domain'
 import { cn } from '@/lib/cn'
 import type { RenderMetrics } from './scene/sceneTelemetry'
@@ -39,6 +41,12 @@ interface StudioViewportProps {
   onResetCamera: () => void
   onMetrics: (metrics: RenderMetrics) => void
   simulationFrame?: SimulationFrame | null
+  ball?: BallState | null
+  equipmentOverride?: readonly TrainingEquipmentItem[]
+  hiddenDrawingIds?: readonly string[]
+  locked?: boolean
+  onMoveEquipment?: (equipmentId: string, point: NormalizedPoint) => void
+  drawingsInteractive?: boolean
 }
 
 function CanvasLoading() {
@@ -76,6 +84,12 @@ export function StudioViewport({
   onResetCamera,
   onMetrics,
   simulationFrame,
+  ball,
+  equipmentOverride,
+  hiddenDrawingIds,
+  locked,
+  onMoveEquipment,
+  drawingsInteractive,
 }: StudioViewportProps) {
   const info = MATCH_FORMATS[format]
 
@@ -122,6 +136,12 @@ export function StudioViewport({
               onClearSlotSelection={onClearSlotSelection}
               onMetrics={onMetrics}
               simulationFrame={simulationFrame}
+              ball={ball}
+              equipmentOverride={equipmentOverride}
+              hiddenDrawingIds={hiddenDrawingIds}
+              locked={locked}
+              onMoveEquipment={onMoveEquipment}
+              drawingsInteractive={drawingsInteractive}
             />
           </Suspense>
           <p className="pointer-events-none absolute bottom-3 left-3 z-10 hidden rounded-lg border border-white/10 bg-canvas/70 px-2.5 py-1.5 text-[10.5px] font-medium text-ink-muted backdrop-blur-sm sm:block">

@@ -1,5 +1,5 @@
-import { DEFAULT_CAMERA_PRESET, DEFAULT_DISPLAY_QUALITY } from '@/config/studio'
-import type { CameraPresetId, DisplayQuality } from '@/config/studio'
+import { DEFAULT_CAMERA_PRESET, DEFAULT_DISPLAY_QUALITY, DEFAULT_PLAYBACK_SPEED } from '@/config/studio'
+import type { CameraPresetId, DisplayQuality, PlaybackSpeed } from '@/config/studio'
 import {
   MATCH_FORMAT_IDS,
   PLAYER_LABEL_MODES,
@@ -7,6 +7,7 @@ import {
   createPitchConfiguration,
   getActiveWorkspace,
   validatePitchConfiguration,
+  syncWorkspaceBallPosition,
 } from '@/domain'
 import type {
   EntityId,
@@ -70,6 +71,16 @@ export interface StudioState {
   /** Bumped whenever the 3D view should animate back to the active preset. */
   cameraResetNonce: number
   displayQuality: DisplayQuality
+  /** Smart Ball Snap preference (persisted separately in local preferences). */
+  smartBallSnap: boolean
+  /** Player id highlighted while dragging the ball near them. */
+  ballSnapTargetId: EntityId | null
+  /** Simulation Mode timeline (keyframes live on the workspace; these are transient UI flags). */
+  simulationMode: boolean
+  simulationPlaying: boolean
+  simulationFrameIndex: number
+  simulationSpeed: PlaybackSpeed
+  simulationLoop: boolean
 }
 
 export interface InitialStudioOptions {
@@ -80,6 +91,7 @@ export interface InitialStudioOptions {
   squads?: Squad[]
   customFormations?: Formation[]
   activeTeamSide?: TeamSide
+  smartBallSnap?: boolean
 }
 
 export function createStudioSession(options: InitialStudioOptions = {}): TacticalSession {
@@ -151,6 +163,13 @@ export function createInitialStudioState(options: InitialStudioOptions = {}): St
     cameraPresetByFormat: { [session.activeFormat]: DEFAULT_CAMERA_PRESET },
     cameraResetNonce: 0,
     displayQuality: options.quality ?? DEFAULT_DISPLAY_QUALITY,
+    smartBallSnap: options.smartBallSnap ?? true,
+    ballSnapTargetId: null,
+    simulationMode: false,
+    simulationPlaying: false,
+    simulationFrameIndex: 0,
+    simulationSpeed: DEFAULT_PLAYBACK_SPEED,
+    simulationLoop: false,
   }
 }
 
@@ -160,11 +179,12 @@ export function replaceActiveWorkspace(
   workspace: SessionWorkspace,
   now: ISODateString = nowIso(),
 ): StudioState {
+  const syncedWorkspace = syncWorkspaceBallPosition(workspace)
   return {
     ...state,
     session: {
       ...state.session,
-      workspaces: { ...state.session.workspaces, [workspace.format]: workspace },
+      workspaces: { ...state.session.workspaces, [syncedWorkspace.format]: syncedWorkspace },
       updatedAt: now,
     },
   }

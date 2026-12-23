@@ -11,6 +11,7 @@ const ID_PREFIXES = {
   drawing: 'drw',
   equipment: 'eqp',
   scenario: 'scn',
+  frame: 'kf',
 } as const
 
 export type IdKind = keyof typeof ID_PREFIXES

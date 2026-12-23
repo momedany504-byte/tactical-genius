@@ -11,9 +11,10 @@ import { EQUIPMENT_COLOR_SWATCHES, EQUIPMENT_TYPE_ICONS } from './equipmentUi'
 const EMPTY_EQUIPMENT: readonly TrainingEquipmentItem[] = []
 
 /** Inspector card for selecting, rotating, recolouring and deleting placed training equipment. */
-export function EquipmentInspector() {
+export function EquipmentInspector({ equipment: equipmentOverride }: { equipment?: readonly TrainingEquipmentItem[] } = {}) {
   const { t } = useLanguage()
-  const equipment = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.equipment ?? EMPTY_EQUIPMENT)
+  const storedEquipment = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.equipment ?? EMPTY_EQUIPMENT)
+  const equipment = equipmentOverride ?? storedEquipment
   const selectedId = useStudioStore((state) => state.selectedEquipmentId)
   const selectEquipment = useStudioStore((state) => state.selectEquipment)
   const clearEquipment = useStudioStore((state) => state.clearEquipment)

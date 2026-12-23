@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Clapperboard, Magnet } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -25,6 +26,10 @@ export function EditorToolbar() {
   const undo = useStudioStore((state) => state.undo)
   const redo = useStudioStore((state) => state.redo)
   const clear = useStudioStore((state) => state.clearDrawings)
+  const simulationMode = useStudioStore((state) => state.simulationMode)
+  const smartBallSnap = useStudioStore((state) => state.smartBallSnap)
+  const setSimulationMode = useStudioStore((state) => state.setSimulationMode)
+  const setSmartBallSnap = useStudioStore((state) => state.setSmartBallSnap)
   const [confirmClear, setConfirmClear] = useState(false)
   const commonTools = EDITOR_TOOLS.filter((item) => ['select', 'pass', 'movement', 'run', 'pressing-zone'].includes(item.id))
   const moreTools = EDITOR_TOOLS.filter((item) => !commonTools.includes(item))
@@ -53,6 +58,31 @@ export function EditorToolbar() {
         </div>
       </details>
       <EquipmentPalette />
+      <span className="mx-0.5 hidden h-9 w-px self-center bg-line sm:inline-block" aria-hidden="true" />
+      <button
+        type="button"
+        data-simulation-mode-button=""
+        aria-pressed={simulationMode}
+        aria-label={t('Simulation Mode')}
+        title={t('Simulate this tactic with keyframes on the board')}
+        onClick={() => setSimulationMode(!simulationMode)}
+        className={cn('inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition-colors',
+          simulationMode ? 'border-gold-300/60 bg-gold-300/15 text-gold-100' : 'border-line bg-canvas/40 text-ink-muted hover:text-ink')}
+      >
+        <Clapperboard className="size-3.5" strokeWidth={1.9} aria-hidden="true" />{t('Simulation Mode')}
+      </button>
+      <button
+        type="button"
+        data-smart-ball-snap-toggle=""
+        aria-pressed={smartBallSnap}
+        aria-label={t('Smart Ball Snap')}
+        title={t('Snap the ball to a player\'s feet when dragged close')}
+        onClick={() => setSmartBallSnap(!smartBallSnap)}
+        className={cn('inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition-colors',
+          smartBallSnap ? 'border-turf-400/35 bg-turf-400/10 text-turf-100' : 'border-line bg-canvas/40 text-ink-muted hover:text-ink')}
+      >
+        <Magnet className="size-3.5" strokeWidth={1.9} aria-hidden="true" />{t('Smart Ball Snap')}
+      </button>
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Button variant="secondary" onClick={undo} disabled={!history.past.length && !history.group} data-editor-undo="">Undo</Button>

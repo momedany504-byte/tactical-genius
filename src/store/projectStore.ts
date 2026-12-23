@@ -53,7 +53,7 @@ function install(rt: ScopeRuntime, data: ProjectData): void {
   const session = data.sessions.find((s) => s.id === data.activeSessionId)!
   suppress = true
   try {
-    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality }), session, squads: data.squads, customFormations: data.formations, history: emptyHistory(), liveLectureBackup: null })
+    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality, smartBallSnap: useStudioStore.getState().smartBallSnap }), session, squads: data.squads, customFormations: data.formations, history: emptyHistory(), liveLectureBackup: null })
     useProjectStore.setState({ sessions: data.sessions })
   } finally { suppress = false }
 }
@@ -178,7 +178,7 @@ function switchToScope(scope: LocalScope): void {
   suppress = true
   try {
     useProjectStore.setState({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null })
-    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality }), history: emptyHistory(), liveLectureBackup: null, liveRemoteWorkspace: null })
+    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality, smartBallSnap: useStudioStore.getState().smartBallSnap }), history: emptyHistory(), liveLectureBackup: null, liveRemoteWorkspace: null })
   } finally { suppress = false }
   rt.load = loadScope(rt)
 }

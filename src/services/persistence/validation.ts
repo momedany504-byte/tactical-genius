@@ -75,6 +75,34 @@ const equipmentItem = shape({
   x: number(0, 1), y: number(0, 1), rotation: number(0, 360), color: colour,
 })
 const equipment = optional(list(equipmentItem, MAX_EQUIPMENT))
+const ballState = optional(shape({ x: number(0, 1), y: number(0, 1), attachedPlayerId: optional(nullable(id)) }))
+const tuple = (length: number, checks: Validator[]): Validator => (value, path) => {
+  if (!Array.isArray(value) || value.length !== length) fail(path, `expected ${length} numbers`)
+  checks.forEach((check, index) => check(value[index], `${path}[${index}]`))
+}
+const keyframePlayers: Validator = (value, path) => {
+  const entries = Object.entries(object(value, path))
+  if (entries.length > 22) fail(path, 'expected at most 22 player poses')
+  for (const [key, pose] of entries) {
+    id(key, `${path}.${key}`)
+    tuple(2, [number(0, 1), number(0, 1)])(pose, `${path}.${key}`)
+  }
+}
+const keyframeEquipment: Validator = (value, path) => {
+  const entries = Object.entries(object(value, path))
+  if (entries.length > MAX_EQUIPMENT) fail(path, 'expected a bounded equipment pose map')
+  for (const [key, pose] of entries) {
+    id(key, `${path}.${key}`)
+    tuple(3, [number(0, 1), number(0, 1), number(0, 360)])(pose, `${path}.${key}`)
+  }
+}
+const keyframe = shape({
+  id, duration: number(0.5, 5), players: keyframePlayers,
+  ball: shape({ x: number(0, 1), y: number(0, 1), attachedPlayerId: optional(nullable(id)) }),
+  equipment: optional(keyframeEquipment),
+  hiddenDrawings: optional(list(id, 200)),
+})
+const simulationTimeline = optional(shape({ frames: list(keyframe, 60) }))
 const rect = shape({ depth: number(0.001, 200), width: number(0.001, 200) })
 const area: Validator = (value, path) => {
   const record = object(value, path)
@@ -87,10 +115,12 @@ const pitch = shape({
   markings: shape({ lineWidth: number(0.001, 5), centreCircleRadius: number(0.001, 200), cornerArcRadius: number(0.001, 200), penaltyArea: area, goalArea: nullable(rect), penaltyMarkDistance: nullableMark, penaltyArcRadius: nullableMark, secondPenaltyMarkDistance: nullableMark, secondPenaltyMarkFlankDistance: nullableMark, goal: shape({ width: number(0.001, 100), height: number(0.001, 100), depth: number(0.001, 100), postThickness: number(0.001, 5) }), substitutionZone: nullable(shape({ length: number(0.001, 200), clearZone: number(0.001, 200) })) }),
 })
 const workspace: Validator = (value, path) => {
-  shape({ format: choice(MATCH_FORMAT_IDS), pitch, home: team, away: team, drawings: list(drawing, 200), display: shape({ playerLabelMode: choice(PLAYER_LABEL_MODES) }), equipment })(value, path)
+  shape({ format: choice(MATCH_FORMAT_IDS), pitch, home: team, away: team, drawings: list(drawing, 200), display: shape({ playerLabelMode: choice(PLAYER_LABEL_MODES) }), equipment, ball: ballState, simulation: simulationTimeline })(value, path)
   const record = object(value, path)
   const result = validatePitchConfiguration(record.format as MatchFormatId, record.pitch as PitchConfiguration)
   if (!result.valid) fail(`${path}.pitch`, result.errors.join('; '))
+  const workspaceRecord = value as { simulation?: { frames: Array<{ id: string }> } }
+  if (workspaceRecord.simulation) unique(workspaceRecord.simulation.frames.map((frame) => frame.id), `${path}.simulation.frames`)
 }
 /** A standalone canonical workspace, without requiring the sender's private squad library. */
 export function validateWorkspaceSnapshot(value: unknown): void {

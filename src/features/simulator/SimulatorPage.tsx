@@ -20,6 +20,8 @@ import { cacheSimulationRunDraft, clearSimulationRunDraft } from '@/services/sim
 import { downloadJson } from '@/services/export/download'
 import { StudioViewport } from '@/features/studio/StudioViewport'
 import { syncCurrentProjectToCloud } from '@/store/projectStore'
+import { SimulationTransport } from './SimulationTransport'
+import { runDurationSeconds, runFrameStartTimes, useSimulationPlayer } from './playback'
 
 interface ScenarioItem { scenario: SimulationScenario; hasRun: boolean }
 const metricLabels: Record<string, string> = {
@@ -68,7 +70,6 @@ export function SimulatorPage() {
   const [corruptBackups, setCorruptBackups] = useState<unknown[]>([])
   const [scenario, setScenario] = useState<SimulationScenario | null>(null)
   const [run, setRun] = useState<SimulationRun | null>(null)
-  const [frameIndex, setFrameIndex] = useState(0)
   const [duration, setDuration] = useState(30)
   const [tickSeconds, setTickSeconds] = useState(0.5)
   const [seed, setSeed] = useState(42)
@@ -76,11 +77,13 @@ export function SimulatorPage() {
   const [possession, setPossession] = useState<TeamSide>('home')
   const [ballX, setBallX] = useState(50)
   const [ballY, setBallY] = useState(50)
-  const [playing, setPlaying] = useState(false)
-  const [playbackSpeed, setPlaybackSpeed] = useState(1)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const runStartTimes = useMemo(() => runFrameStartTimes(run), [run])
+  const runDuration = useMemo(() => runDurationSeconds(run, scenario?.duration), [run, scenario?.duration])
+  const player = useSimulationPlayer({ frameStartTimes: runStartTimes, totalDurationSeconds: runDuration, resetKey: `${scenario?.id ?? 'none'}:${run?.frames.length ?? 0}` })
+  const frameIndex = player.frameIndex
   const frame = run?.frames[Math.min(frameIndex, Math.max(0, run.frames.length - 1))] ?? null
   const homeSquad = workspace.home.squadId ? squads.find((squad) => squad.id === workspace.home.squadId) ?? null : null
   const awaySquad = workspace.away.squadId ? squads.find((squad) => squad.id === workspace.away.squadId) ?? null : null
@@ -111,15 +114,6 @@ export function SimulatorPage() {
     })
     return () => { active = false }
   }, [scope])
-  useEffect(() => {
-    if (!playing || !run) return
-    const timer = window.setInterval(() => setFrameIndex((index) => {
-      if (index >= run.frames.length - 1) { setPlaying(false); return run.frames.length - 1 }
-      return index + 1
-    }), Math.max(25, 1000 * run.frames[1]!.time / playbackSpeed))
-    return () => window.clearInterval(timer)
-  }, [playing, run, playbackSpeed])
-
   const makeSnapshot = (): SimulationScenario => createSimulationScenario(workspace, squads, {
     id: createId('scenario'), name, createdAt: new Date().toISOString(), ballStart: { x: ballX / 100, y: ballY / 100 },
     possession, duration, tickSeconds, seed,
@@ -141,7 +135,7 @@ export function SimulatorPage() {
       await saveSimulation(next, result, scope)
       cacheSimulationRunDraft(scope.key, next, result)
       syncCurrentProjectToCloud()
-      setScenario(next); setRun(result); setFrameIndex(0); setPlaying(false); await refresh()
+      setScenario(next); setRun(result); player.restart(); await refresh()
       setMessage(`Completed ${result.frames.length.toLocaleString()} frames with ${result.events.length} simulated events.`)
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Simulation could not run.') } finally { setBusy(false) }
   }
@@ -151,7 +145,7 @@ export function SimulatorPage() {
       const saved = await loadSimulation(id, scope)
       if (saved.run) cacheSimulationRunDraft(scope.key, saved.scenario, saved.run)
       else clearSimulationRunDraft(scope.key)
-      setScenario(saved.scenario); setRun(saved.run); setFrameIndex(0); setPlaying(false)
+      setScenario(saved.scenario); setRun(saved.run); player.restart()
       setName(saved.scenario.name); setDuration(saved.scenario.duration); setTickSeconds(saved.scenario.tickSeconds); setSeed(saved.scenario.seed)
       setPossession(saved.scenario.possession); setBallX(Math.round(saved.scenario.ballStart.x * 100)); setBallY(Math.round(saved.scenario.ballStart.y * 100))
       setFormat(saved.scenario.workspace.format); setMessage(saved.run ? 'Saved inputs restored; frames were reproduced with the recorded engine version.' : 'Scenario loaded. Run it to produce playback and results.')
@@ -159,7 +153,7 @@ export function SimulatorPage() {
   }
   const startFresh = () => {
     clearSimulationRunDraft(scope.key)
-    setScenario(null); setRun(null); setFrameIndex(0); setPlaying(false); setName('Tactical rehearsal'); setMessage('Current Studio workspace will be captured when you save or run.')
+    setScenario(null); setRun(null); player.restart(); setName('Tactical rehearsal'); setMessage('Current Studio workspace will be captured when you save or run.')
   }
   const removeScenario = async () => {
     if (!scenario || !window.confirm(`Delete “${scenario.name}” and its saved simulation?`)) return
@@ -169,7 +163,7 @@ export function SimulatorPage() {
   const duplicateScenario = async () => {
     if (!scenario) return
     const duplicate = { ...structuredClone(scenario), id: createId('scenario'), name: `${scenario.name.slice(0, 190)} copy`, createdAt: new Date().toISOString() }
-    try { await saveSimulation(duplicate, null, scope); syncCurrentProjectToCloud(); setScenario(duplicate); setRun(null); setFrameIndex(0); setName(duplicate.name); await refresh(); setMessage('A new scenario snapshot was created. Its next run will be independently reproduced.') }
+    try { await saveSimulation(duplicate, null, scope); syncCurrentProjectToCloud(); setScenario(duplicate); setRun(null); setName(duplicate.name); await refresh(); setMessage('A new scenario snapshot was created. Its next run will be independently reproduced.') }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario could not be duplicated.') }
   }
   const exportScenario = () => { if (scenario) downloadJson({ schemaVersion: 1, scenario }, `${scenario.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`) }
@@ -210,7 +204,25 @@ export function SimulatorPage() {
               <label className="flex items-center gap-2 font-medium">Format<select aria-label="Simulation workspace format" className={inputClass() + ' w-auto'} value={format} onChange={(event) => { setFormat(event.target.value as MatchFormatId); startFresh() }}>{MATCH_FORMAT_IDS.map((id) => <option key={id} value={id}>{MATCH_FORMATS[id].name}</option>)}</select></label>
             </div>
             <StudioViewport format={viewFormat} pitch={viewWorkspace.pitch} preset={preset} resetNonce={resetNonce} quality={quality} homeTeam={viewWorkspace.home} awayTeam={viewWorkspace.away} homeSquad={viewHomeSquad} awaySquad={viewAwaySquad} labelMode="number" selectedSlot={scenario ? null : selectedSlot} onSelectSlot={selectSlot} onMoveSlot={moveSlot} onClearSlotSelection={clearSelection} onSelectPreset={setPreset} onResetCamera={resetCamera} onMetrics={() => {}} simulationFrame={viewFrame} />
-            {run ? <PlaybackControls run={run} frameIndex={frameIndex} onFrame={setFrameIndex} playing={playing} onPlaying={setPlaying} speed={playbackSpeed} onSpeed={setPlaybackSpeed} /> : null}
+            {run ? (
+              <SimulationTransport
+                frameCount={run.frames.length}
+                frameIndex={frameIndex}
+                positionSeconds={player.positionSeconds}
+                totalDurationSeconds={runDuration}
+                playing={player.playing}
+                speed={player.speed}
+                loop={player.loop}
+                onTogglePlay={player.toggle}
+                onRestart={player.restart}
+                onPrevious={player.previousFrame}
+                onNext={player.nextFrame}
+                onSelectFrame={player.selectFrame}
+                onSpeedChange={player.setSpeed}
+                onLoopChange={player.setLoop}
+                details={<span>seed recorded · {run.engineVersion}</span>}
+              />
+            ) : null}
             {run ? <Results run={run} scenario={scenario!} frame={frame} /> : null}
             {comparison ? <Comparison result={comparison.result} alternativeName={comparison.name} currentName={scenario?.name ?? ''} /> : null}
           </div>
@@ -240,14 +252,6 @@ export function SimulatorPage() {
       </div>
     </div>
   )
-}
-
-function PlaybackControls({ run, frameIndex, onFrame, playing, onPlaying, speed, onSpeed }: { run: SimulationRun; frameIndex: number; onFrame: (index: number) => void; playing: boolean; onPlaying: (value: boolean) => void; speed: number; onSpeed: (value: number) => void }) {
-  const current = run.frames[frameIndex]!
-  return <Card className="p-4 sm:p-5" data-simulation-playback="">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-turf-200">Deterministic playback</p><p className="mt-1 font-mono text-[12px] text-ink">{current.time.toFixed(1)} s / {run.frames.at(-1)!.time.toFixed(1)} s · seed recorded · {run.engineVersion}</p></div><div className="flex items-center gap-2"><Button size="sm" variant="secondary" onClick={() => { onPlaying(false); onFrame(0) }}>Restart</Button><Button size="sm" onClick={() => { if (!playing && frameIndex === run.frames.length - 1) onFrame(0); onPlaying(!playing) }}>{playing ? 'Pause' : frameIndex === run.frames.length - 1 ? 'Replay' : 'Play'}</Button><select aria-label="Playback speed" className={inputClass() + ' w-24'} value={speed} onChange={(event) => onSpeed(Number(event.target.value))}><option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></select></div></div>
-    <label className="mt-3 block text-[10px] font-semibold text-ink-subtle">Simulation timeline<input aria-label="Simulation timeline" className="mt-1 w-full accent-turf-400" type="range" min={0} max={run.frames.length - 1} value={frameIndex} onChange={(event) => { onPlaying(false); onFrame(Number(event.target.value)) }} /></label>
-  </Card>
 }
 
 function Results({ run, scenario, frame }: { run: SimulationRun; scenario: SimulationScenario; frame: SimulationFrame | null }) {

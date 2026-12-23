@@ -4,6 +4,7 @@ import { RefreshCw, TriangleAlert, WifiOff } from 'lucide-react'
 import { ACESFilmicToneMapping } from 'three'
 import type { CameraPresetId, DisplayQuality } from '@/config/studio'
 import type {
+  BallState,
   EntityId,
   MatchFormatId,
   NormalizedPoint,
@@ -12,6 +13,7 @@ import type {
   Squad,
   TeamSetup,
   TeamSide,
+  TrainingEquipmentItem,
 } from '@/domain'
 import { CAMERA_FOV_DEG } from './cameraPoses'
 import { PitchScene } from './PitchScene'
@@ -38,6 +40,12 @@ export interface StudioCanvasProps {
   onClearSlotSelection: () => void
   onMetrics?: (metrics: RenderMetrics) => void
   simulationFrame?: SimulationFrame | null
+  ball?: BallState | null
+  equipmentOverride?: readonly TrainingEquipmentItem[]
+  hiddenDrawingIds?: readonly string[]
+  locked?: boolean
+  onMoveEquipment?: (equipmentId: string, point: NormalizedPoint) => void
+  drawingsInteractive?: boolean
 }
 
 function WebGLFallback({ reason }: { reason: string | null }) {
@@ -115,6 +123,12 @@ export default function StudioCanvas({
   onClearSlotSelection,
   onMetrics,
   simulationFrame,
+  ball,
+  equipmentOverride,
+  hiddenDrawingIds,
+  locked,
+  onMoveEquipment,
+  drawingsInteractive,
 }: StudioCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [support] = useState(detectWebGLSupport)
@@ -197,6 +211,12 @@ export default function StudioCanvas({
               onMetrics={onMetrics}
               onCameraChange={setCamera}
               simulationFrame={simulationFrame}
+              ball={ball}
+              equipmentOverride={equipmentOverride}
+              hiddenDrawingIds={hiddenDrawingIds}
+              locked={locked}
+              onMoveEquipment={onMoveEquipment}
+              drawingsInteractive={drawingsInteractive}
             />
           </Canvas>
         </SceneErrorBoundary>

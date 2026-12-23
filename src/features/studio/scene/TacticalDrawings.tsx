@@ -7,16 +7,18 @@ import { drawingFillGeometry, drawingStrokeGeometry } from './drawingGeometry3d'
 import { TokenLabelOverlay } from './TokenLabelOverlay'
 import { useDrawingInteraction } from './useDrawingInteraction'
 
-export function TacticalDrawings({ dimensions }: { dimensions: PitchDimensions }) {
-  const drawings = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.drawings)
+export function TacticalDrawings({ dimensions, hiddenIds, interactive = true }: { dimensions: PitchDimensions; hiddenIds?: readonly string[]; interactive?: boolean }) {
+  const allDrawings = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.drawings)
+  const hidden = useMemo(() => new Set(hiddenIds ?? []), [hiddenIds])
+  const drawings = allDrawings.filter((drawing) => !hidden.has(drawing.id))
   const selected = useStudioStore((state) => state.selectedDrawingId)
   const tool = useStudioStore((state) => state.editorTool)
   const format = useStudioStore((state) => state.session.activeFormat)
   const select = useStudioStore((state) => state.selectDrawing)
   return <group>
     {drawings.map((drawing) => <DrawingMesh key={drawing.id} drawing={drawing} dimensions={dimensions}
-      selected={selected === drawing.id} onSelect={tool === 'select' ? () => select(drawing.id) : undefined} />)}
-    <DrawingGesture key={`${format}:${tool}`} dimensions={dimensions} />
+      selected={selected === drawing.id} onSelect={interactive && tool === 'select' ? () => select(drawing.id) : undefined} />)}
+    {interactive ? <DrawingGesture key={`${format}:${tool}`} dimensions={dimensions} /> : null}
   </group>
 }
 

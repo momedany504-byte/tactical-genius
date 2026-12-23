@@ -1,4 +1,5 @@
 import type { PitchStandard } from '@/domain'
+import type { MatchFormatId } from '@/domain'
 
 /** Static studio configuration shared by the store, 3D camera rig and UI controls. */
 
@@ -101,4 +102,30 @@ export const PITCH_STANDARD_OPTIONS: readonly PitchStandardOption[] = [
 /** Non-critical UI preference keys (localStorage, best-effort). */
 export const STUDIO_UI_STORAGE_KEYS = {
   quality: 'tg:ui:studio-quality',
+  smartBallSnap: 'tg:ui:smart-ball-snap',
 } as const
+
+/** Smart Ball Snap radius in metres, scaled per pitch format. */
+export const BALL_SNAP_RADIUS_METERS: Record<MatchFormatId, number> = {
+  '11-a-side': 2.4,
+  '7-a-side': 1.9,
+  '5-a-side': 1.5,
+}
+
+export function getBallSnapRadius(format: MatchFormatId): number {
+  return BALL_SNAP_RADIUS_METERS[format]
+}
+
+export const PLAYBACK_SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const
+export type PlaybackSpeed = (typeof PLAYBACK_SPEED_OPTIONS)[number]
+export const DEFAULT_PLAYBACK_SPEED: PlaybackSpeed = 1
+
+export function isPlaybackSpeed(value: unknown): value is PlaybackSpeed {
+  return typeof value === 'number' && (PLAYBACK_SPEED_OPTIONS as readonly number[]).includes(value)
+}
+
+/** Simulation Mode keyframe limits. */
+export const MAX_SIMULATION_KEYFRAMES = 60
+export const SIMULATION_FRAME_DURATION_DEFAULT = 1.5
+export const SIMULATION_FRAME_DURATION_MIN = 0.5
+export const SIMULATION_FRAME_DURATION_MAX = 5

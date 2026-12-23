@@ -37,9 +37,11 @@ import type { StudioState } from './studioState'
 import type { SessionWorkspace } from '@/domain/session'
 import { createEditorActions } from './editorActions'
 import type { EditorActions } from './editorActions'
+import { createSimulationActions, isSimulationEditing, moveSimulationPlayer } from './simulationState'
+import type { SimulationActions } from './simulationState'
 import { beginHistoryGroup, endHistoryGroup, cancelHistoryGroup, recordHistory, travelHistory, emptyHistory } from './editorHistory'
 
-export interface StudioStore extends StudioState, EditorActions {
+export interface StudioStore extends StudioState, EditorActions, SimulationActions {
   /** Activates a format's workspace, lazily creating one when missing. */
   setActiveFormat: (format: MatchFormatId) => void
   /** Applies a validated canonical workspace snapshot received from a live host. */
@@ -125,6 +127,24 @@ function persistQuality(quality: DisplayQuality): void {
   }
 }
 
+function readStoredSmartBallSnap(): boolean {
+  try {
+    if (typeof window === 'undefined') return true
+    const stored = window.localStorage.getItem(STUDIO_UI_STORAGE_KEYS.smartBallSnap)
+    return stored === null ? true : stored !== '0'
+  } catch {
+    return true
+  }
+}
+
+function persistSmartBallSnap(enabled: boolean): void {
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(STUDIO_UI_STORAGE_KEYS.smartBallSnap, enabled ? '1' : '0')
+  } catch {
+    // UI preference persistence is best-effort only.
+  }
+}
+
 /** Runs a state transform and reports whether it produced a new state object. */
 function commitTransition(
   set: (partial: Partial<StudioStore>) => void,
@@ -151,8 +171,13 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
     })
   }
   return ({
-  ...createInitialStudioState({ quality: readStoredQuality() }),
+  ...createInitialStudioState({ quality: readStoredQuality(), smartBallSnap: readStoredSmartBallSnap() }),
   ...createEditorActions(set, get),
+  ...createSimulationActions(set, get),
+  setSmartBallSnap: (enabled) => {
+    persistSmartBallSnap(enabled)
+    set({ smartBallSnap: enabled })
+  },
   beginEditGroup: () => rawSet((state) => beginHistoryGroup(state)),
   endEditGroup: () => rawSet((state) => endHistoryGroup(state)),
   cancelEditGroup: () => rawSet((state) => cancelHistoryGroup(state)),
@@ -243,7 +268,7 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
   autoPickLineup: (side) =>
     set((state) => lineupLibrary.autoPickTeamLineup(state, side, nowIso())),
   moveLineupSlot: (side, slotId, point) =>
-    set((state) => lineupLibrary.moveTeamSlot(state, side, slotId, point, nowIso())),
+    set((state) => isSimulationEditing(state) ? moveSimulationPlayer(state, side, slotId, point) : lineupLibrary.moveTeamSlot(state, side, slotId, point, nowIso())),
   swapLineupSlot: (side, slotId, benchPlayerId) =>
     set((state) =>
       lineupLibrary.swapTeamSlotWithBench(state, side, slotId, benchPlayerId, nowIso()),

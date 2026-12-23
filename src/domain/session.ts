@@ -5,6 +5,8 @@ import type { PitchConfiguration } from './pitch'
 import type { TeamColors } from './squad'
 import type { PlayerInstruction, TacticalDrawing, TeamTactics } from './tactics'
 import type { TrainingEquipmentItem } from './equipment'
+import type { BallState } from './ball'
+import type { SimulationTimeline } from './simulationMode'
 
 /**
  * Version of the serialised tactical session shape. Increment when an existing
@@ -70,6 +72,10 @@ export interface SessionWorkspace {
   display: SceneDisplaySettings
   /** Optional placed training equipment; omitted when none is placed so older workspaces keep their shape. */
   equipment?: TrainingEquipmentItem[]
+  /** Optional editable ball state used by Studio drag and Smart Ball Snap. */
+  ball?: BallState
+  /** Optional keyframe animation timeline for Simulation Mode (compact rounded snapshots). */
+  simulation?: SimulationTimeline
 }
 
 /**

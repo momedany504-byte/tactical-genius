@@ -19,6 +19,8 @@ import { EditorToolbar } from './editor/EditorToolbar'
 import { NoteDialog } from './editor/NoteDialog'
 import { useEditorKeyboard } from './editor/useEditorKeyboard'
 import type { SimulationFrame } from '@/domain/simulation'
+import { useStudioSimulation } from './simulation/useStudioSimulation'
+import { SimulationTimelineBar } from './simulation/SimulationTimelineBar'
 
 /**
  * Live Tactical Studio (Phase 3): 3D pitch engine, per-format workspaces,
@@ -43,6 +45,8 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
   const clearSlotSelection = useStudioStore((state) => state.clearSlotSelection)
   const [metrics, setMetrics] = useState<RenderMetrics | null>(null)
   const handleMetrics = useCallback((next: RenderMetrics) => setMetrics(next), [])
+  const simulation = useStudioSimulation(workspace)
+  const displayWorkspace = simulation.displayWorkspace
 
   const homeSquad = workspace.home.squadId
     ? (squads.find((squad) => squad.id === workspace.home.squadId) ?? null)
@@ -70,8 +74,8 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
             preset={preset}
             resetNonce={resetNonce}
             quality={quality}
-            homeTeam={workspace.home}
-            awayTeam={workspace.away}
+            homeTeam={displayWorkspace.home}
+            awayTeam={displayWorkspace.away}
             homeSquad={homeSquad}
             awaySquad={awaySquad}
             labelMode={workspace.display.playerLabelMode}
@@ -83,9 +87,15 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
             onResetCamera={resetActiveCamera}
             onMetrics={handleMetrics}
             simulationFrame={simulationFrame}
+            ball={displayWorkspace.ball}
+            equipmentOverride={displayWorkspace.equipment}
+            hiddenDrawingIds={simulation.hiddenDrawingIds}
+            locked={simulation.locked}
+            drawingsInteractive={!simulation.simulationMode}
           />
+          {simulation.simulationMode ? <SimulationTimelineBar simulation={simulation} workspace={workspace} /> : null}
           </div>
-          <StudioInspector format={format} workspace={workspace} quality={quality} metrics={metrics} />
+          <StudioInspector format={format} workspace={displayWorkspace} quality={quality} metrics={metrics} />
         </div>
 
         {!embedded && <section

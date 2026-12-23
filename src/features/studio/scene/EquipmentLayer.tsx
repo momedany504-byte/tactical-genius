@@ -14,6 +14,9 @@ interface EquipmentLayerProps {
   format: MatchFormatId
   dimensions: PitchDimensions
   controlsRef: RefObject<OrbitControlsImpl | null>
+  equipmentOverride?: readonly TrainingEquipmentItem[]
+  locked?: boolean
+  onMoveEquipment?: (equipmentId: string, point: NormalizedPoint) => void
 }
 
 function groundPointFromClient(clientX: number, clientY: number, dom: HTMLCanvasElement, camera: Parameters<Raycaster['setFromCamera']>[1], dimensions: PitchDimensions): NormalizedPoint | null {
@@ -57,11 +60,12 @@ function useEquipmentDrop(dimensions: PitchDimensions) {
 /** Three.js representation of every placed training equipment item, with selection and drag. */
 const EMPTY_EQUIPMENT: readonly TrainingEquipmentItem[] = []
 
-export function EquipmentLayer({ format, dimensions, controlsRef }: EquipmentLayerProps) {
-  const equipment = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.equipment ?? EMPTY_EQUIPMENT)
+export function EquipmentLayer({ format, dimensions, controlsRef, equipmentOverride, locked = false, onMoveEquipment }: EquipmentLayerProps) {
+  const storedEquipment = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.equipment ?? EMPTY_EQUIPMENT)
+  const equipment = equipmentOverride ?? storedEquipment
   const selectedId = useStudioStore((state) => state.selectedEquipmentId)
   const tool = useStudioStore((state) => state.editorTool)
-  const { startDrag } = useEquipmentDrag({ controlsRef, dimensions })
+  const { startDrag } = useEquipmentDrag({ controlsRef, dimensions, onMove: onMoveEquipment })
   useEquipmentDrop(dimensions)
   const scale = getPitchObjectScale(format).equipment
 
@@ -74,7 +78,7 @@ export function EquipmentLayer({ format, dimensions, controlsRef }: EquipmentLay
         height: Math.max(0.8, EQUIPMENT_MODEL_HEIGHT_METERS[item.type]),
       }
       const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
-        if (tool !== 'select') return
+        if (tool !== 'select' || locked) return
         const native = event.nativeEvent
         if (native.pointerType === 'mouse' && native.button !== 0) return
         event.stopPropagation()

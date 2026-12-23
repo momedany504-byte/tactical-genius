@@ -164,13 +164,16 @@ export function buildAnalysisPayload(input: {
   const squadsWithPlayers: readonly SquadWithPlayers[] = input.squads
   const equipmentSummary = summarizeEquipment(input.workspace.equipment)
   const simulationSummary = summarizeSimulation(input.simulation)
+  // Keyframe arrays are represented to the analyst by the compact simulationSummary instead of raw frame blobs.
+  const workspaceSnapshot = structuredClone(input.workspace)
+  delete workspaceSnapshot.simulation
   return {
     schemaVersion: 1,
     sessionId: input.sessionId,
     sessionName: input.sessionName,
     format: input.format,
     matchFormat: analysisMatchFormat(input.format),
-    workspace: structuredClone(input.workspace),
+    workspace: workspaceSnapshot,
     facts: input.facts,
     language: input.language,
     teams: {

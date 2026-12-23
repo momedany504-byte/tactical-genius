@@ -51,6 +51,7 @@ interface PlayerTokensProps {
   onMoveSlot: (side: TeamSide, slotId: EntityId, point: NormalizedPoint) => void
   simulationPositions?: Readonly<Record<string, { x: number; y: number }>>
   shadows: boolean
+  locked?: boolean
 }
 
 interface TokenResources {
@@ -86,6 +87,7 @@ export function PlayerTokens({
   onMoveSlot,
   simulationPositions,
   shadows,
+  locked = false,
 }: PlayerTokensProps) {
   const [hoveredSlotId, setHoveredSlotId] = useState<EntityId | null>(null)
   const { startDrag } = useTokenDrag({ controlsRef, dimensions, onMoveSlot })
@@ -158,6 +160,7 @@ export function PlayerTokens({
   const hitScale = PITCH_TOKEN_SCALE[format]
 
   const handlePointerDown = (event: ThreeEvent<PointerEvent>, slotId: EntityId) => {
+    if (locked) return
     if (simulationPositions) return
     if (useStudioStore.getState().editorTool !== 'select') return
     const native = event.nativeEvent

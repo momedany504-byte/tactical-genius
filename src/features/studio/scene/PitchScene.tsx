@@ -4,6 +4,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type { CameraPresetId } from '@/config/studio'
 import { buildPitchPlan, getPitchObjectScale } from '@/domain'
 import type {
+  BallState,
   EntityId,
   MatchFormatId,
   NormalizedPoint,
@@ -12,10 +13,12 @@ import type {
   Squad,
   TeamSetup,
   TeamSide,
+  TrainingEquipmentItem,
 } from '@/domain'
 import { CameraRig } from './CameraRig'
 import { CornerFlags } from './CornerFlags'
 import { EquipmentLayer } from './EquipmentLayer'
+import { BallLayer } from './BallLayer'
 import { Goals } from './Goals'
 import { Pitch } from './Pitch'
 import { PlayerTokens } from './PlayerTokens'
@@ -86,6 +89,12 @@ export interface PitchSceneProps {
   onMetrics?: (metrics: RenderMetrics) => void
   onCameraChange?: (telemetry: CameraTelemetry) => void
   simulationFrame?: SimulationFrame | null
+  ball?: BallState | null
+  equipmentOverride?: readonly TrainingEquipmentItem[]
+  hiddenDrawingIds?: readonly string[]
+  locked?: boolean
+  onMoveEquipment?: (equipmentId: string, point: NormalizedPoint) => void
+  drawingsInteractive?: boolean
 }
 
 function setToneMappingExposure(gl: { toneMappingExposure: number }, exposure: number): void {
@@ -110,6 +119,12 @@ export function PitchScene({
   onMetrics,
   onCameraChange,
   simulationFrame,
+  ball,
+  equipmentOverride,
+  hiddenDrawingIds,
+  locked = false,
+  onMoveEquipment,
+  drawingsInteractive = true,
 }: PitchSceneProps) {
   const palette = getScenePalette(format)
   const plan = useMemo(() => buildPitchPlan(format, pitch), [format, pitch])
@@ -134,6 +149,7 @@ export function PitchScene({
     onSelectSlot,
     onMoveSlot,
     simulationPositions: simulationFrame ? Object.fromEntries(simulationFrame.players.map(({ id, x, y }) => [id, { x, y }])) : undefined,
+    locked,
   }
 
   return (
@@ -150,11 +166,12 @@ export function PitchScene({
       <Stadium plan={plan} shadows={renderBudget.shadows} />
       <Goals plan={plan} shadows={renderBudget.shadows} textureAnisotropy={renderBudget.textureAnisotropy} />
       <CornerFlags plan={plan} />
-      <TacticalDrawings dimensions={plan.dimensions} />
-      <EquipmentLayer format={format} dimensions={plan.dimensions} controlsRef={controlsRef} />
+      <TacticalDrawings dimensions={plan.dimensions} hiddenIds={hiddenDrawingIds} interactive={drawingsInteractive} />
+      <EquipmentLayer format={format} dimensions={plan.dimensions} controlsRef={controlsRef} equipmentOverride={equipmentOverride} locked={locked} onMoveEquipment={onMoveEquipment} />
       <PlayerTokens {...tokenProps} side="home" team={homeTeam} squad={homeSquad} />
       <PlayerTokens {...tokenProps} side="away" team={awayTeam} squad={awaySquad} />
       {simulationFrame ? <SimulationBall position={simulationFrame.ball} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} scale={getPitchObjectScale(format).ball} /> : null}
+      {ball ? <BallLayer format={format} dimensions={plan.dimensions} ball={ball} homeTeam={homeTeam} awayTeam={awayTeam} controlsRef={controlsRef} locked={locked} /> : null}
       <CameraRig
         preset={preset}
         resetNonce={resetNonce}

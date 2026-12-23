@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, Download, Footprints, Goal, Layers3, Route, Users } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
@@ -19,14 +19,23 @@ import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/p
 import type { CompletedPerformanceRun, WorkloadRow } from '@/services/performance/summary'
 import { summarizePerformance, summarizeWorkload } from '@/services/performance/summary'
 import { buildPerformanceReport } from '@/services/performance/report'
-import { StudioViewport } from '@/features/studio/StudioViewport'
-import { DEFAULT_CAMERA_PRESET, DEFAULT_DISPLAY_QUALITY } from '@/config/studio'
+import { EmbeddedPerformancePlayer } from './EmbeddedPerformancePlayer'
+import {
+  initialVideoExportState,
+  isSimulationVideoSupported,
+  recordSimulationVideo,
+  SimulationVideoError,
+  videoExportReducer,
+} from '@/services/performance/videoExport'
+import { useLanguage } from '@/services/localization'
+import { DEFAULT_CAMERA_PRESET } from '@/config/studio'
 import type { CameraPresetId } from '@/config/studio'
 
 interface StoredScenario { scenario: CompletedPerformanceRun['scenario']; hasRun: boolean }
 
 export function PerformancePage() {
   useDocumentTitle('Performance Analysis')
+  const { t } = useLanguage()
   const scopeKey = useSyncExternalStore(subscribeLocalScope, getLocalScopeKey, getLocalScopeKey)
   const scope = useMemo(() => scopeForKey(scopeKey), [scopeKey])
   const activeSession = useStudioStore((state) => state.session)
@@ -40,8 +49,12 @@ export function PerformancePage() {
   const [alternativeId, setAlternativeId] = useState('')
   const [comparison, setComparison] = useState<{ baseline: CompletedPerformanceRun; alternative: CompletedPerformanceRun } | null>(null)
   const [reviewScenarioId, setReviewScenarioId] = useState('')
-  const [reviewFrame, setReviewFrame] = useState(0)
   const [reviewCamera, setReviewCamera] = useState<CameraPresetId>(DEFAULT_CAMERA_PRESET)
+  const [exportState, dispatchExport] = useReducer(videoExportReducer, initialVideoExportState)
+  const [pendingExportRunId, setPendingExportRunId] = useState<string | null>(null)
+  const [exportFrameIndex, setExportFrameIndex] = useState(0)
+  const [videoMessage, setVideoMessage] = useState('')
+  const exportAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     let active = true
@@ -77,8 +90,6 @@ export function PerformancePage() {
   ), [squads])
   const activeFormatName = MATCH_FORMATS[activeSession.activeFormat].name
   const reviewRun = runs.find((item) => item.scenario.id === reviewScenarioId) ?? null
-  const reviewWorkspace = reviewRun?.scenario.workspace
-  const reviewFrameData = reviewRun?.run.frames[Math.min(reviewFrame, (reviewRun.run.frames.length || 1) - 1)] ?? null
   const alternativeRuns = runs.filter(({ scenario }) => scenario.id !== baselineId && (!baselineId || scenario.duration === runs.find((item) => item.scenario.id === baselineId)?.scenario.duration))
   const selectBaseline = (id: string) => { setBaselineId(id); setComparison(null) }
   const selectAlternative = (id: string) => { setAlternativeId(id); setComparison(null) }
@@ -88,6 +99,82 @@ export function PerformancePage() {
     if (baseline && alternative && baseline.scenario.duration === alternative.scenario.duration) setComparison({ baseline, alternative })
   }
   const exportReport = () => downloadBlob(new Blob([buildPerformanceReport(currentProject(), runs)], { type: 'text/html;charset=utf-8' }), 'tactical-genius-performance-report.html')
+  const requestVideoExport = (runItem: CompletedPerformanceRun) => {
+    if (exportState.status === 'exporting') return
+    setVideoMessage('')
+    dispatchExport({ type: 'start', runId: runItem.scenario.id })
+    if (!isSimulationVideoSupported()) {
+      dispatchExport({ type: 'fail', reason: 'unsupported' })
+      return
+    }
+    setReviewScenarioId(runItem.scenario.id)
+    setPendingExportRunId(runItem.scenario.id)
+  }
+  useEffect(() => {
+    if (!pendingExportRunId) return
+    const runItem = runs.find((entry) => entry.scenario.id === pendingExportRunId)
+    if (!runItem) {
+      // eslint-disable-next-line react/set-state-in-effect
+      setPendingExportRunId(null)
+      dispatchExport({ type: 'fail', reason: 'recording-failed' })
+      return
+    }
+    if (reviewRun?.scenario.id !== pendingExportRunId) return
+    let cancelled = false
+    let frame = 0
+    let attempts = 0
+    const start = () => {
+      if (cancelled) return
+      const container = document.querySelector(`[data-performance-review-run="${pendingExportRunId}"]`)
+      const canvas = container?.querySelector('canvas') as HTMLCanvasElement | null
+      if (!canvas) {
+        if (attempts++ < 180) frame = requestAnimationFrame(start)
+        else {
+          setPendingExportRunId(null)
+          dispatchExport({ type: 'fail', reason: 'recording-failed' })
+        }
+        return
+      }
+      setPendingExportRunId(null)
+      void (async () => {
+        const controller = new AbortController()
+        exportAbortRef.current = controller
+        setExportFrameIndex(0)
+        try {
+          const result = await recordSimulationVideo({
+            canvas,
+            frameTimes: runItem.run.frames.map((entry) => entry.time),
+            sourceDurationSeconds: runItem.scenario.duration,
+            scenarioName: runItem.scenario.name,
+            signal: controller.signal,
+            onFrame: setExportFrameIndex,
+            onProgress: (progress) => dispatchExport({ type: 'progress', progress }),
+          })
+          downloadBlob(result.blob, result.filename)
+          dispatchExport({ type: 'finish', filename: result.filename })
+          setVideoMessage(result.filename)
+        } catch (exportError) {
+          const reason = exportError instanceof SimulationVideoError ? exportError.code : 'recording-failed'
+          if (reason === 'cancelled') dispatchExport({ type: 'reset' })
+          else dispatchExport({ type: 'fail', reason })
+        } finally {
+          exportAbortRef.current = null
+          setExportFrameIndex(0)
+        }
+      })()
+    }
+    frame = requestAnimationFrame(start)
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+    }
+  }, [pendingExportRunId, reviewRun, runs])
+  useEffect(() => () => exportAbortRef.current?.abort(), [])
+  const videoError = exportState.status === 'error'
+    ? exportState.reason === 'unsupported'
+      ? t('This browser cannot record video. Try Chrome or Edge on desktop.')
+      : exportState.reason === 'cancelled' ? '' : t('The video could not be recorded. Please try again.')
+    : ''
 
   return <div className="mx-auto w-full max-w-[1240px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10"><div className="space-y-5 sm:space-y-6">
     <PageHeader eyebrow="Intelligence · real data only" title="Performance Analysis" icon={BarChart3} description="Review passing, drawn-zone activity and player workload from completed saved simulation runs. Coach-entered attributes are kept separate and labelled by source." meta={<div className="flex flex-wrap gap-2"><Badge tone="turf">{runs.length} completed run{runs.length === 1 ? '' : 's'}</Badge><Badge tone="neutral">{activeFormatName} workspace</Badge></div>} />
@@ -97,7 +184,55 @@ export function PerformancePage() {
     {error ? <Card role="alert" className="border-danger/30 p-4 text-[12px] text-danger">{error} <Link className="underline" to="/simulator">Open Match Simulator</Link></Card> : null}
 
     {loading ? <Card className="p-5 text-[12px] text-ink-muted" aria-live="polite">Loading saved simulation runs…</Card> : runs.length === 0 ? <EmptyAnalysis /> : <>
-      <Card className="min-w-0 p-4 sm:p-5" data-performance-3d-review=""><div className="mb-3 flex flex-wrap items-end justify-between gap-3"><SectionHeader eyebrow="Saved scenario review" title="Review the 3D run" headingLevel="h2" description="Replay the saved simulation frame by frame using the original lineup and tactical drawing snapshot." /><label className="min-w-[220px] flex-1 text-[11px] font-semibold text-ink-muted sm:max-w-sm">Saved run<select aria-label="Saved simulation for 3D review" className={inputClass()} value={reviewScenarioId} onChange={(event) => { setReviewScenarioId(event.target.value); setReviewFrame(0) }}>{runs.map(({ scenario }) => <option key={scenario.id} value={scenario.id}>{scenario.name} · {scenario.workspace.format}</option>)}</select></label></div>{reviewRun && reviewWorkspace ? <><StudioViewport format={reviewWorkspace.format} pitch={reviewWorkspace.pitch} preset={reviewCamera} resetNonce={0} quality={DEFAULT_DISPLAY_QUALITY} homeTeam={reviewWorkspace.home} awayTeam={reviewWorkspace.away} homeSquad={squads.find((item) => item.id === reviewWorkspace.home.squadId) ?? null} awaySquad={squads.find((item) => item.id === reviewWorkspace.away.squadId) ?? null} labelMode={reviewWorkspace.display.playerLabelMode} selectedSlot={null} onSelectSlot={() => {}} onMoveSlot={() => {}} onClearSlotSelection={() => {}} onSelectPreset={setReviewCamera} onResetCamera={() => setReviewCamera(DEFAULT_CAMERA_PRESET)} onMetrics={() => {}} simulationFrame={reviewFrameData} /><div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-canvas/35 p-3"><label className="flex min-w-0 flex-1 items-center gap-3 text-[11px] font-semibold text-ink-muted"><span className="shrink-0">Frame {reviewFrameData?.tick ?? 0} · {reviewFrameData?.time.toFixed(1) ?? '0.0'}s</span><input aria-label="Simulation frame" className="min-w-24 flex-1 accent-[var(--color-turf-300)]" type="range" min={0} max={Math.max(0, reviewRun.run.frames.length - 1)} value={Math.min(reviewFrame, Math.max(0, reviewRun.run.frames.length - 1))} onChange={(event) => setReviewFrame(Number(event.target.value))} /></label><Badge tone="neutral">{reviewRun.run.engineVersion}</Badge></div></> : <InlineEmpty text="This saved run has no reviewable frames." />}</Card>
+      <Card className="min-w-0 p-4 sm:p-5" data-performance-saved-simulations="">
+        <SectionHeader eyebrow="Saved simulations" title="Watch or download a 30-second video" headingLevel="h2" description="Play a saved run here or export a zero-server-cost 30-second recording of the simulation canvas. Short runs loop; longer runs are smoothly compressed to fit." />
+        <ul className="mt-3 divide-y divide-line/70">
+          {runs.map((runItem) => {
+            const { scenario, run } = runItem
+            const exportingThis = exportState.status === 'exporting' && exportState.runId === scenario.id
+            return <li key={scenario.id} data-performance-run={scenario.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-[12px] font-semibold text-ink">{scenario.name}</p>
+                <p className="text-[10px] text-ink-subtle">{MATCH_FORMATS[scenario.workspace.format].name} · {run.frames.length} frames · {scenario.duration}s · {run.engineVersion}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="secondary" onClick={() => { setReviewScenarioId(scenario.id); document.getElementById('performance-review-player')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{t('Watch')}</Button>
+                <Button size="sm" onClick={() => requestVideoExport(runItem)} disabled={exportState.status === 'exporting'} data-download-video={scenario.id} aria-label={t('Download Video (30s)')} title={`${t('Download Video (30s)')}: ${scenario.name}`}>
+                  <Download className="size-3.5" aria-hidden="true" />
+                  {exportingThis ? `${t('Recording…')} ${Math.round(exportState.progress * 100)}%` : t('Download Video (30s)')}
+                </Button>
+              </div>
+            </li>
+          })}
+        </ul>
+        {exportState.status === 'exporting' ? <div className="mt-3" role="status" aria-live="polite" data-video-export-progress="">
+          <div className="flex items-center justify-between text-[11px] text-ink-muted"><span>{t('Recording 30-second video…')}</span><span className="font-mono">{Math.round(exportState.progress * 100)}%</span></div>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-canvas/80"><div className="h-full rounded-full bg-gradient-to-r from-turf-400 to-sky-300 transition-[width] duration-150" style={{ width: `${Math.round(exportState.progress * 100)}%` }} /></div>
+        </div> : null}
+        {exportState.status === 'done' ? <p role="status" className="mt-3 text-[11px] text-turf-200" data-video-export-done="">{t('Video downloaded:')} {videoMessage || exportState.filename}</p> : null}
+        {videoError ? <p role="alert" className="mt-3 rounded-lg border border-red-400/25 bg-red-400/[0.06] p-2.5 text-[11px] text-red-200" data-video-export-error="">{videoError}</p> : null}
+      </Card>
+      <Card id="performance-review-player" className="min-w-0 p-4 sm:p-5" data-performance-3d-review="">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+          <SectionHeader eyebrow="Saved scenario review" title="Review the 3D run" headingLevel="h2" description="Replay the saved simulation frame by frame using the original lineup and tactical drawing snapshot." />
+          <label className="min-w-[220px] flex-1 text-[11px] font-semibold text-ink-muted sm:max-w-sm">Saved run
+            <select aria-label="Saved simulation for 3D review" className={inputClass()} value={reviewScenarioId} onChange={(event) => setReviewScenarioId(event.target.value)}>
+              {runs.map(({ scenario }) => <option key={scenario.id} value={scenario.id}>{scenario.name} · {scenario.workspace.format}</option>)}
+            </select>
+          </label>
+        </div>
+        {reviewRun ? (
+          <EmbeddedPerformancePlayer
+            key={reviewRun.scenario.id}
+            run={reviewRun.run}
+            scenario={reviewRun.scenario}
+            squads={squads}
+            camera={reviewCamera}
+            onCameraChange={setReviewCamera}
+            overrideFrameIndex={exportState.status === 'exporting' && exportState.runId === reviewRun.scenario.id ? exportFrameIndex : null}
+          />
+        ) : <InlineEmpty text="This saved run has no reviewable frames." />}
+      </Card>
       <section><SectionHeader eyebrow="Saved run totals" title="Passing, zones and workload" headingLevel="h2" description="Every value is aggregated from completed, reproducible runs saved in this browser. These are simulation outputs, not observed match statistics." /><div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><MetricCard icon={Goal} title="Pass completion" value={totals.completionPercent === null ? 'No attempts' : `${totals.completionPercent.toFixed(1)}%`} detail={`${totals.completedPasses} completed of ${totals.attemptedPasses} attempts`} source="From simulation runs" /><MetricCard icon={Route} title="Drawn-zone entries" value={String(totals.zoneEntries)} detail={`${zoneRows.length} referenced zone${zoneRows.length === 1 ? '' : 's'}`} source="From simulation run events" /><MetricCard icon={Footprints} title="Player distance" value={`${totals.totalPlayerDistanceMeters.toFixed(1)} m`} detail={`Across ${totals.runCount} completed run${totals.runCount === 1 ? '' : 's'}`} source="From simulation run frames" /><MetricCard icon={Activity} title="Possession" value={`${(totals.bySide.home.possessionSeconds + totals.bySide.away.possessionSeconds).toFixed(1)} s`} detail={`${totals.bySide.home.possessionSeconds.toFixed(1)} s home · ${totals.bySide.away.possessionSeconds.toFixed(1)} s away`} source="From simulation runs" /></div></section>
 
       <div className="grid min-w-0 gap-5 xl:grid-cols-2"><Card className="min-w-0 p-5 sm:p-6"><SectionHeader eyebrow="Event evidence" title="Drawn-zone activity" headingLevel="h2" description="Entries reference the coach's saved zone drawing ID. Zones with no event are not presented as occupied." />{zoneRows.length ? <ul className="mt-3 divide-y divide-line/70">{zoneRows.map((row) => <li key={row.key} className="flex items-center justify-between gap-3 py-3.5"><div className="min-w-0"><p className="truncate text-[13px] font-semibold text-ink">{row.label}</p><p className="mt-1 text-[11.5px] text-ink-subtle">{row.runCount} run{row.runCount === 1 ? '' : 's'} · drawing {row.drawingId}</p></div><div className="text-right"><p className="font-mono text-base text-ink">{row.entries}</p><Badge size="sm" tone="neutral">Simulation events</Badge></div></li>)}</ul> : <InlineEmpty text="Completed runs contain no entries into saved tactical or pressing zones." />}</Card>

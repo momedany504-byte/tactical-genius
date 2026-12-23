@@ -10,6 +10,8 @@ import { useStudioStore } from '@/store'
 interface UseEquipmentDragOptions {
   controlsRef: RefObject<OrbitControlsImpl | null>
   dimensions: PitchDimensions
+  /** Optional override used by Simulation Mode keyframe editing. */
+  onMove?: (equipmentId: EntityId, point: NormalizedPoint) => void
 }
 
 export interface EquipmentDragController {
@@ -22,9 +24,13 @@ export interface EquipmentDragController {
  * token drag contract: orbit controls pause immediately, moves are throttled
  * to animation frames and each gesture is one undoable history group.
  */
-export function useEquipmentDrag({ controlsRef, dimensions }: UseEquipmentDragOptions): EquipmentDragController {
+export function useEquipmentDrag({ controlsRef, dimensions, onMove }: UseEquipmentDragOptions): EquipmentDragController {
   const gl = useThree((state) => state.gl)
   const camera = useThree((state) => state.camera)
+  const move = useCallback((id: EntityId, point: NormalizedPoint) => {
+    if (onMove) onMove(id, point)
+    else useStudioStore.getState().moveEquipment(id, point)
+  }, [onMove])
   const draggingRef = useRef(false)
   const cleanupRef = useRef<(() => void) | null>(null)
 
@@ -67,7 +73,7 @@ export function useEquipmentDrag({ controlsRef, dimensions }: UseEquipmentDragOp
       if (!pending) return
       const point = pending
       pending = null
-      useStudioStore.getState().moveEquipment(equipmentId, point)
+      move(equipmentId, point)
     }
 
     const handleMove = (event: PointerEvent) => {
@@ -98,7 +104,7 @@ export function useEquipmentDrag({ controlsRef, dimensions }: UseEquipmentDragOp
       if (pending && !cancelled) {
         const point = pending
         pending = null
-        useStudioStore.getState().moveEquipment(equipmentId, point)
+        move(equipmentId, point)
       }
       window.removeEventListener('pointermove', handleMove)
       window.removeEventListener('pointerup', finish)
@@ -130,7 +136,7 @@ export function useEquipmentDrag({ controlsRef, dimensions }: UseEquipmentDragOp
       if (controls) controls.enabled = useStudioStore.getState().editorTool === 'select'
       draggingRef.current = false
     }
-  }, [camera, controlsRef, dimensions, gl])
+  }, [camera, controlsRef, dimensions, gl, move])
 
   return { startDrag, draggingRef }
 }

@@ -13,6 +13,7 @@ import type { DrawingInput, EditorTool } from '@/domain/drawing'
 import { createId, nowIso } from '@/lib/id'
 import { replaceActiveWorkspace } from './studioState'
 import type { StudioState } from './studioState'
+import { isSimulationEditing, moveSimulationEquipment, rotateSimulationEquipment, setBallWithSnap } from './simulationState'
 
 export interface EditorActions {
   setEditorTool: (tool: EditorTool) => void
@@ -26,6 +27,8 @@ export interface EditorActions {
   addEquipment: (type: EquipmentType, point?: NormalizedPoint) => EntityId | null
   moveEquipment: (id: EntityId, point: NormalizedPoint) => boolean
   rotateEquipment: (id: EntityId, rotation: number) => boolean
+  /** Places the ball (with Smart Ball Snap when enabled) in the base board or active keyframe. */
+  setBallPosition: (point: NormalizedPoint) => boolean
   setEquipmentColor: (id: EntityId, color: string) => boolean
   deleteEquipment: (id?: EntityId) => void
   clearEquipment: () => void
@@ -127,6 +130,12 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
     },
     moveEquipment: (id, point) => {
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false
+      if (isSimulationEditing(get())) {
+        const next = moveSimulationEquipment(get(), id, point)
+        if (next === get()) return false
+        set(next)
+        return true
+      }
       const target = clampToPitch(point)
       let changed = false
       equipment((items) => {
@@ -141,6 +150,12 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
     },
     rotateEquipment: (id, rotation) => {
       if (!Number.isFinite(rotation)) return false
+      if (isSimulationEditing(get())) {
+        const next = rotateSimulationEquipment(get(), id, rotation)
+        if (next === get()) return false
+        set(next)
+        return true
+      }
       const nextRotation = normalizeRotation(rotation)
       let changed = false
       equipment((items) => {
@@ -150,6 +165,13 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
         return items.map((item) => item.id === id ? { ...item, rotation: nextRotation } : item)
       })
       return changed
+    },
+    setBallPosition: (point) => {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false
+      const state = get()
+      const result = setBallWithSnap(state, point, state.smartBallSnap)
+      set(result.state)
+      return true
     },
     setEquipmentColor: (id, color) => {
       if (!EQUIPMENT_COLOR_PATTERN.test(color)) return false
