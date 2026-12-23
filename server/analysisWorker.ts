@@ -11,6 +11,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { buildTacticalAnalysisMessages } from './analysisPrompt.js'
 import {
+  ProviderRequestError,
   buildProviderRegistry,
   requestProviderAnalysis,
   sanitizeProviderError,
@@ -45,6 +46,8 @@ export interface ProcessQueueSummary {
 }
 
 export const PROVIDER_COOLDOWN_MS = 60_000
+/** Billing/account errors (HTTP 402) will not clear on their own, so skip that provider for a day. */
+export const PROVIDER_BILLING_COOLDOWN_MS = 24 * 60 * 60 * 1000
 
 const MAX_CLAIM_ATTEMPTS = 4
 const JOB_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/
@@ -203,14 +206,14 @@ export async function processNextAnalysisJob(
     /* Fail open to the configured providers when health data is unavailable. */
   }
 
-  const recordHealth = async (provider: ProviderName, healthy: boolean, error?: string): Promise<void> => {
+  const recordHealth = async (provider: ProviderName, healthy: boolean, error?: string, cooldownMs = PROVIDER_COOLDOWN_MS): Promise<void> => {
     const timestamp = new Date().toISOString()
     const body = healthy
       ? { provider_name: provider, status: 'active', cooldown_until: null, last_error: null, updated_at: timestamp }
       : {
           provider_name: provider,
           status: 'cooldown',
-          cooldown_until: new Date(Date.now() + PROVIDER_COOLDOWN_MS).toISOString(),
+          cooldown_until: new Date(Date.now() + cooldownMs).toISOString(),
           last_error: error ?? 'Provider failed.',
           updated_at: timestamp,
         }
@@ -238,7 +241,8 @@ export async function processNextAnalysisJob(
     return { processed: 1, job_id: jobId, status: 'failed', provider_used: null, error }
   }
 
-  // 3. Try each eligible provider, cooling down failures for 60 seconds.
+  // 3. Try each eligible provider, cooling down failures for 60 seconds
+  // (24 hours for HTTP 402 billing errors, which cannot resolve on retry).
   const failures: string[] = []
   let attempted = 0
   for (const provider of registry) {
@@ -254,8 +258,11 @@ export async function processNextAnalysisJob(
     } catch (error) {
       const secrets = [provider.apiKey, serviceKey, env.CRON_SECRET ?? '']
       const detail = sanitizeProviderError(error instanceof Error ? error.message : 'Provider request failed.', secrets)
+      const cooldownMs = error instanceof ProviderRequestError && error.status === 402
+        ? PROVIDER_BILLING_COOLDOWN_MS
+        : PROVIDER_COOLDOWN_MS
       failures.push(`${provider.name}: ${detail}`)
-      await recordHealth(provider.name, false, detail)
+      await recordHealth(provider.name, false, detail, cooldownMs)
       continue
     }
     await recordHealth(provider.name, true)

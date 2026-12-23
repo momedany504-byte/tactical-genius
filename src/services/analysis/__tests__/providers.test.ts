@@ -55,8 +55,8 @@ describe('analysis provider registry', () => {
       'gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'github', 'cloudflare',
     ])
     expect(registry.map((item) => item.model)).toEqual([
-      'gemini-2.5-flash-lite',
-      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'gemini-3.5-flash-lite',
+      'openai/gpt-oss-120b',
       'llama-3.3-70b',
       'mistral-small-latest',
       'openrouter/free',
@@ -74,6 +74,16 @@ describe('analysis provider registry', () => {
     expect(registry.find((item) => item.name === 'github')?.endpoint).toBe('https://models.github.ai/inference/chat/completions')
     expect(registry.find((item) => item.name === 'cloudflare')?.endpoint).toBe('https://api.cloudflare.com/client/v4/accounts/cf-account/ai/v1/chat/completions')
     expect(registry.filter((item) => !item.supportsJsonObject).map((item) => item.name)).toEqual(['cloudflare'])
+  })
+
+  it('always tries Gemini before other configured providers', () => {
+    expect(buildProviderRegistry({
+      GROQ_API_KEY: 'groq-key',
+      MISTRAL_API_KEY: 'mistral-key',
+      OPENROUTER_API_KEY: 'openrouter-key',
+      GEMINI_API_KEY: 'gemini-key',
+    }).map((item) => item.name)).toEqual(['gemini', 'groq', 'mistral', 'openrouter'])
+    expect(buildProviderRegistry({ GROQ_API_KEY: 'groq-key' }).map((item) => item.name)).toEqual(['groq'])
   })
 
   it('respects optional per-provider model overrides', () => {
@@ -154,6 +164,16 @@ describe('provider HTTP adapter', () => {
     const serverError = await requestProviderAnalysis(provider(), MESSAGES, serverFetcher as unknown as typeof fetch).catch((reason: unknown) => reason)
     expect((serverError as ProviderRequestError).status).toBe(503)
     expect((serverError as ProviderRequestError).rateLimited).toBe(false)
+
+    const billingFetcher = vi.fn(async () => Response.json({ error: 'billing_no_api_budget_configured' }, { status: 402 }))
+    const billingError = await requestProviderAnalysis(provider({ name: 'mistral' }), MESSAGES, billingFetcher as unknown as typeof fetch)
+      .catch((reason: unknown) => reason) as ProviderRequestError
+    expect(billingError).toBeInstanceOf(ProviderRequestError)
+    expect(billingError.provider).toBe('mistral')
+    expect(billingError.status).toBe(402)
+    expect(billingError.rateLimited).toBe(false)
+    expect(billingError.message).toContain('HTTP 402')
+    expect(billingError.message).toContain('billing_no_api_budget_configured')
   })
 
   it('rejects invalid provider output, missing content, non-JSON responses and network failures', async () => {

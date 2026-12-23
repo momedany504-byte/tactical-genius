@@ -72,7 +72,7 @@ export function buildProviderRegistry(env: ProviderEnvironment): ProviderDefinit
       name: 'gemini',
       endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
       apiKey: geminiKey,
-      model: read(env.GEMINI_MODEL) || 'gemini-2.5-flash-lite',
+      model: read(env.GEMINI_MODEL) || 'gemini-3.5-flash-lite',
       supportsJsonObject: true,
     })
   }
@@ -83,7 +83,7 @@ export function buildProviderRegistry(env: ProviderEnvironment): ProviderDefinit
       name: 'groq',
       endpoint: 'https://api.groq.com/openai/v1/chat/completions',
       apiKey: groqKey,
-      model: read(env.GROQ_MODEL) || 'meta-llama/llama-4-scout-17b-16e-instruct',
+      model: read(env.GROQ_MODEL) || 'openai/gpt-oss-120b',
       supportsJsonObject: true,
     })
   }

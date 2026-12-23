@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  PROVIDER_BILLING_COOLDOWN_MS,
   PROVIDER_COOLDOWN_MS,
   handleProcessQueueRequest,
   isWorkerAuthorized,
@@ -13,6 +14,8 @@ const WORKER_URL = 'https://app.example.test/api/worker/process-queue'
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
+const MISTRAL_URL = 'https://api.mistral.ai/v1/chat/completions'
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 
 interface RecordedCall {
   url: string
@@ -314,7 +317,7 @@ describe('queue worker job processing', () => {
       response_format: { type: string }
       messages: Array<{ role: string; content: string }>
     }
-    expect(geminiBody.model).toBe('gemini-2.5-flash-lite')
+    expect(geminiBody.model).toBe('gemini-3.5-flash-lite')
     expect(geminiBody.temperature).toBe(0.2)
     expect(geminiBody.stream).toBe(false)
     expect(geminiBody.response_format).toEqual({ type: 'json_object' })
@@ -410,6 +413,61 @@ describe('queue worker job processing', () => {
     const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
     expect(queueUpdate).toHaveLength(1)
     expect(queueUpdate[0]?.body).toMatchObject({ status: 'failed', error_message: summary.error })
+  })
+
+  it('puts HTTP 402 billing failures on a long cooldown and skips that provider on later jobs', async () => {
+    const env = fullEnv({
+      GEMINI_API_KEY: undefined,
+      GROQ_API_KEY: undefined,
+      CEREBRAS_API_KEY: undefined,
+      MISTRAL_API_KEY: 'mistral-key',
+      OPENROUTER_API_KEY: 'openrouter-key',
+    })
+    const startedAt = Date.now()
+    const first = createBackend({
+      provider: (url) => {
+        if (url === MISTRAL_URL) return Response.json({ message: 'billing_no_api_budget_configured' }, { status: 402 })
+        if (url === OPENROUTER_URL) return chatResponse()
+        return new Response('unexpected provider', { status: 500 })
+      },
+    })
+    const summary = await processNextAnalysisJob(env, asFetch(first))
+    expect(summary).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'openrouter' })
+    expect(callsTo(first.calls, (call) => call.url === MISTRAL_URL || call.url === OPENROUTER_URL).map((call) => call.url))
+      .toEqual([MISTRAL_URL, OPENROUTER_URL])
+
+    const healthWrites = callsTo(first.calls, (call) => call.method === 'POST' && call.url.includes('/rest/v1/provider_health'))
+    const mistralHealth = healthWrites.find((call) => (call.body as { provider_name?: string }).provider_name === 'mistral')?.body as
+      | { status: string; cooldown_until: string; last_error: string }
+      | undefined
+    expect(mistralHealth?.status).toBe('cooldown')
+    expect(mistralHealth?.last_error).toContain('HTTP 402')
+    expect(mistralHealth?.last_error).toContain('billing_no_api_budget_configured')
+    const cooldownMs = Date.parse(mistralHealth?.cooldown_until ?? '') - startedAt
+    expect(cooldownMs).toBeGreaterThanOrEqual(PROVIDER_BILLING_COOLDOWN_MS - 2000)
+    expect(cooldownMs).toBeLessThanOrEqual(PROVIDER_BILLING_COOLDOWN_MS + 5000)
+    expect(cooldownMs).toBeGreaterThan(PROVIDER_COOLDOWN_MS * 10)
+
+    const later = createBackend({
+      health: [
+        {
+          provider_name: 'mistral',
+          status: 'cooldown',
+          cooldown_until: new Date(Date.now() + PROVIDER_BILLING_COOLDOWN_MS).toISOString(),
+        },
+      ],
+      provider: (url) => {
+        if (url === MISTRAL_URL) return new Response('should not be called', { status: 500 })
+        if (url === OPENROUTER_URL) return chatResponse()
+        return new Response('unexpected provider', { status: 500 })
+      },
+    })
+    const second = await processNextAnalysisJob(env, asFetch(later))
+    expect(second).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'openrouter' })
+    expect(callsTo(later.calls, (call) => call.url === MISTRAL_URL)).toHaveLength(0)
+    expect(callsTo(later.calls, (call) => call.url === OPENROUTER_URL)).toHaveLength(1)
+    const laterHealthWrites = callsTo(later.calls, (call) => call.method === 'POST' && call.url.includes('/rest/v1/provider_health'))
+    expect(laterHealthWrites.map((call) => (call.body as { provider_name?: string }).provider_name)).toEqual(['openrouter'])
   })
 
   it('defers the job back to pending when every configured provider is cooling down', async () => {
