@@ -24,7 +24,7 @@ export class CloudClientError extends Error {
   constructor(message: string, code: CloudClientError['code'] = 'server') { super(message); this.code = code }
 }
 
-async function activeSession(): Promise<CloudSession> {
+export async function activeSession(): Promise<CloudSession> {
   const session = readCloudSession()
   if (!session) throw new CloudClientError('Sign in to use cloud workspaces.', 'unauthorized')
   if (!session.expires_at || session.expires_at * 1000 > Date.now() + 60_000) return session

@@ -76,10 +76,13 @@ vi.mock('@supabase/realtime-js', () => {
 })
 
 import {
+  ANALYSIS_JOB_POLL_INTERVAL_MS,
   canUseAnalysisRealtime,
+  fetchAnalysisJob,
   fetchAnalysisJobRow,
   parseAnalysisQueueRow,
   subscribeToAnalysisJob,
+  watchAnalysisJob,
 } from '../realtime'
 
 const SESSION = {
@@ -130,6 +133,7 @@ describe('analysis queue realtime transport', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
   })
@@ -242,6 +246,146 @@ describe('analysis queue realtime transport', () => {
     await flush()
     expect(client.disconnected).toBe(true)
     expect(client.channels).toHaveLength(1)
+  })
+
+  it('refreshes an expiring session before polling so job reads use the new bearer token', async () => {
+    storage.set('tg:cloud-session:v1', JSON.stringify({ ...SESSION, access_token: 'old-token', expires_at: 1 }))
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/auth/v1/token?grant_type=refresh_token')) {
+        return Response.json({
+          access_token: 'fresh-token',
+          refresh_token: 'fresh-refresh',
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          user: { id: 'user-1', email: 'coach@example.test' },
+        })
+      }
+      return Response.json([ROW])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(fetchAnalysisJob('job-1')).resolves.toEqual(ROW)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const [authUrl, authInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(authUrl).toBe('https://supabase.example.test/auth/v1/token?grant_type=refresh_token')
+    expect(String(authInit.body)).toContain('refresh-token')
+    const [jobUrl, jobInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
+    expect(jobUrl).toBe('https://supabase.example.test/rest/v1/analysis_queue?id=eq.job-1&select=*')
+    expect((jobInit.headers as Record<string, string>).authorization).toBe('Bearer fresh-token')
+  })
+
+  it('polls immediately and every 2.5 s after Realtime subscribes, then stops and unsubscribes on completion', async () => {
+    vi.useFakeTimers()
+    storage.set('tg:cloud-session:v1', JSON.stringify(SESSION))
+    const rows = [
+      { ...ROW, status: 'pending', result: null, provider_used: null },
+      { ...ROW, status: 'processing', result: null, provider_used: null },
+      ROW,
+    ]
+    const fetchMock = vi.fn(async () => Response.json([rows.shift() ?? ROW]))
+    vi.stubGlobal('fetch', fetchMock)
+    const onRow = vi.fn()
+    const onSubscribed = vi.fn()
+    const stop = watchAnalysisJob('job-1', { onRow, onSubscribed })
+
+    expect(ANALYSIS_JOB_POLL_INTERVAL_MS).toBe(2500)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(onRow).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'job-1', status: 'pending' }))
+
+    const client = mockState.clients[0]!
+    const channel = client.channels[0]!
+    channel.statusCallback?.('SUBSCRIBED')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onSubscribed).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(onRow).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'processing' }))
+    expect(channel.removed).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(ANALYSIS_JOB_POLL_INTERVAL_MS)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(onRow).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'completed', provider_used: 'groq' }))
+    expect(channel.removed).toBe(true)
+    await flush()
+    expect(client.disconnected).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(ANALYSIS_JOB_POLL_INTERVAL_MS * 4)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(onRow).toHaveBeenCalledTimes(3)
+    stop()
+  })
+
+  it('stops polling immediately when a Realtime update reports completion', async () => {
+    vi.useFakeTimers()
+    storage.set('tg:cloud-session:v1', JSON.stringify(SESSION))
+    const fetchMock = vi.fn(async () => Response.json([{ ...ROW, status: 'pending', result: null, provider_used: null }]))
+    vi.stubGlobal('fetch', fetchMock)
+    const onRow = vi.fn()
+    const stop = watchAnalysisJob('job-1', { onRow })
+    await vi.advanceTimersByTimeAsync(0)
+    await flush()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const client = mockState.clients[0]!
+    const channel = client.channels[0]!
+    expect(channel.removed).toBe(false)
+
+    channel.handlers[0]!.callback({ new: ROW })
+    expect(onRow).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'completed', provider_used: 'groq' }))
+    expect(channel.removed).toBe(true)
+    await flush()
+    expect(client.disconnected).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(ANALYSIS_JOB_POLL_INTERVAL_MS * 3)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(onRow).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('stops polling and unsubscribes when a poll returns failed, and keeps polling through transient errors until cleanup', async () => {
+    vi.useFakeTimers()
+    storage.set('tg:cloud-session:v1', JSON.stringify(SESSION))
+    const outcomes: Array<() => Promise<Response>> = [
+      async () => { throw new Error('offline') },
+      async () => Response.json([{ ...ROW, status: 'pending', result: null, provider_used: null }]),
+      async () => Response.json([{ ...ROW, status: 'failed', result: null, provider_used: null, error_message: 'Worker failed.' }]),
+    ]
+    const fetchMock = vi.fn(async () => (outcomes.shift()!)())
+    vi.stubGlobal('fetch', fetchMock)
+    const onRow = vi.fn()
+    const onPollError = vi.fn()
+    watchAnalysisJob('job-1', { onRow, onPollError })
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(onPollError).toHaveBeenCalledTimes(1)
+    expect(onRow).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(ANALYSIS_JOB_POLL_INTERVAL_MS)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(onRow).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'pending' }))
+
+    await vi.advanceTimersByTimeAsync(ANALYSIS_JOB_POLL_INTERVAL_MS)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(onRow).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'failed' }))
+    const client = mockState.clients[0]!
+    expect(client.channels[0]?.removed).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(ANALYSIS_JOB_POLL_INTERVAL_MS * 3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    // A fresh watch stops polling and unsubscribes on caller cleanup (unmount).
+    const secondFetch = vi.fn(async () => Response.json([{ ...ROW, status: 'pending', result: null, provider_used: null }]))
+    vi.stubGlobal('fetch', secondFetch)
+    const secondOnRow = vi.fn()
+    const stop = watchAnalysisJob('job-2', { onRow: secondOnRow })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(secondFetch).toHaveBeenCalledTimes(1)
+    const secondClient = mockState.clients[mockState.clients.length - 1]!
+    const secondChannel = secondClient.channels[0]!
+    stop()
+    expect(secondChannel.removed).toBe(true)
+    await vi.advanceTimersByTimeAsync(ANALYSIS_JOB_POLL_INTERVAL_MS * 3)
+    expect(secondFetch).toHaveBeenCalledTimes(1)
+    expect(secondOnRow).toHaveBeenCalledTimes(1)
   })
 
   it('offers the polling fallback when Realtime authentication fails and drops late events after cleanup', async () => {

@@ -16,7 +16,9 @@ public.analysis_queue  (status = pending -> processing -> completed | failed)
          (temperature 0.2, strict JSON contract, 60 s cooldown per failing provider in provider_health)
 
 Browser subscribes to UPDATE events for its specific analysis_queue row via Supabase Realtime,
-with a lightweight polling fallback, validates the result, stores it in browser history and renders it.
+and also polls that row immediately and every 2.5 s while it is pending/processing; once it is
+completed/failed polling stops and the channel is removed. The result is validated, stored in
+browser history and rendered.
 ```
 
 Provider credentials stay in server-side environment variables. No provider key is ever exposed to the browser or bundled by Vite.
@@ -172,8 +174,8 @@ The worker validates the provider response with `validateTacticalAnalysisOutput`
   2. Analyzing Principles of Play: in possession, pressing and transitions
   3. Tracking off-ball movements and gaps
   4. Formulating exact per-player tactical adjustments
-- It subscribes to the specific row with `subscribeToAnalysisJob` (`src/services/analysis/realtime.ts`): a `postgres_changes` listener on `public.analysis_queue` filtered by `id=eq.<job_id>`. A polling fallback (`fetchAnalysisJobRow`, first read after 4.5 s, then every 4 s) covers environments where the socket is unavailable.
-- On `completed`, the result is validated (`validateQueuedAnalysisResult`), saved to scoped browser history (`analysisHistoryV2Key`, max 20 entries) and rendered in `data-user-content` with the requested text direction. Sections: Executive Summary, Principles of Play (in possession / out of possession / transitions), Strengths and Gaps, Player-by-Player Movements, Actionable Tactical Solutions.
+- It watches the specific row with `watchAnalysisJob` (`src/services/analysis/realtime.ts`): `subscribeToAnalysisJob` opens a `postgres_changes` listener on `public.analysis_queue` filtered by `id=eq.<job_id>`, while an independent polling loop calls `fetchAnalysisJob` immediately and then every 2.5 s (`ANALYSIS_JOB_POLL_INTERVAL_MS`). Polling is never disabled by a successful Realtime subscription, survives transient poll failures and Realtime errors, and refreshes a near-expiry Supabase session before reading. Once the row is `completed` or `failed` (or the component unmounts), the timer is cleared, any in-flight request is aborted and the Realtime channel is removed immediately before the terminal row is delivered; late events after cleanup are ignored.
+- On `completed`, `buildQueuedAnalysisResult` validates the stored schema-version-2 result and `updated_at` timestamp into a `QueuedAnalysisResult` (`validateQueuedAnalysisResult`), which is saved to scoped browser history (`analysisHistoryV2Key`, max 20 entries) and rendered in `data-user-content` with the requested text direction. Sections: Executive Summary, Principles of Play (in possession / out of possession / transitions), Strengths and Gaps, Player-by-Player Movements, Actionable Tactical Solutions.
 - On `failed`, a localized retry message is shown. Quota (429) and in-progress (409) server messages are shown as returned by `/api/analyze`; client error codes (`not-configured`, `network`, `invalid`, `unauthorized`, etc.) map to localized messages in `src/services/localization.ts`.
 - Legacy schema-version-1 history (`tg:analysis-history:v1`) is left untouched; the Operations Room reads and writes only the v2 `QueuedAnalysisResult` history.
 

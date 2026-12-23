@@ -25,7 +25,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { MATCH_FORMATS, TACTICAL_ANALYSIS_SCHEMA_VERSION, validateTacticalAnalysisOutput } from '@/domain'
+import { MATCH_FORMATS } from '@/domain'
 import type { AnalysisQueueRow, QueuedAnalysisResult } from '@/domain'
 import type {
   AnalysisPrinciplesInPossession,
@@ -44,7 +44,8 @@ import {
 import { computeLocalGeometricMetrics } from '@/services/analysis/metrics'
 import type { LocalGeometricMetrics, TeamGeometricMetrics } from '@/services/analysis/metrics'
 import { buildAnalysisPayload, linkedTeamPrinciples } from '@/services/analysis/payload'
-import { fetchAnalysisJobRow, subscribeToAnalysisJob } from '@/services/analysis/realtime'
+import { watchAnalysisJob } from '@/services/analysis/realtime'
+import { buildQueuedAnalysisResult } from '@/services/analysis/validation'
 import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
 import { useLanguage } from '@/services/localization'
 import { selectActiveFormat, selectActiveWorkspace, useStudioStore } from '@/store'
@@ -70,9 +71,6 @@ const PROGRESS_WIDTH: Record<number, string> = {
   3: 'w-[74%]',
   4: 'w-[92%]',
 }
-
-const INITIAL_POLL_DELAY_MS = 4500
-const POLL_INTERVAL_MS = 4000
 
 type DraftMessage = { key?: string; text?: string } | null
 
@@ -164,16 +162,7 @@ export function AnalystPage() {
 
   const settleCompleted = useCallback((row: AnalysisQueueRow, resultLanguage: 'en' | 'ar') => {
     try {
-      const validated = validateTacticalAnalysisOutput(row.result)
-      const rawDate = row.updated_at || row.created_at
-      const createdAt = Number.isFinite(Date.parse(rawDate)) ? rawDate : new Date().toISOString()
-      const record: QueuedAnalysisResult = {
-        schemaVersion: TACTICAL_ANALYSIS_SCHEMA_VERSION,
-        analysisId: row.id,
-        createdAt,
-        provider: row.provider_used?.trim() || 'unknown',
-        result: validated,
-      }
+      const record: QueuedAnalysisResult = buildQueuedAnalysisResult(row)
       setDisplayed({ record, language: resultLanguage })
       saveQueuedAnalysisHistory(record, scope)
       refreshHistory(scopeKey, scope)
@@ -197,54 +186,29 @@ export function AnalystPage() {
     setMessage({ key: 'Analysis could not be completed. Please try again.' })
   }, [])
 
-  // Subscribe to this specific job row through Supabase Realtime and keep a
-  // lightweight one-shot polling fallback in case the socket is unavailable.
+  // Watch this specific job row with both Supabase Realtime and an immediate
+  // 2.5 s polling fallback. The watcher clears polling and removes the channel
+  // immediately when the row reaches completed/failed (and on unmount).
   useEffect(() => {
     if (!activeJob) return
     const { id: jobId, language: jobLanguage } = activeJob
-    let disposed = false
-    let pollTimer: ReturnType<typeof setTimeout> | null = null
-    let unsubscribe: () => void = () => undefined
-
-    const clearPolling = () => {
-      if (pollTimer !== null) {
-        clearTimeout(pollTimer)
-        pollTimer = null
-      }
-    }
-    const stop = () => {
-      disposed = true
-      clearPolling()
-      unsubscribe()
-    }
-    const handleRow = (row: AnalysisQueueRow | null) => {
-      if (disposed || !row) return
-      if (row.status === 'completed') {
-        stop()
-        settleCompleted(row, jobLanguage)
-      } else if (row.status === 'failed') {
-        stop()
-        settleFailed()
-      }
-    }
-    const poll = async () => {
-      if (disposed) return
-      try {
-        const row = await fetchAnalysisJobRow(jobId)
-        handleRow(row)
-      } catch {
-        /* Keep polling; a transient read failure does not stop tracking. */
-      }
-      if (!disposed) pollTimer = setTimeout(() => { void poll() }, POLL_INTERVAL_MS)
-    }
-
-    unsubscribe = subscribeToAnalysisJob(jobId, { onRow: (row) => handleRow(row) })
-    pollTimer = setTimeout(() => { void poll() }, INITIAL_POLL_DELAY_MS)
+    let settled = false
+    const stopWatching = watchAnalysisJob(jobId, {
+      onRow: (row) => {
+        if (settled) return
+        if (row.status === 'completed') {
+          settled = true
+          settleCompleted(row, jobLanguage)
+        } else if (row.status === 'failed') {
+          settled = true
+          settleFailed()
+        }
+      },
+    })
 
     return () => {
-      disposed = true
-      clearPolling()
-      unsubscribe()
+      settled = true
+      stopWatching()
     }
   }, [activeJob, settleCompleted, settleFailed])
 
@@ -600,7 +564,7 @@ function ResultListCard({
   )
 }
 
-function ResultView({ record, language }: { record: QueuedAnalysisResult; language: 'en' | 'ar' }) {
+export function ResultView({ record, language }: { record: QueuedAnalysisResult; language: 'en' | 'ar' }) {
   const { t } = useLanguage()
   const result = record.result
   const formattedDate = (() => {

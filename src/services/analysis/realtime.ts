@@ -2,7 +2,7 @@ import { RealtimeClient } from '@supabase/realtime-js'
 import type { RealtimeChannel } from '@supabase/realtime-js'
 import { isAnalysisJobStatus } from '@/domain'
 import type { AnalysisJobStatus, AnalysisQueueRow } from '@/domain'
-import { readCloudSession } from '@/services/cloud/client'
+import { activeSession, readCloudSession } from '@/services/cloud/client'
 import { getCloudConfig } from '@/services/cloud/config'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -33,11 +33,21 @@ export function canUseAnalysisRealtime(): boolean {
   return Boolean(getCloudConfig() && readCloudSession()?.access_token)
 }
 
-/** One-shot fetch used as a fallback when the Realtime socket is unavailable. */
-export async function fetchAnalysisJobRow(jobId: string, signal?: AbortSignal): Promise<AnalysisQueueRow | null> {
+/**
+ * Reads one queue row for the signed-in caller. The caller's access token is
+ * refreshed first when it is near expiry so a long-running job cannot strand
+ * polling on an expired bearer token.
+ */
+export async function fetchAnalysisJob(jobId: string, signal?: AbortSignal): Promise<AnalysisQueueRow | null> {
   const config = getCloudConfig()
+  if (!config || !readCloudSession()?.access_token) return null
+  try {
+    await activeSession()
+  } catch {
+    /* Fall through to the stored token; a rejected request surfaces below. */
+  }
   const session = readCloudSession()
-  if (!config || !session?.access_token) return null
+  if (!session?.access_token) throw new Error('The analysis status could not be read.')
   const response = await fetch(`${config.url}/rest/v1/analysis_queue?id=eq.${encodeURIComponent(jobId)}&select=*`, {
     headers: { apikey: config.anonKey, authorization: `Bearer ${session.access_token}` },
     cache: 'no-store',
@@ -50,6 +60,9 @@ export async function fetchAnalysisJobRow(jobId: string, signal?: AbortSignal): 
   if (!Array.isArray(body)) return null
   return parseAnalysisQueueRow(body[0])
 }
+
+/** Backwards-compatible alias for the polling read. */
+export const fetchAnalysisJobRow = fetchAnalysisJob
 
 export interface AnalysisJobSubscriptionHandlers {
   onRow: (row: AnalysisQueueRow) => void
@@ -68,13 +81,27 @@ export function subscribeToAnalysisJob(jobId: string, handlers: AnalysisJobSubsc
     handlers.onError?.('Live analysis updates are unavailable; checking for the completed result instead.')
     return () => undefined
   }
-  const client = new RealtimeClient(`${config.url.replace(/^http/, 'ws')}/realtime/v1`, {
-    params: { apikey: config.anonKey },
-    accessToken: async () => readCloudSession()?.access_token ?? null,
-  })
+  let client: RealtimeClient
+  try {
+    client = new RealtimeClient(`${config.url.replace(/^http/, 'ws')}/realtime/v1`, {
+      params: { apikey: config.anonKey },
+      accessToken: async () => readCloudSession()?.access_token ?? null,
+    })
+  } catch {
+    handlers.onError?.('Live analysis updates are unavailable; checking for the completed result instead.')
+    return () => undefined
+  }
   let active = true
   let channel: RealtimeChannel | null = null
-  void client.setAuth(session.access_token).then(() => {
+  let auth: Promise<void>
+  try {
+    auth = client.setAuth(session.access_token)
+  } catch {
+    handlers.onError?.('Live analysis updates are unavailable; checking for the completed result instead.')
+    void client.disconnect().catch(() => undefined)
+    return () => undefined
+  }
+  void auth.then(() => {
     if (!active) return
     const next = client.channel(`analysis-job:${jobId}`, { config: { private: false } })
     channel = next
@@ -104,4 +131,101 @@ export function subscribeToAnalysisJob(jobId: string, handlers: AnalysisJobSubsc
     channel = null
     void (current ? client.removeChannel(current) : Promise.resolve('ok')).catch(() => undefined).finally(() => { void client.disconnect().catch(() => undefined) })
   }
+}
+
+/** Polling cadence while a job is pending or processing. */
+export const ANALYSIS_JOB_POLL_INTERVAL_MS = 2500
+
+export interface AnalysisJobWatchHandlers extends AnalysisJobSubscriptionHandlers {
+  /** Reports a transient polling failure; the watch keeps polling. */
+  onPollError?: () => void
+}
+
+/**
+ * Tracks one analysis job until it reaches a terminal status or the caller
+ * unsubscribes. Realtime is used for low-latency updates, while a polling
+ * fallback starts immediately and repeats every 2.5 seconds even when the
+ * Realtime channel subscribes successfully. On `completed` or `failed` the
+ * polling timer is cleared and the Realtime channel is removed before the
+ * terminal row is delivered, so callers never need to tear the watch down.
+ */
+export function watchAnalysisJob(jobId: string, handlers: AnalysisJobWatchHandlers): () => void {
+  let disposed = false
+  let pollTimer: ReturnType<typeof setTimeout> | null = null
+  let inFlight: AbortController | null = null
+  let unsubscribeRealtime: (() => void) | null = null
+
+  const clearTimer = () => {
+    if (pollTimer !== null) {
+      clearTimeout(pollTimer)
+      pollTimer = null
+    }
+  }
+  const stop = () => {
+    if (disposed) return
+    disposed = true
+    clearTimer()
+    inFlight?.abort()
+    inFlight = null
+    const unsubscribe = unsubscribeRealtime
+    unsubscribeRealtime = null
+    unsubscribe?.()
+  }
+  const handleRow = (row: AnalysisQueueRow | null) => {
+    if (disposed || !row) return
+    if (row.status === 'completed' || row.status === 'failed') {
+      stop()
+      handlers.onRow(row)
+      return
+    }
+    handlers.onRow(row)
+  }
+  const scheduleNextPoll = () => {
+    if (disposed) return
+    clearTimer()
+    pollTimer = setTimeout(() => {
+      pollTimer = null
+      void poll()
+    }, ANALYSIS_JOB_POLL_INTERVAL_MS)
+  }
+  const poll = async () => {
+    if (disposed || inFlight) return
+    const controller = new AbortController()
+    inFlight = controller
+    try {
+      const row = await fetchAnalysisJob(jobId, controller.signal)
+      if (!disposed && inFlight === controller) handleRow(row)
+    } catch {
+      if (!disposed && !controller.signal.aborted) handlers.onPollError?.()
+    } finally {
+      if (inFlight === controller) inFlight = null
+      scheduleNextPoll()
+    }
+  }
+
+  try {
+    unsubscribeRealtime = subscribeToAnalysisJob(jobId, {
+      onRow: handleRow,
+      onError: handlers.onError,
+      onSubscribed: () => {
+        if (disposed) return
+        handlers.onSubscribed?.()
+        // Catch anything that finished between enqueue and the socket opening.
+        void poll()
+      },
+    })
+  } catch {
+    // A Realtime setup failure must never block the polling fallback.
+    unsubscribeRealtime = null
+    handlers.onError?.('Live analysis updates were unavailable; checking for the completed result instead.')
+  }
+  if (disposed) {
+    const unsubscribe = unsubscribeRealtime
+    unsubscribeRealtime = null
+    unsubscribe?.()
+    return stop
+  }
+  // Start immediately, regardless of whether Realtime is available or subscribed.
+  void poll()
+  return stop
 }

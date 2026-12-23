@@ -1,7 +1,7 @@
 import { ANALYSIS_CATEGORIES, ANALYSIS_SCHEMA_VERSION, ANALYSIS_SEVERITIES } from '../../domain/analysis.js'
 import type { AnalysisPayload, AnalysisResult, TacticalFact } from '../../domain/analysis.js'
 import { TACTICAL_ANALYSIS_SCHEMA_VERSION, validateTacticalAnalysisOutput } from '../../domain/analysisQueue.js'
-import type { QueuedAnalysisResult } from '../../domain/analysisQueue.js'
+import type { AnalysisQueueRow, QueuedAnalysisResult } from '../../domain/analysisQueue.js'
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -50,6 +50,21 @@ export function validateQueuedAnalysisResult(value: unknown): QueuedAnalysisResu
     provider: value.provider.trim(),
     result: validateTacticalAnalysisOutput(value.result),
   }
+}
+
+/** Converts a completed analysis_queue row into the validated record rendered and saved by the UI. */
+export function buildQueuedAnalysisResult(
+  row: Pick<AnalysisQueueRow, 'id' | 'provider_used' | 'created_at' | 'updated_at' | 'result'>,
+): QueuedAnalysisResult {
+  const rawDate = row.updated_at || row.created_at
+  const createdAt = Number.isFinite(Date.parse(rawDate)) ? rawDate : new Date().toISOString()
+  return validateQueuedAnalysisResult({
+    schemaVersion: TACTICAL_ANALYSIS_SCHEMA_VERSION,
+    analysisId: row.id,
+    createdAt,
+    provider: row.provider_used?.trim() || 'unknown',
+    result: row.result,
+  })
 }
 
 export function validateTacticalFacts(facts: TacticalFact[]): void {
