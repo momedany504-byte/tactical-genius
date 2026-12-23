@@ -34,6 +34,8 @@ export interface ImmediateWorkerLogger {
 export interface ImmediateQueueProcessingOptions {
   fetcher?: typeof fetch
   logger?: ImmediateWorkerLogger
+  /** Newly enqueued job id to claim before falling back to the pending queue. */
+  jobId?: string
   /** Schedules background work; returns false when no post-response runtime is available. */
   schedule?: (task: Promise<unknown>) => boolean
 }
@@ -77,7 +79,7 @@ export async function triggerImmediateQueueProcessing(
   const logger = options.logger ?? console
   const fetcher = options.fetcher ?? fetch
   const secrets = workerSecrets(env)
-  const workerTask: Promise<ProcessQueueSummary | null> = processNextAnalysisJob(env, fetcher)
+  const workerTask: Promise<ProcessQueueSummary | null> = processNextAnalysisJob(env, fetcher, options.jobId)
     .then((summary) => {
       if (summary.processed === 1 && summary.status === 'failed') {
         logger.error(

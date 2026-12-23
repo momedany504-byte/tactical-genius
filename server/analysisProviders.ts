@@ -160,16 +160,64 @@ export function sanitizeProviderError(message: string, secrets: readonly string[
   return output.slice(0, 400)
 }
 
-/** Parses the JSON object from a provider message, tolerating markdown fences or surrounding prose. */
-export function extractJsonObject(text: string): unknown {
-  const trimmed = text.trim()
+/** Finds balanced top-level `{...}` candidates in arbitrary text, ignoring braces inside JSON strings. */
+function balancedObjectCandidates(text: string): string[] {
   const candidates: string[] = []
-  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
-  if (fenced?.[1]) candidates.push(fenced[1].trim())
+  let cursor = 0
+  while (cursor < text.length) {
+    const start = text.indexOf('{', cursor)
+    if (start < 0) break
+    let depth = 0
+    let inString = false
+    let escaped = false
+    let end = -1
+    for (let index = start; index < text.length; index += 1) {
+      const char = text[index]
+      if (inString) {
+        if (escaped) escaped = false
+        else if (char === '\\') escaped = true
+        else if (char === '"') inString = false
+        continue
+      }
+      if (char === '"') {
+        inString = true
+      } else if (char === '{') {
+        depth += 1
+      } else if (char === '}') {
+        depth -= 1
+        if (depth === 0) {
+          end = index
+          break
+        }
+      }
+    }
+    if (end < 0) {
+      cursor = start + 1
+      continue
+    }
+    candidates.push(text.slice(start, end + 1))
+    cursor = end + 1
+  }
+  return candidates
+}
+
+/**
+ * Parses the JSON object from a provider message, tolerating markdown fences
+ * (including fences wrapped in prose), surrounding text, BOMs and prose braces
+ * before the real outermost `{...}` object.
+ */
+export function extractJsonObject(text: string): unknown {
+  const trimmed = text.replace(/^\uFEFF/, '').trim()
+  const candidates: string[] = []
+  const fence = /```[A-Za-z0-9_-]*\s*([\s\S]*?)```/g
+  for (const match of trimmed.matchAll(fence)) {
+    const content = match[1]?.trim()
+    if (!content) continue
+    candidates.push(content)
+    candidates.push(...balancedObjectCandidates(content))
+  }
   candidates.push(trimmed)
-  const start = trimmed.indexOf('{')
-  const end = trimmed.lastIndexOf('}')
-  if (start >= 0 && end > start) candidates.push(trimmed.slice(start, end + 1))
+  candidates.push(...balancedObjectCandidates(trimmed))
   for (const candidate of candidates) {
     try {
       return JSON.parse(candidate)
@@ -193,6 +241,7 @@ function messageContent(payload: unknown): string {
     if (message && typeof message === 'object' && !Array.isArray(message)) {
       const content = (message as Record<string, unknown>).content
       if (typeof content === 'string') return content
+      if (content && typeof content === 'object' && !Array.isArray(content)) return JSON.stringify(content)
       if (Array.isArray(content)) {
         const joined = content
           .map((part) => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
@@ -203,8 +252,10 @@ function messageContent(payload: unknown): string {
     if (typeof choice.text === 'string') return choice.text
   }
   const result = record.result
-  if (result && typeof result === 'object' && typeof (result as Record<string, unknown>).response === 'string') {
-    return (result as Record<string, unknown>).response as string
+  if (result && typeof result === 'object') {
+    const response = (result as Record<string, unknown>).response
+    if (typeof response === 'string') return response
+    if (response && typeof response === 'object') return JSON.stringify(response)
   }
   if (typeof record.response === 'string') return record.response
   throw new Error('The provider response did not include any message content.')
@@ -257,11 +308,21 @@ export async function requestProviderAnalysis(
     })
   }
 
-  let payload: unknown
+  let rawBody: string
   try {
-    payload = await response.json()
+    rawBody = await response.text()
   } catch {
     throw new ProviderRequestError(provider.name, 'Provider returned a non-JSON response.')
+  }
+  let payload: unknown
+  try {
+    payload = JSON.parse(rawBody)
+  } catch {
+    try {
+      payload = extractJsonObject(rawBody)
+    } catch {
+      throw new ProviderRequestError(provider.name, 'Provider returned a non-JSON response.')
+    }
   }
 
   let content: string

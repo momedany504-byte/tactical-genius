@@ -124,10 +124,47 @@ function readList<T>(value: unknown, path: string, keys: readonly string[], map:
   })
 }
 
+const MOVEMENT_KEYS = ['player_label', 'current_role', 'off_ball_movement', 'trigger', 'exact_adjustment'] as const
+
+/**
+ * Player movements tolerate individual malformed entries from a provider: the
+ * list must still be an array, but non-object items or objects missing required
+ * text fields are dropped so one bad element does not reject a valid analysis.
+ */
+function readPlayerMovements(value: unknown): AnalysisPlayerMovement[] {
+  if (!Array.isArray(value)) throw new Error('player_by_player_movements must be an array.')
+  if (value.length > MAX_LIST) throw new Error('player_by_player_movements has too many entries.')
+  const movements: AnalysisPlayerMovement[] = []
+  for (const item of value) {
+    if (!isRecord(item)) continue
+    const fields: Record<string, string> = {}
+    let valid = true
+    for (const key of MOVEMENT_KEYS) {
+      const raw = item[key]
+      if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > MAX_FIELD) {
+        valid = false
+        break
+      }
+      fields[key] = raw.trim()
+    }
+    if (!valid) continue
+    movements.push({
+      player_label: fields.player_label ?? '',
+      current_role: fields.current_role ?? '',
+      off_ball_movement: fields.off_ball_movement ?? '',
+      trigger: fields.trigger ?? '',
+      exact_adjustment: fields.exact_adjustment ?? '',
+    })
+  }
+  return movements
+}
+
 /**
  * Strictly validates the provider's structured JSON, keeping only the fields
  * defined by the analysis contract. Throws on missing or malformed sections so
- * the worker can fail over to another provider.
+ * the worker can fail over to another provider; malformed individual
+ * `player_by_player_movements` entries are filtered instead of rejecting the
+ * whole analysis.
  */
 export function validateTacticalAnalysisOutput(value: unknown): TacticalAnalysisOutput {
   if (!isRecord(value)) throw new Error('The analysis response must be a JSON object.')
@@ -148,9 +185,7 @@ export function validateTacticalAnalysisOutput(value: unknown): TacticalAnalysis
   const weaknesses_and_gaps = readList<AnalysisWeakness>(value.weaknesses_and_gaps, 'weaknesses_and_gaps', ['title', 'detail', 'vulnerability_zone'], (item) => ({
     title: item.title ?? '', detail: item.detail ?? '', vulnerability_zone: item.vulnerability_zone ?? '',
   }))
-  const player_by_player_movements = readList<AnalysisPlayerMovement>(value.player_by_player_movements, 'player_by_player_movements', ['player_label', 'current_role', 'off_ball_movement', 'trigger', 'exact_adjustment'], (item) => ({
-    player_label: item.player_label ?? '', current_role: item.current_role ?? '', off_ball_movement: item.off_ball_movement ?? '', trigger: item.trigger ?? '', exact_adjustment: item.exact_adjustment ?? '',
-  }))
+  const player_by_player_movements = readPlayerMovements(value.player_by_player_movements)
   const actionable_tactical_solutions = readList<AnalysisTacticalSolution>(value.actionable_tactical_solutions, 'actionable_tactical_solutions', ['problem', 'solution', 'expected_outcome'], (item) => ({
     problem: item.problem ?? '', solution: item.solution ?? '', expected_outcome: item.expected_outcome ?? '',
   }))

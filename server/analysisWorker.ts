@@ -118,12 +118,16 @@ interface ProviderHealthRecord {
 }
 
 /**
- * Claims and processes at most one pending job. Returns `{ processed: 0 }` when
- * the queue is empty or another worker won the claim race.
+ * Claims and processes at most one pending job. When `targetJobId` is supplied
+ * it first tries to claim that exact pending row so a freshly enqueued job is
+ * not stuck behind older pending work; if that row is no longer claimable it
+ * falls back to the normal priority/FIFO queue order. Returns `{ processed: 0 }`
+ * when no pending job can be claimed.
  */
 export async function processNextAnalysisJob(
   env: AnalysisWorkerEnvironment,
   fetcher: typeof fetch = fetch,
+  targetJobId?: string,
 ): Promise<ProcessQueueSummary> {
   const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
@@ -133,8 +137,61 @@ export async function processNextAnalysisJob(
   const queueUrl = (query: string) => `${baseUrl}/rest/v1/analysis_queue?${query}`
   const healthUrl = (query = '') => `${baseUrl}/rest/v1/provider_health${query ? `?${query}` : ''}`
 
-  // 1. Pull the next pending job in priority order and claim it atomically.
+  const failInvalidPayload = async (candidateId: string): Promise<ProcessQueueSummary> => {
+    const failed = await updateQueueJob(fetcher, queueUrl, headers, candidateId, {
+      status: 'failed',
+      error_message: 'The queued analysis payload is invalid.',
+    })
+    if (!failed.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${failed.status}.`)
+    return { processed: 1, job_id: candidateId, status: 'failed', provider_used: null, error: 'The queued analysis payload is invalid.' }
+  }
+
+  const claimCandidate = async (candidateId: string, attempts: number): Promise<ClaimedJob | 'invalid' | null> => {
+    const claimedAt = new Date().toISOString()
+    let claimResponse: Response
+    try {
+      claimResponse = await fetcher(queueUrl(`id=eq.${encodeURIComponent(candidateId)}&status=eq.pending`), {
+        method: 'PATCH',
+        headers: { ...headers, 'content-type': 'application/json', prefer: 'return=representation' },
+        body: JSON.stringify({ status: 'processing', attempts: attempts + 1, updated_at: claimedAt }),
+        cache: 'no-store',
+      })
+    } catch {
+      throw new WorkerStoreError('Queue claim failed.')
+    }
+    if (!claimResponse.ok) throw new WorkerStoreError(`Queue claim failed with HTTP ${claimResponse.status}.`)
+    const claimedRows = await readJsonArray(claimResponse)
+    const claimedRow = claimedRows[0]
+    if (claimedRow === undefined) return null // Another worker claimed this job first.
+    return parseClaimedRow(claimedRow, candidateId) ?? 'invalid'
+  }
+
+  // 1. Claim the freshly enqueued job by id first when the caller provides one,
+  // then fall back to the normal priority/FIFO scan for older pending work.
   let job: ClaimedJob | null = null
+  const targetId = typeof targetJobId === 'string' ? targetJobId.trim() : ''
+  if (JOB_ID_PATTERN.test(targetId)) {
+    let targetResponse: Response
+    try {
+      targetResponse = await fetcher(
+        queueUrl(`select=*&id=eq.${encodeURIComponent(targetId)}&status=eq.pending&limit=1`),
+        { headers, cache: 'no-store' },
+      )
+    } catch {
+      throw new WorkerStoreError('Queue read failed.')
+    }
+    if (!targetResponse.ok) throw new WorkerStoreError(`Queue read failed with HTTP ${targetResponse.status}.`)
+    const targetRows = await readJsonArray(targetResponse)
+    const targetRow = targetRows[0]
+    if (isRecord(targetRow) && targetRow.id === targetId) {
+      const attempts = typeof targetRow.attempts === 'number' && Number.isFinite(targetRow.attempts) ? targetRow.attempts : 0
+      const outcome = await claimCandidate(targetId, attempts)
+      if (outcome === 'invalid') return failInvalidPayload(targetId)
+      if (outcome) job = outcome
+    }
+  }
+
+  // 2. Pull the next pending job in priority order and claim it atomically.
   for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS && !job; attempt += 1) {
     let pendingResponse: Response
     try {
@@ -153,34 +210,11 @@ export async function processNextAnalysisJob(
     }
     const candidateId = candidate.id
     const attempts = typeof candidate.attempts === 'number' && Number.isFinite(candidate.attempts) ? candidate.attempts : 0
-    const claimedAt = new Date().toISOString()
-    let claimResponse: Response
-    try {
-      claimResponse = await fetcher(queueUrl(`id=eq.${encodeURIComponent(candidateId)}&status=eq.pending`), {
-        method: 'PATCH',
-        headers: { ...headers, 'content-type': 'application/json', prefer: 'return=representation' },
-        body: JSON.stringify({ status: 'processing', attempts: attempts + 1, updated_at: claimedAt }),
-        cache: 'no-store',
-      })
-    } catch {
-      throw new WorkerStoreError('Queue claim failed.')
-    }
-    if (!claimResponse.ok) throw new WorkerStoreError(`Queue claim failed with HTTP ${claimResponse.status}.`)
-    const claimedRows = await readJsonArray(claimResponse)
-    const claimedRow = claimedRows[0]
-    if (claimedRow === undefined) continue // Another worker claimed this job first.
-    const parsed = parseClaimedRow(claimedRow, candidateId)
-    if (parsed) {
-      job = parsed
-      break
-    }
+    const outcome = await claimCandidate(candidateId, attempts)
+    if (outcome === null) continue
     // The row has a payload that cannot be analysed; fail it explicitly rather than looping forever.
-    const failed = await updateQueueJob(fetcher, queueUrl, headers, candidateId, {
-      status: 'failed',
-      error_message: 'The queued analysis payload is invalid.',
-    })
-    if (!failed.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${failed.status}.`)
-    return { processed: 1, job_id: candidateId, status: 'failed', provider_used: null, error: 'The queued analysis payload is invalid.' }
+    if (outcome === 'invalid') return failInvalidPayload(candidateId)
+    job = outcome
   }
   if (!job) return { processed: 0 }
 

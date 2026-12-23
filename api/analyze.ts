@@ -52,7 +52,17 @@ export default async function analyze(request: IncomingMessage, response: Server
   // trigger: on Vercel `waitUntil` keeps this function alive after the 202 is
   // sent; runtimes without post-response scheduling await the same pass below.
   if (result.status === 202) {
-    await triggerImmediateQueueProcessing(readAnalysisWorkerEnvironment(process.env))
+    let jobId: string | undefined
+    try {
+      const receipt: unknown = await result.clone().json()
+      if (receipt && typeof receipt === 'object' && !Array.isArray(receipt)) {
+        const value = (receipt as { job_id?: unknown }).job_id
+        if (typeof value === 'string' && value.trim()) jobId = value.trim()
+      }
+    } catch {
+      /* Missing receipt id: the worker falls back to the pending queue order. */
+    }
+    await triggerImmediateQueueProcessing(readAnalysisWorkerEnvironment(process.env), { jobId })
   }
 
   response.statusCode = result.status

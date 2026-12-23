@@ -70,13 +70,51 @@ describe('tactical analysis output schema (v2)', () => {
     notArray.weaknesses_and_gaps = { title: 'x' }
     expect(() => validateTacticalAnalysisOutput(notArray)).toThrow(/array/)
 
-    const badPlayer = clone()
-    badPlayer.player_by_player_movements = [{ player_label: '#9', current_role: 'ST', off_ball_movement: 'Run', trigger: 'Pass' }]
-    expect(() => validateTacticalAnalysisOutput(badPlayer)).toThrow(/exact_adjustment/)
-
     const badSolution = clone()
     badSolution.actionable_tactical_solutions = [{ problem: 'p', solution: 's', expected_outcome: 5 }]
     expect(() => validateTacticalAnalysisOutput(badSolution)).toThrow(/expected_outcome/)
+  })
+
+  it('filters malformed player_by_player_movements entries while keeping valid ones', () => {
+    const raw = clone()
+    const valid = {
+      player_label: '  #9 Ali Hassan (ST)  ',
+      current_role: 'Pressing striker',
+      off_ball_movement: 'Curve the press toward the away left centre-back.',
+      trigger: 'Goalkeeper passes to the left centre-back',
+      exact_adjustment: 'Shift 6 metres toward the left centre-back.',
+    }
+    raw.player_by_player_movements = [
+      1,
+      'not an object',
+      null,
+      ['also', 'not', 'an', 'object'],
+      { player_label: '#9', current_role: 'ST', off_ball_movement: 'Run', trigger: 'Pass' },
+      { ...valid, exact_adjustment: '   ' },
+      { ...valid, trigger: 42 },
+      valid,
+    ]
+    const validated = validateTacticalAnalysisOutput(raw)
+    expect(validated.player_by_player_movements).toEqual([
+      {
+        player_label: '#9 Ali Hassan (ST)',
+        current_role: 'Pressing striker',
+        off_ball_movement: 'Curve the press toward the away left centre-back.',
+        trigger: 'Goalkeeper passes to the left centre-back',
+        exact_adjustment: 'Shift 6 metres toward the left centre-back.',
+      },
+    ])
+    expect(validated.executive_summary).toBe(raw.executive_summary)
+
+    // A list containing only malformed entries normalizes to an empty list instead of rejecting the analysis.
+    const onlyBad = clone()
+    onlyBad.player_by_player_movements = [1, 0, 'bad', null, {}, { player_label: '#9' }]
+    expect(validateTacticalAnalysisOutput(onlyBad).player_by_player_movements).toEqual([])
+
+    // The field itself must still be an array.
+    const notArray = clone()
+    notArray.player_by_player_movements = { player_label: '#9' }
+    expect(() => validateTacticalAnalysisOutput(notArray)).toThrow(/player_by_player_movements must be an array/)
   })
 
   it('enforces size limits on summaries, fields and lists', () => {
