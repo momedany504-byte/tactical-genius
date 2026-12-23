@@ -186,6 +186,50 @@ describe('queue worker HTTP contract', () => {
     expect(isWorkerAuthorized(new Request(WORKER_URL, { headers: { 'x-cron-secret': 'expected' } }), {})).toBe(false)
   })
 
+  it('returns HTTP 200 and persists completed status with the provider result', async () => {
+    const output = makeTacticalOutput()
+    const backend = createBackend({ provider: () => chatResponse(output) })
+    const response = await handleProcessQueueRequest(
+      new Request(WORKER_URL, { method: 'POST', headers: { authorization: 'Bearer cron-secret' } }),
+      fullEnv(),
+      asFetch(backend),
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'gemini' })
+    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
+    expect(queueUpdate).toHaveLength(1)
+    expect(queueUpdate[0]?.url).toBe(`${BASE}/rest/v1/analysis_queue?id=eq.job-1`)
+    expect(queueUpdate[0]?.body).toMatchObject({
+      status: 'completed',
+      result: output,
+      provider_used: 'gemini',
+      error_message: null,
+    })
+  })
+
+  it('returns HTTP 200 and persists failed status when every provider fails', async () => {
+    const backend = createBackend({
+      provider: (url) => {
+        if (url === GEMINI_URL) return new Response('gemini failure', { status: 500 })
+        if (url === GROQ_URL) return new Response('groq failure', { status: 429 })
+        return new Response('unexpected provider', { status: 500 })
+      },
+    })
+    const response = await handleProcessQueueRequest(
+      new Request(WORKER_URL, { method: 'POST', headers: { authorization: 'Bearer cron-secret' } }),
+      fullEnv(),
+      asFetch(backend),
+    )
+    expect(response.status).toBe(200)
+    const body = await response.json() as { processed: number; job_id: string; status: string; provider_used: null; error: string }
+    expect(body).toMatchObject({ processed: 1, job_id: 'job-1', status: 'failed', provider_used: null })
+    expect(body.error).toContain('All analysis providers failed.')
+    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
+    expect(queueUpdate).toHaveLength(1)
+    expect(queueUpdate[0]?.url).toBe(`${BASE}/rest/v1/analysis_queue?id=eq.job-1`)
+    expect(queueUpdate[0]?.body).toMatchObject({ status: 'failed', error_message: body.error })
+  })
+
   it('maps store errors to 502 without leaking secrets', async () => {
     const backend = createBackend({ failPendingStatus: 500 })
     const response = await handleProcessQueueRequest(

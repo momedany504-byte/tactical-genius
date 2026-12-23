@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { handleProcessQueueRequest } from '../../server/analysisWorker.js'
+import { readAnalysisWorkerEnvironment } from '../../server/analysisWorkerEnvironment.js'
 
 export const config = { api: { bodyParser: false } }
 
@@ -19,26 +20,7 @@ export default async function processQueue(request: IncomingMessage, response: S
 
   const result = await handleProcessQueueRequest(
     webRequest,
-    {
-      CRON_SECRET: process.env.CRON_SECRET,
-      SUPABASE_URL: process.env.SUPABASE_URL,
-      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
-      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
-      GEMINI_MODEL: process.env.GEMINI_MODEL,
-      GROQ_API_KEY: process.env.GROQ_API_KEY,
-      GROQ_MODEL: process.env.GROQ_MODEL,
-      CEREBRAS_API_KEY: process.env.CEREBRAS_API_KEY,
-      CEREBRAS_MODEL: process.env.CEREBRAS_MODEL,
-      MISTRAL_API_KEY: process.env.MISTRAL_API_KEY,
-      MISTRAL_MODEL: process.env.MISTRAL_MODEL,
-      OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
-      OPENROUTER_MODEL: process.env.OPENROUTER_MODEL,
-      GITHUB_MODELS_TOKEN: process.env.GITHUB_MODELS_TOKEN,
-      GITHUB_MODELS_MODEL: process.env.GITHUB_MODELS_MODEL,
-      CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID,
-      CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN,
-      CLOUDFLARE_MODEL: process.env.CLOUDFLARE_MODEL,
-    },
+    readAnalysisWorkerEnvironment(process.env),
     fetch,
   )
 

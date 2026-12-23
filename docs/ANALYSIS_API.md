@@ -1,14 +1,16 @@
 # Tactical Operations Room API (async analysis queue)
 
-The Tactical Operations Room uses a zero-cost, non-cached, high-concurrency **asynchronous queue** instead of holding a serverless request open while an AI provider thinks. The browser enqueues a version-1 `AnalysisPayload`, receives a `job_id` in milliseconds, and renders the completed structured analysis when its own `analysis_queue` row changes.
+The Tactical Operations Room uses a zero-cost, non-cached, high-concurrency **asynchronous queue**. The browser enqueues a version-1 `AnalysisPayload`, receives a `job_id`, and renders the completed structured analysis when its own `analysis_queue` row changes. `/api/analyze` also triggers one worker pass immediately after insert, so jobs never wait for a frequent cron.
 
 ```
 Browser (AnalystPage)
-  |  POST /api/analyze  (Supabase access token)            -> 202 { job_id, remaining_today } (~50 ms)
+  |  POST /api/analyze  (Supabase access token)            -> 202 { job_id, remaining_today }
+  |                                                           + immediate one-pass worker trigger
+  |                                                             (waitUntil on Vercel, inline elsewhere)
   v
 public.analysis_queue  (status = pending -> processing -> completed | failed)
   ^
-  |  GET/POST /api/worker/process-queue  (CRON_SECRET)     -> claims one pending job, tries providers in order
+  |  GET/POST /api/worker/process-queue  (CRON_SECRET)     -> optional external/cron trigger, claims one pending job
   |
   +--> Gemini -> Groq -> Cerebras -> Mistral -> OpenRouter -> GitHub Models -> Cloudflare Workers AI
          (temperature 0.2, strict JSON contract, 60 s cooldown per failing provider in provider_health)
@@ -74,7 +76,11 @@ Implemented by `api/analyze.ts` (Vercel Node adapter) and `server/analysisHandle
 5. Daily quota (UTC day): count the caller's rows created today whose `status != 'failed'`. At 10 or more, return `429` with `{ error: 'daily_limit_reached', message }`. The message is localized from `payload.language`: English "Daily analysis limit reached. You have used all 10 analyses for today; your limit resets tomorrow (UTC)." / Arabic "تم بلوغ الحد اليومي للتحليلات. استخدمت جميع التحليلات العشرة لهذا اليوم، ويُعاد ضبط الحد غداً (بتوقيت UTC)."
 6. Concurrency lock: if the caller already owns a row with `status in (pending, processing)`, return `409` with `{ error: 'analysis_in_progress', message }` localized from `payload.language` (English "An analysis is already pending for your account. Please wait for it to finish." / Arabic "يوجد تحليل قيد الانتظار لحسابك. يُرجى الانتظار حتى يكتمل.").
 7. Priority for accepted requests: `1` when `payload.liveBroadcast === true` or `payload.vip === true`; `2` for the caller's first accepted request of the UTC day; otherwise `3`.
-8. Insert `{ user_id, payload, priority, status: 'pending' }` into `analysis_queue` with the service-role key and respond `202` with `{ job_id, remaining_today }` (`remaining_today` is `null` for admins, otherwise the remaining quota after this job). Typical latency is around 50 ms because no AI provider is called on this path.
+8. Insert `{ user_id, payload, priority, status: 'pending' }` into `analysis_queue` with the service-role key and respond `202` with `{ job_id, remaining_today }` (`remaining_today` is `null` for admins, otherwise the remaining quota after this job). The enqueue path itself makes no AI provider call.
+9. Immediately after a successful insert, `api/analyze.ts` triggers one worker pass for the queue by calling `processNextAnalysisJob` directly (`server/analysisWorkerTrigger.ts`), so jobs do not depend on a frequent cron, including on Vercel Hobby:
+   - When a Vercel request context with `waitUntil` is available, the worker pass is registered with `waitUntil` from `@vercel/functions`, keeping the function alive after the `202` is sent; failures are logged and never reject the request. `vercel.json` sets `maxDuration: 60` for `api/analyze.ts` as well as the worker endpoint.
+   - On runtimes without a Vercel request context (for example a local Node server), `/api/analyze` awaits that same single claim-and-process pass before responding, so the job still reaches `completed` or `failed` without an external worker.
+   - The internal trigger calls the worker function directly and therefore needs no `CRON_SECRET` header. It logs failed jobs, thrown errors and all-provider cooldown deferrals with credentials redacted. The `202` + Realtime/polling flow remains the client contract; when congested, jobs behind other pending work still complete via Realtime/polling as later `202` requests or external/cron triggers claim them.
 
 ### Payload
 
@@ -120,7 +126,7 @@ Implemented by `api/worker/process-queue.ts` and `server/analysisWorker.ts`; `ve
 
 ### Scheduling
 
-`vercel.json` intentionally contains no `crons` entry so the repository does not assume a paid Vercel plan. Trigger the worker externally, or add a Vercel Cron on a plan that supports the required frequency:
+`/api/analyze` triggers one worker pass immediately after every successful enqueue, so a separate scheduler is optional. `vercel.json` intentionally contains no `crons` entry so the repository does not assume a paid Vercel plan; an external trigger or a Vercel Cron on a plan that supports the required frequency can still be added for backlog draining or retries after deferral:
 
 ```json
 { "crons": [{ "path": "/api/worker/process-queue", "schedule": "* * * * *" }] }
@@ -133,7 +139,7 @@ curl -X POST https://<your-deployment>/api/worker/process-queue \
   -H "Authorization: Bearer $CRON_SECRET"
 ```
 
-Any scheduler (GitHub Actions, cron-job.org, Cloudflare Cron Trigger, Supabase pg_cron + pg_net) works as long as it sends the `CRON_SECRET` header. Because the worker defers jobs when every provider is cooling down, a 1-minute trigger is sufficient for all seven providers.
+Any scheduler (GitHub Actions, cron-job.org, Cloudflare Cron Trigger, Supabase pg_cron + pg_net) works as long as it sends the `CRON_SECRET` header. Because the worker defers jobs when every provider is cooling down, a 1-minute trigger is sufficient for all seven providers. The internal trigger in `/api/analyze` calls `processNextAnalysisJob` directly (no HTTP hop and no `CRON_SECRET` header needed), awaits the pass inline when no Vercel `waitUntil` context exists, and logs worker failures with credentials redacted; the HTTP endpoint always returns `200` with the worker summary after updating the job row to `completed` or `failed` (`502` only for store/configuration failures).
 
 ## 5. Output contract
 

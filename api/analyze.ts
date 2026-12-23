@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import { handleAnalysisRequest } from '../server/analysisHandler.js'
+import { readAnalysisWorkerEnvironment } from '../server/analysisWorkerEnvironment.js'
+import { triggerImmediateQueueProcessing } from '../server/analysisWorkerTrigger.js'
 
 export const config = { api: { bodyParser: false } }
 
@@ -45,6 +47,13 @@ export default async function analyze(request: IncomingMessage, response: Server
     APP_ORIGIN: process.env.APP_ORIGIN,
     ADMIN_PRIORITY_EMAILS: process.env.ADMIN_PRIORITY_EMAILS,
   })
+
+  // The job row now exists. Process it immediately instead of waiting for a cron
+  // trigger: on Vercel `waitUntil` keeps this function alive after the 202 is
+  // sent; runtimes without post-response scheduling await the same pass below.
+  if (result.status === 202) {
+    await triggerImmediateQueueProcessing(readAnalysisWorkerEnvironment(process.env))
+  }
 
   response.statusCode = result.status
   result.headers.forEach((value, name) => response.setHeader(name, value))

@@ -1,5 +1,8 @@
 {
   "functions": {
+    "api/analyze.ts": {
+      "maxDuration": 60
+    },
     "api/worker/process-queue.ts": {
       "maxDuration": 60
     }
