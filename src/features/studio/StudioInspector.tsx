@@ -22,6 +22,7 @@ import { LineupCard } from './LineupCard'
 import type { RenderMetrics } from './scene/sceneTelemetry'
 import { SelectedSlotCard } from './SelectedSlotCard'
 import { DrawingInspector } from './editor/DrawingInspector'
+import { EquipmentInspector } from './editor/EquipmentInspector'
 import { InstructionPanels } from './editor/InstructionPanels'
 
 const FORMAT_LABELS: Record<MatchFormatId, string> = {
@@ -96,6 +97,7 @@ export function StudioInspector({ format, workspace, quality, metrics }: StudioI
       <SelectedSlotCard workspace={workspace} />
       <InstructionPanels />
       <DrawingInspector />
+      <EquipmentInspector />
 
       <Card className="p-4">
         <div className="flex items-center justify-between gap-2">

@@ -53,6 +53,7 @@ export interface StudioState {
   editorTool: EditorTool
   editorMessage: string | null
   selectedDrawingId: EntityId | null
+  selectedEquipmentId: EntityId | null
   pendingNote: NormalizedPoint | null
   history: EditorHistory
   session: TacticalSession
@@ -140,6 +141,7 @@ export function createInitialStudioState(options: InitialStudioOptions = {}): St
     editorTool: 'select',
     editorMessage: null,
     selectedDrawingId: null,
+    selectedEquipmentId: null,
     pendingNote: null,
     history: emptyHistory(),
     squads,
@@ -201,6 +203,7 @@ export function activateFormat(
     session,
     selectedSlot: null,
     selectedDrawingId: null,
+    selectedEquipmentId: null,
     pendingNote: null,
     editorTool: 'select',
     cameraPresetByFormat: {
@@ -271,7 +274,7 @@ export function selectLineupSlot(
   const team = side === 'home' ? workspace.home : workspace.away
   if (!team.lineup.some((slot) => slot.id === slotId)) return state
   if (state.activeTeamSide === side && state.selectedSlot?.slotId === slotId) return state
-  return { ...state, activeTeamSide: side, selectedSlot: { side, slotId }, selectedDrawingId: null }
+  return { ...state, activeTeamSide: side, selectedSlot: { side, slotId }, selectedDrawingId: null, selectedEquipmentId: null }
 }
 
 export function clearSelectedSlot(state: StudioState): StudioState {

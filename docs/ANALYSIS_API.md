@@ -1,40 +1,183 @@
-# Tactical Analyst API
+# Tactical Operations Room API (async analysis queue)
 
-Phase 7 keeps provider credentials in a server runtime. The browser sends a versioned `AnalysisPayload` to `POST /api/analyze`; it never receives or bundles `AI_PROVIDER_API_KEY`.
+The Tactical Operations Room uses a zero-cost, non-cached, high-concurrency **asynchronous queue** instead of holding a serverless request open while an AI provider thinks. The browser enqueues a version-1 `AnalysisPayload`, receives a `job_id` in milliseconds, and renders the completed structured analysis when its own `analysis_queue` row changes.
 
-## Deploy on Vercel
+```
+Browser (AnalystPage)
+  |  POST /api/analyze  (Supabase access token)            -> 202 { job_id, remaining_today } (~50 ms)
+  v
+public.analysis_queue  (status = pending -> processing -> completed | failed)
+  ^
+  |  GET/POST /api/worker/process-queue  (CRON_SECRET)     -> claims one pending job, tries providers in order
+  |
+  +--> Gemini -> Groq -> Cerebras -> Mistral -> OpenRouter -> GitHub Models -> Cloudflare Workers AI
+         (temperature 0.2, strict JSON contract, 60 s cooldown per failing provider in provider_health)
 
-`api/analyze.ts` exposes `POST /api/analyze` as a Vercel Node.js Function and delegates to `server/analysisHandler.ts`. In the Vercel project dashboard, open **Settings → Environment Variables** and add these server-side variables for the environments you deploy (Production, Preview, and/or Development):
+Browser subscribes to UPDATE events for its specific analysis_queue row via Supabase Realtime,
+with a lightweight polling fallback, validates the result, stores it in browser history and renders it.
+```
 
-- `AI_PROVIDER_URL`: `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`.
-- `AI_PROVIDER_API_KEY`: a Gemini API key. Store it only in Vercel's encrypted environment settings; never use a `VITE_` prefix.
-- `AI_PROVIDER_MODEL`: the Gemini model ID enabled for your project, for example `gemini-2.5-flash`.
-- `SUPABASE_URL`: the Supabase project URL.
-- `SUPABASE_ANON_KEY`: the project's public anon key, used server-side with the caller's bearer token to validate identity through Supabase Auth. Do not use the service-role key.
+Provider credentials stay in server-side environment variables. No provider key is ever exposed to the browser or bundled by Vite.
 
-Add each value directly in Vercel's dashboard or with `vercel env add`, then redeploy so the function receives the settings. For local Vercel development, add the same values to `.env.local` (which must remain untracked) or retrieve them with `vercel env pull .env.local`. Do not commit real credentials or put any of these server variables in browser code. The app's separate `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` settings remain public client configuration and do not replace the server variables above.
+## 1. Database migration
 
-The function uses Gemini's OpenAI-compatible chat completions endpoint with JSON-object response mode. The handler's prompt asks the provider for a disclaimer and findings only; the server then attaches the validated request facts and trusted provider/timestamp metadata before running the existing result validator. Supabase authentication, request validation, evidence checks, and safe provider error responses remain in `server/analysisHandler.ts`.
+Apply `supabase/migrations/202612230001_analysis_queue.sql` (for example `supabase db push`, or paste it into the SQL editor of an operator-owned project).
 
-Vercel automatically routes `/api/analyze` to this function while `vercel.json` continues to provide the SPA fallback for client routes.
+| Object | Purpose |
+| --- | --- |
+| `public.analysis_queue` | One row per requested analysis: `id`, `user_id` (FK `auth.users` on delete cascade), `payload jsonb`, `priority` (0 admin/owner, 1 live/VIP, 2 first request today, 3 repeat), `status` (`pending`, `processing`, `completed`, `failed`), `provider_used`, `attempts`, `error_message`, `result jsonb`, `created_at`, `updated_at`. Indexed by `(status, priority, created_at)` for the worker claim order and `(user_id, created_at desc)` for quota/lock/history lookups. |
+| `public.provider_health` | One row per provider (`gemini`, `groq`, `cerebras`, `mistral`, `openrouter`, `github`, `cloudflare`) with `status` (`active`, `cooldown`), `cooldown_until`, `last_error`, `updated_at`. Seeded idempotently by the migration. |
+| RLS | Enabled on both tables. Browser roles (`anon`, `authenticated`) have every privilege revoked. `authenticated` receives `select` on `analysis_queue` only, narrowed by the `analysis_queue_select_own` policy (`using ((select auth.uid()) = user_id)`), which also lets Supabase Realtime deliver only the caller's rows. `provider_health` is server-only. |
+| Realtime | `analysis_queue` is added to the `supabase_realtime` publication when the publication exists and the table is not already a member. |
 
-## Other hosts
+The server handlers use `SUPABASE_SERVICE_ROLE_KEY` for inserts and worker updates; the service-role key bypasses RLS and must never be exposed with a `VITE_` prefix.
 
-Mount `server/analysisHandler.ts` in the host's serverless or edge adapter and provide the same five server-side environment variables. Use an OpenAI-compatible chat completions endpoint; the documented Gemini endpoint is the configured default for this deployment.
+## 2. Environment variables
 
-The Vite client accepts `VITE_TG_ANALYSIS_ENDPOINT` for a deployed endpoint and otherwise requests `/api/analyze`. It sends the signed-in user's access token; the server validates it with Supabase Auth before calling the provider. A missing endpoint or signed-in session returns an explicit unavailable state. It does not fall back to canned findings.
+### Server-only (Vercel Functions)
 
-## Provider contract
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `SUPABASE_URL` | Yes | Supabase project URL. |
+| `SUPABASE_ANON_KEY` | Yes | Public anon key used server-side to validate the caller's bearer token via `GET /auth/v1/user`. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Writes `analysis_queue`, reads/upserts `provider_health`. Never sent to the browser. |
+| `ADMIN_PRIORITY_EMAILS` | No | Comma-separated, case-insensitive list of Supabase account emails. Matching users get `priority = 0`, skip the 10/day quota and the pending/processing lock, and receive `remaining_today: null`. |
+| `CRON_SECRET` | Yes for the worker | Shared secret checked by `/api/worker/process-queue`. Missing -> `503 worker_not_configured`; wrong -> `401 unauthorized`. Send `Authorization: Bearer <secret>` or `x-cron-secret: <secret>`. |
+| `APP_ORIGIN` | No | Canonical origin allowed by `/api/analyze` when a request carries an `Origin` header (falls back to the request URL origin derived from the request host). Cross-origin browser calls require `APP_ORIGIN` to match the Vite app origin; the default same-origin `/api/analyze` route needs no CORS. |
+| `GEMINI_API_KEY` | Optional | Enables Gemini (`gemini-2.5-flash-lite` by default, override `GEMINI_MODEL`). |
+| `GROQ_API_KEY` | Optional | Enables Groq (`meta-llama/llama-4-scout-17b-16e-instruct`, override `GROQ_MODEL`). |
+| `CEREBRAS_API_KEY` | Optional | Enables Cerebras (`llama-3.3-70b`, override `CEREBRAS_MODEL`). |
+| `MISTRAL_API_KEY` | Optional | Enables Mistral (`mistral-small-latest`, override `MISTRAL_MODEL`). |
+| `OPENROUTER_API_KEY` | Optional | Enables OpenRouter (`openrouter/free`, override `OPENROUTER_MODEL`). |
+| `GITHUB_MODELS_TOKEN` | Optional | Enables GitHub Models (`openai/gpt-4o-mini`, override `GITHUB_MODELS_MODEL`). |
+| `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` | Optional | Both required to enable Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, override `CLOUDFLARE_MODEL`). |
 
-The server sets `temperature: 0` and asks the provider for a JSON object containing only:
+Every provider is optional. The worker fails over in the fixed order `gemini -> groq -> cerebras -> mistral -> openrouter -> github -> cloudflare`, skipping providers whose credentials are missing. If no provider is configured at all, claimed jobs are marked `failed` with `No analysis providers are configured.` so they never loop.
 
-- a `disclaimer`;
-- `findings` with one of the controlled categories and severities, evidence entries whose IDs refer to supplied players, slots, drawings or facts, and assumptions for uncertainty.
+### Client (Vite)
 
-The server adds `schemaVersion`, `analysisId`, `createdAt`, provider model/version metadata and the original request facts, then validates the complete `AnalysisResult` from `src/domain/analysis.ts` before returning it. Any other provider fields are ignored. Invalid provider output, provider errors and rate limits become safe HTTP errors. The client validates the response again before displaying or storing it.
+| Variable | Notes |
+| --- | --- |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Public Supabase project settings used for sign-in, the Realtime socket and the polling fallback. |
+| `VITE_TG_ANALYSIS_ENDPOINT` | Optional override for `/api/analyze`; defaults to the same-origin route. |
 
-The request body must be a version-1 payload with a `facts` array, a workspace UUID (`organizationId`) and, when present, a `language` of `en` or `ar`. Invalid payloads return `400 unsupported_payload` before authentication or configuration is checked. An authenticated caller receives `503 analysis_not_configured` when the provider environment variables are missing.
+## 3. `POST /api/analyze` - enqueue
 
-## Data handling
+Implemented by `api/analyze.ts` (Vercel Node adapter) and `server/analysisHandler.ts`. Only `POST` is accepted; cross-origin requests (a present `Origin` header) must match the allowed origin, otherwise the handler returns `403 origin_not_allowed`. Responses include `cache-control: no-store`.
 
-Payloads contain the selected workspace snapshot, coach-entered names and tactical data, locally computed spatial facts, and an optional simulation summary. Hosts should log request IDs and provider metadata only, never full payloads or secrets, and should apply their own authentication, retention and rate limiting policy. Local history stores validated results in browser `localStorage` and can be cleared by the user through browser storage controls.
+### Authentication and authorization
+
+1. A `schemaVersion: 1` payload is validated first (400 `unsupported_payload` on malformed bodies; 413 when the body is too large; 405 for non-POST).
+2. `Authorization: Bearer <Supabase access token>` is required; the token is verified with Supabase Auth (`GET /auth/v1/user`). A missing token receives `401 authentication_required`, an invalid or expired token receives `401 unauthorized`.
+3. When the payload carries `organizationId`, the server verifies workspace analysis access through the Supabase RPC (`tg_can_analyze_workspace`); a denial returns `403 workspace_access_denied`.
+4. Admin/owner override: the authenticated user's `email` is compared case-insensitively with the comma-separated `ADMIN_PRIORITY_EMAILS`. A match bypasses the quota and the pending/processing lock and inserts a job with `priority = 0`.
+5. Daily quota (UTC day): count the caller's rows created today whose `status != 'failed'`. At 10 or more, return `429` with `{ error: 'daily_limit_reached', message }`. The message is localized from `payload.language`: English "Daily analysis limit reached. You have used all 10 analyses for today; your limit resets tomorrow (UTC)." / Arabic "تم بلوغ الحد اليومي للتحليلات. استخدمت جميع التحليلات العشرة لهذا اليوم، ويُعاد ضبط الحد غداً (بتوقيت UTC)."
+6. Concurrency lock: if the caller already owns a row with `status in (pending, processing)`, return `409` with `{ error: 'analysis_in_progress', message }` localized from `payload.language` (English "An analysis is already pending for your account. Please wait for it to finish." / Arabic "يوجد تحليل قيد الانتظار لحسابك. يُرجى الانتظار حتى يكتمل.").
+7. Priority for accepted requests: `1` when `payload.liveBroadcast === true` or `payload.vip === true`; `2` for the caller's first accepted request of the UTC day; otherwise `3`.
+8. Insert `{ user_id, payload, priority, status: 'pending' }` into `analysis_queue` with the service-role key and respond `202` with `{ job_id, remaining_today }` (`remaining_today` is `null` for admins, otherwise the remaining quota after this job). Typical latency is around 50 ms because no AI provider is called on this path.
+
+### Payload
+
+`AnalysisPayload` (schemaVersion 1) is built by `src/services/analysis/payload.ts`:
+
+- `schemaVersion: 1`, `sessionId`, `sessionName`, `format` (`11-a-side` | `7-a-side` | `5-a-side`).
+- `matchFormat`: `11v11` | `7v7` | `5v5-futsal`.
+- `language`: `en` | `ar` - the AI writes every human-readable string in this language.
+- `workspace`: the full active `SessionWorkspace` snapshot (pitch, formations, lineup instructions, drawings, optional placed `equipment`).
+- `facts`: locally computed grounded spatial facts with evidence references.
+- `teams.home` / `teams.away`: `{ name, formation, players[] }`. Every player has `id`, `name`, `number`, `role` (coach-entered tactical role or canonical position label), `position`, `slot`, `duty`, exact global normalised pitch coordinates `(x, y)` (0 = left goal line -> 1 = right goal line, 0 = top touchline -> 1 = bottom touchline; away team-relative slots are mirrored into the same frame), plus optional `instructionTags` and `note`.
+- `equipment`: placed training equipment `[{ id, type, label, x, y, rotation, color }]` (`[]` when none is placed). Types: `cone`, `flat-disc-cone`, `slalom-pole`, `agility-ring`, `hurdle`, `agility-ladder`, `mini-goal`, `mannequin`, `rebounder`, `extra-ball`, `shaded-zone`.
+- Optional `teamPrinciples: [{ squadName, principles }]`, `organizationId` (UUID), `liveBroadcast: true`, `vip: true`.
+
+### Response summary
+
+| Status | Meaning |
+| --- | --- |
+| `202` | `{ job_id, remaining_today }`; poll/subscribe to the job row. |
+| `400` | `invalid_json` or `unsupported_payload` - invalid payload. |
+| `401` | `authentication_required` (missing bearer token) or `unauthorized` (invalid/expired Supabase session). |
+| `403` | `origin_not_allowed` or `workspace_access_denied` (no analysis access to the requested workspace). |
+| `405` | `method_not_allowed`. |
+| `409` | `analysis_in_progress` with localized `message`. |
+| `413` | `payload_too_large`. |
+| `429` | `daily_limit_reached` with localized `message`. |
+| `502` | `queue_unavailable`, `authentication_unavailable` or `authorization_unavailable` - Supabase store/auth failure. |
+| `503` | `analysis_not_configured` when server Supabase settings are missing. |
+
+## 4. `GET|POST /api/worker/process-queue` - worker
+
+Implemented by `api/worker/process-queue.ts` and `server/analysisWorker.ts`; `vercel.json` sets `maxDuration: 60` for this function.
+
+- Authorization: `CRON_SECRET` via `Authorization: Bearer <secret>` (Vercel Cron style) or `x-cron-secret`; compared in constant time over SHA-256 digests. No `CRON_SECRET` configured -> `503 { error: 'worker_not_configured' }`; wrong/missing header -> `401 { error: 'unauthorized' }`; any method other than `GET`/`POST` -> `405`.
+- Claim: select the next row with `status=eq.pending&order=priority.asc,created_at.asc&limit=1`, then atomically `PATCH ...?id=eq.<id>&status=eq.pending` with `{ status: 'processing', attempts: attempts + 1, updated_at }` and `Prefer: return=representation`. If another worker won the race (empty representation), retry up to 4 candidates before reporting `{ processed: 0 }`.
+- Health: read `provider_health` (fail-open if the read fails). Skip a provider while `status = 'cooldown'` and `cooldown_until > now`; once expired it is eligible again.
+- Prompt: every configured provider receives the same system prompt (`server/analysisPrompt.ts`: elite UEFA Pro / FIFA Performance Analyst; strict grounding in the supplied coordinates, format, opponent setup and placed equipment; zero generic fluff; every point tied to specific players/numbers/roles, pitch zones, distances and angles; the full Principles of Play vocabulary) plus the exact payload JSON. Requests use `temperature: 0.2`, `stream: false`, and `response_format: { type: 'json_object' }` (omitted for Cloudflare), with a 30 s timeout.
+- Failover: any HTTP error (including `429`), timeout, invalid JSON or schema-invalid output writes a `provider_health` upsert (`on_conflict=provider_name`) with `status: 'cooldown'`, `cooldown_until = now + 60 s`, and a sanitized `last_error` (Bearer tokens/credentials redacted, capped length), then tries the next provider.
+- Success: upsert `provider_health` as `active`, then update the queue row to `status: 'completed'`, `result` = validated JSON, `provider_used`, `error_message: null`, `updated_at`. Response: `{ processed: 1, job_id, status: 'completed', provider_used }`.
+- All configured providers exhausted: queue row becomes `status: 'failed'` with a sanitized `error_message` summarizing each failure; response `{ processed: 1, job_id, status: 'failed', provider_used: null, error }`.
+- Every configured provider currently cooling down: the job is released back to `status: 'pending'` (no health writes, no provider calls) and the response is `{ processed: 1, job_id, status: 'deferred', provider_used: null }`, so the next trigger picks it up after cooldown.
+- Queue empty: `{ processed: 0 }`. Store failures: `502 { error: 'worker_failed', message }` without leaking credentials.
+
+### Scheduling
+
+`vercel.json` intentionally contains no `crons` entry so the repository does not assume a paid Vercel plan. Trigger the worker externally, or add a Vercel Cron on a plan that supports the required frequency:
+
+```json
+{ "crons": [{ "path": "/api/worker/process-queue", "schedule": "* * * * *" }] }
+```
+
+Manual or external trigger examples:
+
+```bash
+curl -X POST https://<your-deployment>/api/worker/process-queue \
+  -H "Authorization: Bearer $CRON_SECRET"
+```
+
+Any scheduler (GitHub Actions, cron-job.org, Cloudflare Cron Trigger, Supabase pg_cron + pg_net) works as long as it sends the `CRON_SECRET` header. Because the worker defers jobs when every provider is cooling down, a 1-minute trigger is sufficient for all seven providers.
+
+## 5. Output contract
+
+All providers must return one JSON object matching `TacticalAnalysisOutput` (`src/domain/analysisQueue.ts`). Output text is in `payload.language` (`en` or `ar`):
+
+```json
+{
+  "executive_summary": "string",
+  "principles_of_play": {
+    "in_possession": { "width": "", "depth": "", "support_and_triangles": "", "penetration": "", "gk_build_up_role": "" },
+    "out_of_possession": { "compactness": "", "cover_and_balance": "", "pressing_traps": "", "rest_defense": "" },
+    "transitions": { "attack_to_defense": "", "defense_to_attack": "" }
+  },
+  "strengths": [{ "title": "", "detail": "", "exploitable_zone": "" }],
+  "weaknesses_and_gaps": [{ "title": "", "detail": "", "vulnerability_zone": "" }],
+  "player_by_player_movements": [
+    { "player_label": "", "current_role": "", "off_ball_movement": "", "trigger": "", "exact_adjustment": "" }
+  ],
+  "actionable_tactical_solutions": [{ "problem": "", "solution": "", "expected_outcome": "" }]
+}
+```
+
+The worker validates the provider response with `validateTacticalAnalysisOutput` (non-empty strings, bounded lengths, bounded list sizes, required sections) before saving it. Fenced JSON or prose around the JSON object is tolerated; missing/invalid fields cause failover to the next provider. The browser validates the stored `row.result` again before rendering.
+
+## 6. Browser behaviour (Tactical Operations Room)
+
+- `src/features/analyst/AnalystPage.tsx` renders **instant local geometric metrics** computed synchronously with `computeLocalGeometricMetrics` (no network): per-team width, depth, line spacing, average depth, formation-line counts/widths, centroid gap, drawings, equipment and pitch dimensions in metres. This appears immediately on page load and updates as the setup changes.
+- On "Analyse my setup", the page builds the payload with `buildAnalysisPayload`, calls `enqueueAnalysis` (`src/services/analysis/client.ts`) and shows a smooth four-stage localized progress panel with **no queue numbers or job ids**:
+  1. Reading positioning and spacing between lines
+  2. Analyzing Principles of Play: in possession, pressing and transitions
+  3. Tracking off-ball movements and gaps
+  4. Formulating exact per-player tactical adjustments
+- It subscribes to the specific row with `subscribeToAnalysisJob` (`src/services/analysis/realtime.ts`): a `postgres_changes` listener on `public.analysis_queue` filtered by `id=eq.<job_id>`. A polling fallback (`fetchAnalysisJobRow`, first read after 4.5 s, then every 4 s) covers environments where the socket is unavailable.
+- On `completed`, the result is validated (`validateQueuedAnalysisResult`), saved to scoped browser history (`analysisHistoryV2Key`, max 20 entries) and rendered in `data-user-content` with the requested text direction. Sections: Executive Summary, Principles of Play (in possession / out of possession / transitions), Strengths and Gaps, Player-by-Player Movements, Actionable Tactical Solutions.
+- On `failed`, a localized retry message is shown. Quota (429) and in-progress (409) server messages are shown as returned by `/api/analyze`; client error codes (`not-configured`, `network`, `invalid`, `unauthorized`, etc.) map to localized messages in `src/services/localization.ts`.
+- Legacy schema-version-1 history (`tg:analysis-history:v1`) is left untouched; the Operations Room reads and writes only the v2 `QueuedAnalysisResult` history.
+
+## 7. Training Equipment and analysis
+
+Placed training equipment (`src/domain/equipment.ts`, palette `EquipmentPalette.tsx`, inspector `EquipmentInspector.tsx`, scene layer `EquipmentLayer.tsx`) is stored per format workspace as `workspace.equipment` (optional; omitted when empty), saved/restored with the normal project persistence, and included in the analysis payload as exact pitch coordinates, rotation and colour. The four categories are Markings (Cones, Flat Disc Cones, Slalom Poles, Agility Rings), Agility & Speed (Hurdles, Agility Ladder), Goals & Finishing (Mini Goals, Training Mannequins, Rebounder) and Balls & Zones (Extra Balls, Shaded Drill Zones). All labels are localized in English and Arabic.
+
+## 8. Data handling and operations
+
+- Payloads contain coach-entered names/roles and the active workspace snapshot. Log request ids, job ids and provider metadata only - never full payloads, prompts or secrets.
+- Provider error messages are sanitized (Bearer tokens and configured secrets redacted; capped at 400 characters) before being stored in `provider_health.last_error` or `analysis_queue.error_message`.
+- In production, use a dedicated Supabase project or apply the migration with RLS intact; verify the policy by signing in as two different users and confirming that Realtime delivers only each user's own rows.
+- Completed analyses live in `analysis_queue` until an operator prunes old rows; browser history is limited to 20 validated results per account/guest scope in `localStorage`.

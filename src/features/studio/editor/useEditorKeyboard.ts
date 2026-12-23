@@ -17,9 +17,10 @@ export function useEditorKeyboard() {
         }
         return
       }
-      if (key === 'escape') { state.setPendingNote(null); state.cancelEditGroup(); return }
+      if (key === 'escape') { state.setPendingNote(null); state.cancelEditGroup(); state.selectEquipment(null); return }
       if (key === 'delete' || key === 'backspace') {
         if (state.selectedDrawingId) { event.preventDefault(); state.deleteSelectedDrawing() }
+        else if (state.selectedEquipmentId) { event.preventDefault(); state.deleteEquipment() }
         return
       }
       const tool = EDITOR_TOOLS.find((item) => item.key.toLowerCase() === key)

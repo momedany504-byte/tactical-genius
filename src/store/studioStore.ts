@@ -165,7 +165,7 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
     const state = get()
     if (state.liveLectureBackup) return
     const backup: StudioState = Object.fromEntries(Object.keys(createInitialStudioState()).map((key) => [key, state[key as keyof StudioState]])) as unknown as StudioState
-    rawSet({ liveLectureBackup: backup, session: structuredClone(state.session), squads: structuredClone(state.squads), customFormations: structuredClone(state.customFormations), history: emptyHistory(), selectedSlot: null, selectedDrawingId: null })
+    rawSet({ liveLectureBackup: backup, session: structuredClone(state.session), squads: structuredClone(state.squads), customFormations: structuredClone(state.customFormations), history: emptyHistory(), selectedSlot: null, selectedDrawingId: null, selectedEquipmentId: null })
   },
   endLiveLecture: () => {
     const backup = get().liveLectureBackup

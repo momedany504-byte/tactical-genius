@@ -4,18 +4,34 @@ import { handleAnalysisRequest } from '../server/analysisHandler.js'
 
 export const config = { api: { bodyParser: false } }
 
+function requestOrigin(request: IncomingMessage): string {
+  const configured = process.env.APP_ORIGIN?.trim()
+  if (configured) return configured
+  const origin = request.headers.origin
+  if (typeof origin === 'string' && origin) return origin
+  return `https://${request.headers.host ?? 'vercel.invalid'}`
+}
+
 /** Vercel Node function adapter; all provider and Supabase credentials remain server-side. */
 export default async function analyze(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const headers = new Headers()
   const authorization = request.headers.authorization
   const contentLength = request.headers['content-length']
+  const origin = request.headers.origin
   if (typeof authorization === 'string') headers.set('authorization', authorization)
   if (typeof contentLength === 'string') headers.set('content-length', contentLength)
+  if (typeof origin === 'string') headers.set('origin', origin)
 
   const method = request.method ?? 'GET'
   const hasBody = method !== 'GET' && method !== 'HEAD'
   const body = hasBody ? Readable.toWeb(request) as ReadableStream<Uint8Array> : undefined
-  const webRequest = new Request('https://vercel.invalid/api/analyze', {
+  let url = 'https://vercel.invalid/api/analyze'
+  try {
+    url = new URL('/api/analyze', requestOrigin(request)).toString()
+  } catch {
+    /* Keep the placeholder URL when the request origin cannot be parsed. */
+  }
+  const webRequest = new Request(url, {
     method,
     headers,
     body,
@@ -23,12 +39,11 @@ export default async function analyze(request: IncomingMessage, response: Server
   })
 
   const result = await handleAnalysisRequest(webRequest, {
-    AI_PROVIDER_URL: process.env.AI_PROVIDER_URL,
-    AI_PROVIDER_API_KEY: process.env.AI_PROVIDER_API_KEY,
-    AI_PROVIDER_MODEL: process.env.AI_PROVIDER_MODEL,
     SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     APP_ORIGIN: process.env.APP_ORIGIN,
+    ADMIN_PRIORITY_EMAILS: process.env.ADMIN_PRIORITY_EMAILS,
   })
 
   response.statusCode = result.status

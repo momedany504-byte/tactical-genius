@@ -1,0 +1,320 @@
+/**
+ * Queue worker for `/api/worker/process-queue`.
+ *
+ * Protected by the shared CRON_SECRET header (Vercel Cron sends
+ * `Authorization: Bearer <CRON_SECRET>`; `x-cron-secret` is also accepted).
+ * Each invocation claims the next pending job (priority ASC, created_at ASC),
+ * skips providers that are cooling down, fails over across configured
+ * providers and persists the validated result or failure with the service-role
+ * key. Provider credentials never leave the server.
+ */
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { buildTacticalAnalysisMessages } from './analysisPrompt.js'
+import {
+  buildProviderRegistry,
+  requestProviderAnalysis,
+  sanitizeProviderError,
+} from './analysisProviders.js'
+import type {
+  AnalysisMessage,
+  ProviderEnvironment,
+  ProviderName,
+} from './analysisProviders.js'
+import type { AnalysisPayload } from '../src/domain/analysis.js'
+import type { TacticalAnalysisOutput } from '../src/domain/analysisQueue.js'
+
+export interface AnalysisWorkerEnvironment extends ProviderEnvironment {
+  SUPABASE_URL?: string
+  SUPABASE_SERVICE_ROLE_KEY?: string
+  CRON_SECRET?: string
+}
+
+export class WorkerStoreError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'WorkerStoreError'
+  }
+}
+
+export interface ProcessQueueSummary {
+  processed: number
+  job_id?: string
+  status?: 'completed' | 'failed' | 'deferred'
+  provider_used?: ProviderName | null
+  error?: string
+}
+
+export const PROVIDER_COOLDOWN_MS = 60_000
+
+const MAX_CLAIM_ATTEMPTS = 4
+const JOB_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    },
+  })
+}
+
+/** Timing-safe check of the shared worker secret header. */
+export function isWorkerAuthorized(request: Request, env: Pick<AnalysisWorkerEnvironment, 'CRON_SECRET'>): boolean {
+  const expected = env.CRON_SECRET?.trim()
+  if (!expected) return false
+  const candidates: string[] = []
+  const authorization = request.headers.get('authorization')
+  if (authorization?.startsWith('Bearer ')) {
+    const token = authorization.slice('Bearer '.length).trim()
+    if (token) candidates.push(token)
+  }
+  const header = request.headers.get('x-cron-secret')
+  if (header?.trim()) candidates.push(header.trim())
+  if (!candidates.length) return false
+  const expectedHash = createHash('sha256').update(expected).digest()
+  return candidates.some((candidate) => timingSafeEqual(expectedHash, createHash('sha256').update(candidate).digest()))
+}
+
+function serviceHeaders(serviceKey: string, extra: Record<string, string> = {}): Record<string, string> {
+  return { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, ...extra }
+}
+
+async function readJsonArray(response: Response): Promise<unknown[]> {
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch {
+    throw new WorkerStoreError('Queue store returned invalid JSON.')
+  }
+  if (!Array.isArray(body)) throw new WorkerStoreError('Queue store returned an unexpected response shape.')
+  return body
+}
+
+interface ClaimedJob {
+  id: string
+  payload: Record<string, unknown>
+}
+
+function parseClaimedRow(value: unknown, fallbackId: string): ClaimedJob | null {
+  if (!isRecord(value)) return null
+  const id = typeof value.id === 'string' && JOB_ID_PATTERN.test(value.id) ? value.id : fallbackId
+  if (!isRecord(value.payload)) return null
+  const payload = value.payload
+  if (payload.language !== 'en' && payload.language !== 'ar') return null
+  return { id, payload }
+}
+
+interface ProviderHealthRecord {
+  status: string
+  cooldownUntil: string | null
+}
+
+/**
+ * Claims and processes at most one pending job. Returns `{ processed: 0 }` when
+ * the queue is empty or another worker won the claim race.
+ */
+export async function processNextAnalysisJob(
+  env: AnalysisWorkerEnvironment,
+  fetcher: typeof fetch = fetch,
+): Promise<ProcessQueueSummary> {
+  const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (!baseUrl || !serviceKey) throw new WorkerStoreError('Queue worker is not configured.')
+
+  const headers = serviceHeaders(serviceKey)
+  const queueUrl = (query: string) => `${baseUrl}/rest/v1/analysis_queue?${query}`
+  const healthUrl = (query = '') => `${baseUrl}/rest/v1/provider_health${query ? `?${query}` : ''}`
+
+  // 1. Pull the next pending job in priority order and claim it atomically.
+  let job: ClaimedJob | null = null
+  for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS && !job; attempt += 1) {
+    let pendingResponse: Response
+    try {
+      pendingResponse = await fetcher(
+        queueUrl('select=*&status=eq.pending&order=priority.asc,created_at.asc&limit=1'),
+        { headers, cache: 'no-store' },
+      )
+    } catch {
+      throw new WorkerStoreError('Queue read failed.')
+    }
+    if (!pendingResponse.ok) throw new WorkerStoreError(`Queue read failed with HTTP ${pendingResponse.status}.`)
+    const pendingRows = await readJsonArray(pendingResponse)
+    const candidate = pendingRows[0]
+    if (!isRecord(candidate) || typeof candidate.id !== 'string' || !JOB_ID_PATTERN.test(candidate.id)) {
+      return { processed: 0 }
+    }
+    const candidateId = candidate.id
+    const attempts = typeof candidate.attempts === 'number' && Number.isFinite(candidate.attempts) ? candidate.attempts : 0
+    const claimedAt = new Date().toISOString()
+    let claimResponse: Response
+    try {
+      claimResponse = await fetcher(queueUrl(`id=eq.${encodeURIComponent(candidateId)}&status=eq.pending`), {
+        method: 'PATCH',
+        headers: { ...headers, 'content-type': 'application/json', prefer: 'return=representation' },
+        body: JSON.stringify({ status: 'processing', attempts: attempts + 1, updated_at: claimedAt }),
+        cache: 'no-store',
+      })
+    } catch {
+      throw new WorkerStoreError('Queue claim failed.')
+    }
+    if (!claimResponse.ok) throw new WorkerStoreError(`Queue claim failed with HTTP ${claimResponse.status}.`)
+    const claimedRows = await readJsonArray(claimResponse)
+    const claimedRow = claimedRows[0]
+    if (claimedRow === undefined) continue // Another worker claimed this job first.
+    const parsed = parseClaimedRow(claimedRow, candidateId)
+    if (parsed) {
+      job = parsed
+      break
+    }
+    // The row has a payload that cannot be analysed; fail it explicitly rather than looping forever.
+    const failed = await updateQueueJob(fetcher, queueUrl, headers, candidateId, {
+      status: 'failed',
+      error_message: 'The queued analysis payload is invalid.',
+    })
+    if (!failed.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${failed.status}.`)
+    return { processed: 1, job_id: candidateId, status: 'failed', provider_used: null, error: 'The queued analysis payload is invalid.' }
+  }
+  if (!job) return { processed: 0 }
+
+  const jobId = job.id
+  const payload = job.payload as unknown as AnalysisPayload
+  const messages: AnalysisMessage[] = buildTacticalAnalysisMessages(payload)
+
+  // 2. Load provider health (advisory; fail open if the table cannot be read).
+  const health = new Map<string, ProviderHealthRecord>()
+  try {
+    const healthResponse = await fetcher(healthUrl('select=provider_name,status,cooldown_until'), { headers, cache: 'no-store' })
+    if (healthResponse.ok) {
+      const rows = await readJsonArray(healthResponse)
+      for (const row of rows) {
+        if (!isRecord(row) || typeof row.provider_name !== 'string') continue
+        health.set(row.provider_name, {
+          status: typeof row.status === 'string' ? row.status : 'active',
+          cooldownUntil: typeof row.cooldown_until === 'string' ? row.cooldown_until : null,
+        })
+      }
+    }
+  } catch {
+    /* Fail open to the configured providers when health data is unavailable. */
+  }
+
+  const recordHealth = async (provider: ProviderName, healthy: boolean, error?: string): Promise<void> => {
+    const timestamp = new Date().toISOString()
+    const body = healthy
+      ? { provider_name: provider, status: 'active', cooldown_until: null, last_error: null, updated_at: timestamp }
+      : {
+          provider_name: provider,
+          status: 'cooldown',
+          cooldown_until: new Date(Date.now() + PROVIDER_COOLDOWN_MS).toISOString(),
+          last_error: error ?? 'Provider failed.',
+          updated_at: timestamp,
+        }
+    try {
+      await fetcher(healthUrl('on_conflict=provider_name'), {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'content-type': 'application/json',
+          prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify(body),
+        cache: 'no-store',
+      })
+    } catch {
+      /* Health updates are best-effort and must never fail an analysis. */
+    }
+  }
+
+  const registry = buildProviderRegistry(env)
+  if (!registry.length) {
+    const error = 'No analysis providers are configured.'
+    const updated = await updateQueueJob(fetcher, queueUrl, headers, jobId, { status: 'failed', error_message: error })
+    if (!updated.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${updated.status}.`)
+    return { processed: 1, job_id: jobId, status: 'failed', provider_used: null, error }
+  }
+
+  // 3. Try each eligible provider, cooling down failures for 60 seconds.
+  const failures: string[] = []
+  let attempted = 0
+  for (const provider of registry) {
+    const record = health.get(provider.name)
+    if (record?.status === 'cooldown' && record.cooldownUntil) {
+      const until = Date.parse(record.cooldownUntil)
+      if (Number.isFinite(until) && until > Date.now()) continue
+    }
+    attempted += 1
+    let output: TacticalAnalysisOutput
+    try {
+      output = await requestProviderAnalysis(provider, messages, fetcher)
+    } catch (error) {
+      const secrets = [provider.apiKey, serviceKey, env.CRON_SECRET ?? '']
+      const detail = sanitizeProviderError(error instanceof Error ? error.message : 'Provider request failed.', secrets)
+      failures.push(`${provider.name}: ${detail}`)
+      await recordHealth(provider.name, false, detail)
+      continue
+    }
+    await recordHealth(provider.name, true)
+    const updated = await updateQueueJob(fetcher, queueUrl, headers, jobId, {
+      status: 'completed',
+      result: output,
+      provider_used: provider.name,
+      error_message: null,
+    })
+    if (!updated.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${updated.status}.`)
+    return { processed: 1, job_id: jobId, status: 'completed', provider_used: provider.name }
+  }
+
+  if (attempted === 0) {
+    // Every configured provider is still cooling down. Release the job back to
+    // pending so a later invocation can process it once a provider recovers.
+    const updated = await updateQueueJob(fetcher, queueUrl, headers, jobId, { status: 'pending', error_message: null })
+    if (!updated.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${updated.status}.`)
+    return { processed: 1, job_id: jobId, status: 'deferred', provider_used: null }
+  }
+
+  const error = sanitizeProviderError(`All analysis providers failed. ${failures.join(' | ')}`, [serviceKey, env.CRON_SECRET ?? '']).slice(0, 1000)
+  const updated = await updateQueueJob(fetcher, queueUrl, headers, jobId, { status: 'failed', error_message: error })
+  if (!updated.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${updated.status}.`)
+  return { processed: 1, job_id: jobId, status: 'failed', provider_used: null, error }
+}
+
+async function updateQueueJob(
+  fetcher: typeof fetch,
+  queueUrl: (query: string) => string,
+  headers: Record<string, string>,
+  jobId: string,
+  patch: Record<string, unknown>,
+): Promise<Response> {
+  return fetcher(queueUrl(`id=eq.${encodeURIComponent(jobId)}`), {
+    method: 'PATCH',
+    headers: { ...headers, 'content-type': 'application/json', prefer: 'return=minimal' },
+    body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
+    cache: 'no-store',
+  })
+}
+
+/** HTTP entry point used by the Vercel function adapter and tests. */
+export async function handleProcessQueueRequest(
+  request: Request,
+  env: AnalysisWorkerEnvironment,
+  fetcher: typeof fetch = fetch,
+): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405)
+  if (!env.CRON_SECRET?.trim()) return jsonResponse({ error: 'worker_not_configured' }, 503)
+  if (!isWorkerAuthorized(request, env)) return jsonResponse({ error: 'unauthorized' }, 401)
+  if (!env.SUPABASE_URL?.trim() || !env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
+    return jsonResponse({ error: 'worker_not_configured' }, 503)
+  }
+  try {
+    const summary = await processNextAnalysisJob(env, fetcher)
+    return jsonResponse(summary, 200)
+  } catch (error) {
+    const message = error instanceof WorkerStoreError ? error.message : 'Queue worker failed unexpectedly.'
+    return jsonResponse({ error: 'worker_failed', message }, 502)
+  }
+}

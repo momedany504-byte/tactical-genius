@@ -5,6 +5,7 @@ import type { ProjectEnvelope } from '../project'
 import { IndexedDbAdapter } from '../indexedDb'
 import { storageErrorMessage } from '../project'
 import { createPitchConfiguration } from '@/domain'
+import type { TrainingEquipmentItem } from '@/domain'
 
 function fixture(): ProjectEnvelope {
   let state = createInitialStudioState({ sessionId: 'ses_test', now: '2026-12-18T00:00:00.000Z' })
@@ -93,6 +94,37 @@ describe('project persistence boundary', () => {
     const raw = JSON.parse(JSON.stringify(fixture()))
     raw.data.sessions[0].workspaces['11-a-side'].drawings = [{ kind: 'note', points: null }]
     expect(() => validateProject(raw)).toThrow()
+  })
+  it('round-trips optional training equipment and rejects invalid placed items', () => {
+    const project = fixture()
+    const target = project.data.sessions[0]!.workspaces['11-a-side']!
+    expect(target).not.toHaveProperty('equipment')
+    const items: TrainingEquipmentItem[] = [
+      { id: 'eq_cone', type: 'cone', label: 'Cones', x: 0.5, y: 0.4, rotation: 45, color: '#F59E0B' },
+      { id: 'eq_zone', type: 'shaded-zone', label: 'Shaded Drill Zones', x: 0.7, y: 0.6, rotation: 0, color: '#38BDF8' },
+    ]
+    target.equipment = items
+    const loaded = validateProject(JSON.parse(JSON.stringify(project)))
+    expect(loaded.data.sessions[0]!.workspaces['11-a-side']!.equipment).toEqual(items)
+    expect(loaded.data.sessions[0]!.workspaces['7-a-side']).not.toHaveProperty('equipment')
+
+    const badType = JSON.parse(JSON.stringify(project))
+    badType.data.sessions[0].workspaces['11-a-side'].equipment[0].type = 'trampoline'
+    expect(() => validateProject(badType)).toThrow()
+
+    const badPosition = JSON.parse(JSON.stringify(project))
+    badPosition.data.sessions[0].workspaces['11-a-side'].equipment[0].x = 1.2
+    expect(() => validateProject(badPosition)).toThrow()
+
+    const duplicate = JSON.parse(JSON.stringify(project))
+    duplicate.data.sessions[0].workspaces['11-a-side'].equipment[1].id = 'eq_cone'
+    expect(() => validateProject(duplicate)).toThrow(/equipment/)
+
+    const tooMany = JSON.parse(JSON.stringify(project))
+    tooMany.data.sessions[0].workspaces['11-a-side'].equipment = Array.from({ length: 121 }, (_, index) => ({
+      id: `eq_${index}`, type: 'cone', label: 'Cones', x: 0.5, y: 0.5, rotation: 0, color: '#F59E0B',
+    }))
+    expect(() => validateProject(tooMany)).toThrow()
   })
   it('fails clearly without IndexedDB and explains quota errors', async () => {
     await expect(new IndexedDbAdapter('tactical-genius-projects:test').load()).rejects.toThrow(/IndexedDB is unavailable/)

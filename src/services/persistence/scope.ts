@@ -75,3 +75,8 @@ export function simulationDatabaseName(scope: LocalScope): string {
 export function analysisHistoryKey(scope: LocalScope): string {
   return `${LEGACY_ANALYSIS_HISTORY_KEY}:${scope.key}`
 }
+
+/** Version 2 browser history stores validated queued-analysis results separately from legacy history. */
+export function analysisHistoryV2Key(scope: LocalScope): string {
+  return `tg:analysis-history:v2:${scope.key}`
+}

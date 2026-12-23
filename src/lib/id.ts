@@ -9,6 +9,7 @@ const ID_PREFIXES = {
   slot: 'slt',
   lineupSlot: 'lnp',
   drawing: 'drw',
+  equipment: 'eqp',
   scenario: 'scn',
 } as const
 

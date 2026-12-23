@@ -1,37 +1,124 @@
-import { useMemo, useState, useSyncExternalStore } from 'react'
-import { AlertTriangle, BrainCircuit, CheckCircle2, Clock3, Settings2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
+import {
+  Activity,
+  AlertTriangle,
+  BrainCircuit,
+  CheckCircle2,
+  Clock3,
+  Crosshair,
+  Gauge,
+  Layers,
+  LoaderCircle,
+  Move,
+  Radar,
+  Ruler,
+  Settings2,
+  Sparkles,
+  Target,
+  Users,
+  XCircle,
+} from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { MATCH_FORMATS } from '@/domain'
-import type { AnalysisCategory, AnalysisPayload, AnalysisResult, AnalysisSeverity, TacticalFact } from '@/domain/analysis'
+import { MATCH_FORMATS, TACTICAL_ANALYSIS_SCHEMA_VERSION, validateTacticalAnalysisOutput } from '@/domain'
+import type { AnalysisQueueRow, QueuedAnalysisResult } from '@/domain'
+import type {
+  AnalysisPrinciplesInPossession,
+  AnalysisPrinciplesOutOfPossession,
+  AnalysisPrinciplesTransitions,
+} from '@/domain'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { useStudioStore } from '@/store'
-import { selectActiveFormat, selectActiveWorkspace } from '@/store'
-import { buildTacticalFacts, factUnitLabel } from '@/services/analysis/facts'
-import { AnalysisClientError, requestAnalysis } from '@/services/analysis/client'
-import { readAnalysisHistory, saveAnalysisHistory } from '@/services/analysis/history'
+import { readCloudSession } from '@/services/cloud/session'
+import { buildTacticalFacts } from '@/services/analysis/facts'
+import { AnalysisClientError, enqueueAnalysis } from '@/services/analysis/client'
+import {
+  readQueuedAnalysisHistory,
+  replaceQueuedAnalysisHistory,
+  saveQueuedAnalysisHistory,
+} from '@/services/analysis/history'
+import { computeLocalGeometricMetrics } from '@/services/analysis/metrics'
+import type { LocalGeometricMetrics, TeamGeometricMetrics } from '@/services/analysis/metrics'
 import { buildAnalysisPayload, linkedTeamPrinciples } from '@/services/analysis/payload'
+import { fetchAnalysisJobRow, subscribeToAnalysisJob } from '@/services/analysis/realtime'
 import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
 import { useLanguage } from '@/services/localization'
+import { selectActiveFormat, selectActiveWorkspace, useStudioStore } from '@/store'
 
-const severityTone: Record<AnalysisSeverity, 'neutral' | 'gold' | 'turf' | 'danger'> = { info: 'neutral', low: 'turf', medium: 'gold', high: 'danger' }
-const severityLabel: Record<AnalysisSeverity, string> = { info: 'Info', low: 'Low', medium: 'Medium', high: 'High' }
-const categoryLabel: Record<AnalysisCategory, string> = {
-  'spatial-weakness': 'Spacing',
-  positioning: 'Positioning',
-  'defensive-gap': 'Defensive gap',
-  'pressing-structure': 'Pressing structure',
-  transition: 'Transitions',
-  'set-up-suggestion': 'Setup suggestion',
+/** Localized progress stages. No queue position or job identifier is ever shown. */
+const STAGE_LABELS = [
+  'Reading positioning and spacing between lines',
+  'Analyzing Principles of Play: in possession, pressing and transitions',
+  'Tracking off-ball movements and gaps',
+  'Formulating exact per-player tactical adjustments',
+] as const
+
+/** Milliseconds after enqueue at which each stage becomes active. */
+const STAGE_SCHEDULE: readonly { stage: number; delay: number }[] = [
+  { stage: 2, delay: 3500 },
+  { stage: 3, delay: 8000 },
+  { stage: 4, delay: 13000 },
+]
+
+const PROGRESS_WIDTH: Record<number, string> = {
+  1: 'w-[24%]',
+  2: 'w-[50%]',
+  3: 'w-[74%]',
+  4: 'w-[92%]',
+}
+
+const INITIAL_POLL_DELAY_MS = 4500
+const POLL_INTERVAL_MS = 4000
+
+type DraftMessage = { key?: string; text?: string } | null
+
+const IN_POSSESSION_ITEMS: ReadonlyArray<{ key: keyof AnalysisPrinciplesInPossession; label: string }> = [
+  { key: 'width', label: 'Width' },
+  { key: 'depth', label: 'Depth' },
+  { key: 'support_and_triangles', label: 'Support and Triangles' },
+  { key: 'penetration', label: 'Penetration' },
+  { key: 'gk_build_up_role', label: 'Goalkeeper Build-up Role' },
+]
+
+const OUT_OF_POSSESSION_ITEMS: ReadonlyArray<{ key: keyof AnalysisPrinciplesOutOfPossession; label: string }> = [
+  { key: 'compactness', label: 'Compactness' },
+  { key: 'cover_and_balance', label: 'Cover and Balance' },
+  { key: 'pressing_traps', label: 'Pressing Traps' },
+  { key: 'rest_defense', label: 'Rest Defense' },
+]
+
+const TRANSITION_ITEMS: ReadonlyArray<{ key: keyof AnalysisPrinciplesTransitions; label: string }> = [
+  { key: 'attack_to_defense', label: 'Attack to Defense' },
+  { key: 'defense_to_attack', label: 'Defense to Attack' },
+]
+
+const CLIENT_ERROR_KEYS: Record<AnalysisClientError['code'], string> = {
+  'not-configured': 'Analysis is not available yet. Please check back later.',
+  network: 'Analysis is not available right now. Please try again in a moment.',
+  invalid: 'The analysis request could not be accepted. Please review your setup and try again.',
+  unauthorized: 'Sign in to request an analysis.',
+  'daily-limit': 'Daily analysis limit reached. Your limit resets tomorrow (UTC).',
+  'in-progress': 'An analysis is already pending for your account. Please wait for it to finish.',
+  'rate-limit': 'Too many requests for now. Please wait a moment and try again.',
+}
+
+interface ActiveJob {
+  id: string
+  language: 'en' | 'ar'
+}
+
+interface DisplayedResult {
+  record: QueuedAnalysisResult
+  language: 'en' | 'ar'
 }
 
 export function AnalystPage() {
   const { language, t } = useLanguage()
-  useDocumentTitle(t('Tactical Analyst'))
+  useDocumentTitle(t('Tactical Operations Room'))
   const scopeKey = useSyncExternalStore(subscribeLocalScope, getLocalScopeKey, getLocalScopeKey)
   // History reads and writes stay pinned to the rendered account/guest scope, even after an async response.
   const scope = useMemo(() => scopeForKey(scopeKey), [scopeKey])
@@ -40,56 +127,587 @@ export function AnalystPage() {
   const format = useStudioStore(selectActiveFormat)
   const squads = useStudioStore((state) => state.squads)
   const [usePrinciples, setUsePrinciples] = useState(true)
-  const [result, setResult] = useState<AnalysisResult | null>(null)
-  const [history, setHistory] = useState<AnalysisResult[]>(() => readAnalysisHistory(scope))
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [activeJob, setActiveJob] = useState<ActiveJob | null>(null)
+  const [stage, setStage] = useState(1)
+  const [displayed, setDisplayed] = useState<DisplayedResult | null>(null)
+  const [historyState, setHistoryState] = useState<{ key: string; items: QueuedAnalysisResult[] }>(() => ({
+    key: scopeKey,
+    items: readQueuedAnalysisHistory(scope),
+  }))
+  // Derive history for the active account/guest scope without a synchronizing effect.
+  const history = historyState.key === scopeKey ? historyState.items : readQueuedAnalysisHistory(scope)
+  const refreshHistory = useCallback((targetKey: string, targetScope: typeof scope) => {
+    setHistoryState({ key: targetKey, items: readQueuedAnalysisHistory(targetScope) })
+  }, [])
+  const [message, setMessage] = useState<DraftMessage>(null)
+
   const facts = useMemo(() => buildTacticalFacts(workspace, squads), [workspace, squads])
-  const assigned = facts.find((fact) => fact.id === 'home-players')!.value + facts.find((fact) => fact.id === 'away-players')!.value
-  const hasInput = assigned > 0 && (facts.find((fact) => fact.id === 'home-players')!.value > 0 || facts.find((fact) => fact.id === 'away-players')!.value > 0)
+  // Instant local geometric read: pure synchronous arithmetic, no network or AI call.
+  const metrics = useMemo(() => computeLocalGeometricMetrics(workspace, squads), [workspace, squads])
   const linkedPrinciples = useMemo(() => linkedTeamPrinciples(workspace, squads), [workspace, squads])
-  const payload: AnalysisPayload = useMemo(() => buildAnalysisPayload({ sessionId: session.id, sessionName: session.name, format, workspace, facts, squads, language, includeTeamPrinciples: usePrinciples }), [session.id, session.name, format, workspace, facts, squads, language, usePrinciples])
+  const assignedHome = metrics.home.assigned
+  const assignedAway = metrics.away.assigned
+  const assigned = assignedHome + assignedAway
+  const hasInput = assigned > 0
+  const busy = submitting || activeJob !== null
+  const signedIn = Boolean(readCloudSession())
+
+  // Advance the localized progress stages smoothly while the queued job runs.
+  useEffect(() => {
+    if (!activeJob) return
+    const timers = STAGE_SCHEDULE.map(({ stage: nextStage, delay }) =>
+      setTimeout(() => setStage((current) => Math.max(current, nextStage)), delay),
+    )
+    return () => timers.forEach((timer) => clearTimeout(timer))
+  }, [activeJob])
+
+  const settleCompleted = useCallback((row: AnalysisQueueRow, resultLanguage: 'en' | 'ar') => {
+    try {
+      const validated = validateTacticalAnalysisOutput(row.result)
+      const rawDate = row.updated_at || row.created_at
+      const createdAt = Number.isFinite(Date.parse(rawDate)) ? rawDate : new Date().toISOString()
+      const record: QueuedAnalysisResult = {
+        schemaVersion: TACTICAL_ANALYSIS_SCHEMA_VERSION,
+        analysisId: row.id,
+        createdAt,
+        provider: row.provider_used?.trim() || 'unknown',
+        result: validated,
+      }
+      setDisplayed({ record, language: resultLanguage })
+      saveQueuedAnalysisHistory(record, scope)
+      refreshHistory(scopeKey, scope)
+      setActiveJob(null)
+      setSubmitting(false)
+      setStage(4)
+      setMessage(null)
+    } catch {
+      setActiveJob(null)
+      setSubmitting(false)
+      setStage(1)
+      setDisplayed(null)
+      setMessage({ key: 'The analysis response could not be read. Please try again.' })
+    }
+  }, [refreshHistory, scope, scopeKey])
+
+  const settleFailed = useCallback(() => {
+    setActiveJob(null)
+    setSubmitting(false)
+    setStage(1)
+    setMessage({ key: 'Analysis could not be completed. Please try again.' })
+  }, [])
+
+  // Subscribe to this specific job row through Supabase Realtime and keep a
+  // lightweight one-shot polling fallback in case the socket is unavailable.
+  useEffect(() => {
+    if (!activeJob) return
+    const { id: jobId, language: jobLanguage } = activeJob
+    let disposed = false
+    let pollTimer: ReturnType<typeof setTimeout> | null = null
+    let unsubscribe: () => void = () => undefined
+
+    const clearPolling = () => {
+      if (pollTimer !== null) {
+        clearTimeout(pollTimer)
+        pollTimer = null
+      }
+    }
+    const stop = () => {
+      disposed = true
+      clearPolling()
+      unsubscribe()
+    }
+    const handleRow = (row: AnalysisQueueRow | null) => {
+      if (disposed || !row) return
+      if (row.status === 'completed') {
+        stop()
+        settleCompleted(row, jobLanguage)
+      } else if (row.status === 'failed') {
+        stop()
+        settleFailed()
+      }
+    }
+    const poll = async () => {
+      if (disposed) return
+      try {
+        const row = await fetchAnalysisJobRow(jobId)
+        handleRow(row)
+      } catch {
+        /* Keep polling; a transient read failure does not stop tracking. */
+      }
+      if (!disposed) pollTimer = setTimeout(() => { void poll() }, POLL_INTERVAL_MS)
+    }
+
+    unsubscribe = subscribeToAnalysisJob(jobId, { onRow: (row) => handleRow(row) })
+    pollTimer = setTimeout(() => { void poll() }, INITIAL_POLL_DELAY_MS)
+
+    return () => {
+      disposed = true
+      clearPolling()
+      unsubscribe()
+    }
+  }, [activeJob, settleCompleted, settleFailed])
 
   const runAnalysis = async () => {
-    setBusy(true); setMessage('')
+    if (busy || !hasInput) return
+    setSubmitting(true)
+    setMessage(null)
+    setDisplayed(null)
+    setStage(1)
     try {
-      const next = await requestAnalysis(payload)
-      setResult(next); saveAnalysisHistory(next, scope); setHistory(readAnalysisHistory(scope)); setMessage(t('Analysis complete. Saved on this device.'))
+      const payload = buildAnalysisPayload({
+        sessionId: session.id,
+        sessionName: session.name,
+        format,
+        workspace,
+        facts,
+        squads,
+        language,
+        includeTeamPrinciples: usePrinciples,
+      })
+      const receipt = await enqueueAnalysis(payload)
+      setActiveJob({ id: receipt.job_id, language })
+      setSubmitting(false)
     } catch (error) {
+      setStage(1)
       if (error instanceof AnalysisClientError) {
-        const messages: Record<AnalysisClientError['code'], string> = {
-          'not-configured': 'Analysis is not available yet. Please check back later.',
-          network: 'Analysis is not available right now. Please try again in a moment.',
-          invalid: 'The analysis could not be read. Please try again.',
-          'rate-limit': 'Too many requests for now. Please wait a moment and try again.',
+        if ((error.code === 'daily-limit' || error.code === 'in-progress') && error.message) {
+          setMessage({ text: error.message })
+        } else {
+          setMessage({ key: CLIENT_ERROR_KEYS[error.code] })
         }
-        setMessage(t(messages[error.code]))
-      } else setMessage(t('Analysis could not be completed. Please try again.'))
-    } finally { setBusy(false) }
+      } else {
+        setMessage({ key: 'Analysis could not be completed. Please try again.' })
+      }
+      setSubmitting(false)
+    }
   }
 
-  return <div className="mx-auto w-full max-w-[1240px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10"><div className="space-y-5 sm:space-y-6">
-    <PageHeader eyebrow="Intelligence · grounded analysis" title="Tactical Analyst" icon={BrainCircuit} description="Get practical suggestions for your current setup, based on the players, roles and spaces you have already mapped." meta={<Badge tone="gold">Based on your setup</Badge>} />
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
-      <div className="space-y-4">
-        <Card className="p-5 sm:p-6"><SectionHeader eyebrow="Current evidence" title="Workspace facts" headingLevel="h2" description={`${MATCH_FORMATS[format].name} · ${session.name}. ${t('These values are calculated from the active lineup, tactics and drawings.')}`} /><div className="mt-4 grid gap-3 sm:grid-cols-2">{facts.map((item) => <FactCard key={item.id} fact={item} />)}</div></Card>
-        {result ? <AnalysisResultCard result={result} /> : null}
-      </div>
-      <div className="space-y-4">
-        <Card className="p-5 sm:p-6"><SectionHeader eyebrow="Analysis request" title="Review your setup" headingLevel="h2" description="We look at the players, roles, drawings and spacing in your current workspace." /><div className="mt-4 space-y-3"><div className="rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted"><p className="text-ink">{t('What we use')}</p><ul className="mt-1 space-y-0.5"><li>{t('Assigned players:')} {assigned}</li><li>{t('Drawings:')} {workspace.drawings.length}</li><li>{t('Measured facts:')} {facts.length}</li></ul></div><label className="flex items-start gap-2 rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted"><input type="checkbox" checked={usePrinciples} onChange={(event) => setUsePrinciples(event.target.checked)} className="mt-1 accent-turf-400" /><span>{t('Use linked squad team principles by default')}{linkedPrinciples.length ? ` (${linkedPrinciples.length})` : ''}</span></label><Link to="/squads" className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-turf-200 hover:text-turf-100"><Settings2 className="size-3.5" />{t('Edit team principles in squad settings')}</Link><Button className="w-full" onClick={() => void runAnalysis()} disabled={busy || !hasInput}>{busy ? t('Analysing your setup…') : t('Analyse my setup')}</Button>{!hasInput ? <p className="text-[11px] leading-4 text-gold-200">{t('Add at least one player to your lineup before asking for analysis.')}</p> : null}{message ? <p role="status" aria-live="polite" className="rounded-lg border border-line bg-canvas/50 p-3 text-[11px] leading-5 text-ink-muted">{message}</p> : null}</div></Card>
-        <Card className="p-5 sm:p-6"><SectionHeader eyebrow="Your history" title="Saved analyses" headingLevel="h2" description="Your analyses are kept in this browser so you can return to them." />{history.length ? <ul className="mt-3 divide-y divide-line/70">{history.map((item) => <li key={item.analysisId} className="flex items-center justify-between gap-2 py-2.5"><button type="button" className="min-w-0 text-left" onClick={() => setResult(item)}><span data-user-content="" className="block truncate text-[12px] font-semibold text-ink">{item.findings[0]?.title ?? t('Saved analysis')}</span><span className="text-[10px] text-ink-subtle">{new Date(item.createdAt).toLocaleString(language === 'ar' ? 'ar' : 'en')}</span></button><Clock3 className="size-3.5 shrink-0 text-ink-subtle" /></li>)}</ul> : <p className="mt-3 text-[11px] leading-5 text-ink-subtle">{t('No saved analyses yet.')}</p>}</Card>
-        <Card className="p-5 sm:p-6"><div className="flex items-start gap-2.5"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-gold-200" /><p className="text-[11px] leading-5 text-ink-muted">{t('This review is based on your workspace setup, not on match events or results. Each finding notes what is missing or uncertain.')}</p></div></Card>
+  const selectHistory = (record: QueuedAnalysisResult) => {
+    setDisplayed({ record, language })
+    setMessage(null)
+  }
+
+  const clearHistory = () => {
+    replaceQueuedAnalysisHistory([], scope)
+    setHistoryState({ key: scopeKey, items: [] })
+  }
+
+  const statusMessage = message ? (message.text ?? (message.key ? t(message.key) : '')) : ''
+
+  return (
+    <div className="mx-auto w-full max-w-[1240px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+      <div className="space-y-5 sm:space-y-6">
+        <PageHeader
+          eyebrow="Intelligence · grounded analysis"
+          title="Tactical Operations Room"
+          icon={BrainCircuit}
+          description="Instant geometric read from your current setup, then a full Principles of Play breakdown with off-ball movements and exact per-player adjustments."
+          meta={<Badge tone="gold" icon={Sparkles}>{t('Principles of Play')}</Badge>}
+        />
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+          <div className="min-w-0 space-y-4">
+            <InstantGeometricMetrics metrics={metrics} />
+            {busy ? <OperationsProgress stage={activeJob ? stage : 1} /> : null}
+            {displayed ? <ResultView key={displayed.record.analysisId} record={displayed.record} language={displayed.language} /> : null}
+          </div>
+          <div className="min-w-0 space-y-4">
+            <Card className="p-5 sm:p-6">
+              <SectionHeader
+                eyebrow="Analysis request"
+                title="Review your setup"
+                headingLevel="h2"
+                description="Your lineup, roles, opponent setup, placed equipment and geometric facts are sent securely to the analysis queue."
+              />
+              <div className="mt-4 space-y-3">
+                <div className="rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted">
+                  <p className="text-ink">{MATCH_FORMATS[format].name} · {session.name}</p>
+                  <ul className="mt-1 space-y-0.5">
+                    <li>{t('Assigned players:')} {assigned} ({t('Home')} {assignedHome} · {t('Away')} {assignedAway})</li>
+                    <li>{t('Placed equipment:')} {metrics.equipment}</li>
+                    <li>{t('Drawings:')} {workspace.drawings.length}</li>
+                    <li>{t('Response language:')} {t(language === 'ar' ? 'Arabic' : 'English')}</li>
+                  </ul>
+                </div>
+                <label className="flex items-start gap-2 rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted">
+                  <input
+                    type="checkbox"
+                    checked={usePrinciples}
+                    onChange={(event) => setUsePrinciples(event.target.checked)}
+                    className="mt-1 accent-turf-400"
+                  />
+                  <span>{t('Use linked squad team principles by default')}{linkedPrinciples.length ? ` (${linkedPrinciples.length})` : ''}</span>
+                </label>
+                <Link to="/squads" className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-turf-200 hover:text-turf-100">
+                  <Settings2 className="size-3.5" />{t('Edit team principles in squad settings')}
+                </Link>
+                {!signedIn ? (
+                  <p className="rounded-lg border border-gold-300/25 bg-gold-300/[0.06] p-3 text-[11px] leading-5 text-gold-200">
+                    {t('Sign in to request an analysis.')}
+                  </p>
+                ) : null}
+                <Button className="w-full" onClick={() => void runAnalysis()} disabled={busy || !hasInput}>
+                  {busy ? (
+                    <span className="inline-flex items-center justify-center gap-2">
+                      <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                      {t('Analysing your setup…')}
+                    </span>
+                  ) : t('Analyse my setup')}
+                </Button>
+                {!hasInput ? (
+                  <p className="text-[11px] leading-4 text-gold-200">{t('Add at least one player to your lineup before asking for analysis.')}</p>
+                ) : null}
+                {statusMessage ? (
+                  <p role="status" aria-live="polite" className="rounded-lg border border-line bg-canvas/50 p-3 text-[11px] leading-5 text-ink-muted">
+                    {statusMessage}
+                  </p>
+                ) : null}
+              </div>
+            </Card>
+            <HistoryCard history={history} onSelect={selectHistory} onClear={clearHistory} />
+            <Card className="p-5 sm:p-6">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-gold-200" />
+                <p className="text-[11px] leading-5 text-ink-muted">
+                  {t('Decision support only. Every observation is grounded in the supplied setup, not in match events or outcomes.')}
+                </p>
+              </div>
+            </Card>
+          </div>
+        </div>
       </div>
     </div>
-  </div></div>
+  )
 }
 
-function FactCard({ fact }: { fact: TacticalFact }) {
+function MetricStat({ label, value }: { label: string; value: string }) {
   const { t } = useLanguage()
-  return <div className="rounded-xl border border-line/80 bg-canvas/40 p-3"><div className="flex items-start justify-between gap-2"><p className="text-[11px] text-ink-muted">{t(fact.label)}</p><Badge size="sm" tone="neutral">{t(fact.side ?? 'workspace')}</Badge></div><p className="mt-1 font-mono text-[16px] text-ink">{fact.value} <span className="text-[10px] text-ink-subtle">{t(factUnitLabel(fact.unit) || fact.unit)}</span></p><p className="mt-1 text-[10px] text-ink-subtle">{fact.evidence.length} {t(fact.evidence.length === 1 ? 'evidence link' : 'evidence links')}</p></div>
+  return (
+    <div className="rounded-lg border border-line/70 bg-surface/50 px-2.5 py-2">
+      <p className="text-[10px] text-ink-subtle">{t(label)}</p>
+      <p className="mt-0.5 font-mono text-[13px] text-ink">{value}</p>
+    </div>
+  )
 }
 
-function AnalysisResultCard({ result }: { result: AnalysisResult }) {
+function TeamMetricsBlock({ team }: { team: TeamGeometricMetrics }) {
+  const { t } = useLanguage()
+  const activeLines = team.lines.filter((line) => line.count > 0)
+  return (
+    <div className="rounded-xl border border-line/80 bg-canvas/40 p-4" data-team-metrics={team.side}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+          {team.side === 'home' ? <Crosshair className="size-3.5 text-turf-300" /> : <Target className="size-3.5 text-sky-300" />}
+          {t(team.side === 'home' ? 'Home' : 'Away')}
+        </h3>
+        <span className="rounded-full border border-line bg-white/[0.025] px-2 py-1 text-[10px] font-medium text-ink-muted">
+          {t('Assigned')}: {team.assigned}
+        </span>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <MetricStat label="Team width" value={`${team.widthMeters} m`} />
+        <MetricStat label="Team depth" value={`${team.depthMeters} m`} />
+        <MetricStat label="Line spacing" value={team.lineSpacingMeters === null ? '—' : `${team.lineSpacingMeters} m`} />
+        <MetricStat label="Average depth" value={`${team.averageDepthMeters} m`} />
+      </div>
+      <div className="mt-3">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle">{t('Formation lines')}</p>
+        {activeLines.length ? (
+          <ul className="mt-1.5 space-y-1">
+            {activeLines.map((line) => (
+              <li key={line.key} className="flex flex-wrap items-center justify-between gap-x-3 text-[11px] text-ink-muted">
+                <span className="font-medium text-ink">{t(line.label)} <span className="text-ink-subtle">· {line.count}</span></span>
+                <span>{t('Avg depth')} {line.averageDepthMeters} m · {t('Width')} {line.widthMeters} m</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-[11px] text-ink-subtle">{t('No assigned players yet.')}</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function InstantGeometricMetrics({ metrics }: { metrics: LocalGeometricMetrics }) {
+  const { t } = useLanguage()
+  return (
+    <Card className="p-5 sm:p-6" data-local-metrics="">
+      <SectionHeader
+        eyebrow="Local geometry"
+        title="Instant geometric read"
+        headingLevel="h2"
+        description="Computed instantly in your browser from the assigned players, measured in metres with no server round-trip."
+        actions={<Badge tone="turf" icon={Gauge}>{t('Instant')}</Badge>}
+      />
+      <div className="mt-4 grid gap-3 lg:grid-cols-2">
+        <TeamMetricsBlock team={metrics.home} />
+        <TeamMetricsBlock team={metrics.away} />
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2 text-[11px] text-ink-muted">
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
+          <Activity className="size-3.5 text-turf-300" />{t('Centroid gap')}: <span className="font-mono text-ink">{metrics.teamCentroidGapMeters === null ? '—' : `${metrics.teamCentroidGapMeters} m`}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
+          <Layers className="size-3.5 text-turf-300" />{t('Drawings')}: <span className="font-mono text-ink">{metrics.drawings}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
+          <Ruler className="size-3.5 text-turf-300" />{t('Equipment')}: <span className="font-mono text-ink">{metrics.equipment}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
+          {t('Pitch')}: <span className="font-mono text-ink">{metrics.pitch.lengthMeters} × {metrics.pitch.widthMeters} m</span>
+        </span>
+      </div>
+    </Card>
+  )
+}
+
+function OperationsProgress({ stage }: { stage: number }) {
+  const { t } = useLanguage()
+  const current = Math.min(4, Math.max(1, stage))
+  return (
+    <Card className="p-5 sm:p-6" data-operations-progress="">
+      <SectionHeader
+        eyebrow="Tactical Operations Room"
+        title="Analysis in progress"
+        headingLevel="h2"
+        description="Live updates are active; the result opens here as soon as the analyst finishes."
+      />
+      <div className="mt-4" role="status" aria-live="polite">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas/80">
+          <div className={`h-full rounded-full bg-gradient-to-r from-turf-400 to-sky-300 transition-[width] duration-1000 ease-out ${PROGRESS_WIDTH[current] ?? 'w-[24%]'}`} />
+        </div>
+        <ol className="mt-4 space-y-2.5">
+          {STAGE_LABELS.map((label, index) => {
+            const number = index + 1
+            const done = number < current
+            const active = number === current
+            return (
+              <li key={label} className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[12px] leading-5 transition-colors ${active ? 'border-turf-400/30 bg-turf-400/[0.07] text-ink' : done ? 'border-line/70 bg-canvas/30 text-ink-muted' : 'border-line/50 bg-transparent text-ink-subtle'}`}>
+                {done ? (
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-turf-300" aria-hidden="true" />
+                ) : active ? (
+                  <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-sky-300" aria-hidden="true" />
+                ) : (
+                  <Clock3 className="mt-0.5 size-4 shrink-0 text-ink-subtle" aria-hidden="true" />
+                )}
+                <span>{t(label)}</span>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    </Card>
+  )
+}
+
+function HistoryCard({
+  history,
+  onSelect,
+  onClear,
+}: {
+  history: QueuedAnalysisResult[]
+  onSelect: (record: QueuedAnalysisResult) => void
+  onClear: () => void
+}) {
   const { language, t } = useLanguage()
-  return <Card className="p-5 sm:p-6" data-analysis-result="" dir={language === 'ar' ? 'rtl' : 'ltr'}><div className="flex flex-wrap items-start justify-between gap-3"><SectionHeader eyebrow={t('Analysis result')} title={t('Tactical findings')} headingLevel="h2" description={result.disclaimer} /></div><div className="mt-4 space-y-3">{result.findings.length ? result.findings.map((finding) => <article key={finding.id} className="rounded-xl border border-line/80 bg-canvas/40 p-3"><div className="flex flex-wrap items-center gap-2"><Badge size="sm" tone={severityTone[finding.severity]}>{t(severityLabel[finding.severity])}</Badge><Badge size="sm" tone="neutral">{t(categoryLabel[finding.category])}</Badge><h3 className="text-[12px] font-semibold text-ink">{finding.title}</h3></div><p className="mt-2 text-[12px] leading-5 text-ink-muted">{finding.explanation}</p><p className="mt-2 text-[11px] leading-5 text-turf-200">{t('Suggested adjustment:')} {finding.recommendation}</p><p className="mt-2 text-[10px] text-ink-subtle">{t('Evidence:')} {finding.evidence.map((item) => item.label).join(' · ')}</p>{finding.assumptions.length ? <div className="mt-2 text-[10px] leading-4 text-ink-subtle"><p className="font-semibold">{t('What is uncertain')}</p><ul className="mt-1 list-inside list-disc">{finding.assumptions.map((assumption, index) => <li key={`${finding.id}-assumption-${index}`}>{assumption}</li>)}</ul></div> : null}</article>) : <div className="flex items-center gap-2 rounded-lg border border-turf-400/20 bg-turf-400/[0.04] p-3 text-[11px] text-ink-muted"><CheckCircle2 className="size-4 text-turf-300" />{t('No findings were returned for the supplied evidence.')}</div>}</div></Card>
+  return (
+    <Card className="p-5 sm:p-6">
+      <SectionHeader
+        eyebrow="Your history"
+        title="Saved analyses"
+        headingLevel="h2"
+        description="Your analyses are kept in this browser so you can return to them."
+      />
+      {history.length ? (
+        <>
+          <ul className="mt-3 divide-y divide-line/70">
+            {history.map((item) => (
+              <li key={item.analysisId} className="flex min-w-0 items-center justify-between gap-2 py-2.5">
+                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onSelect(item)}>
+                  <span data-user-content="" className="block truncate text-[12px] font-semibold text-ink">{item.result.executive_summary}</span>
+                  <span className="text-[10px] text-ink-subtle">{new Date(item.createdAt).toLocaleString(language === 'ar' ? 'ar' : 'en')}</span>
+                </button>
+                <Clock3 className="size-3.5 shrink-0 text-ink-subtle" />
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={onClear} className="mt-3 text-[11px] font-semibold text-ink-subtle transition-colors hover:text-ink-muted">
+            {t('Clear saved analyses')}
+          </button>
+        </>
+      ) : (
+        <p className="mt-3 text-[11px] leading-5 text-ink-subtle">{t('No saved analyses yet.')}</p>
+      )}
+    </Card>
+  )
+}
+
+function PrinciplesCard({ title, items, icon }: { title: string; items: ReadonlyArray<{ label: string; value: string }>; icon: ReactNode }) {
+  const { t } = useLanguage()
+  return (
+    <div className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+      <h3 className="flex items-center gap-2 text-[12px] font-semibold text-ink">
+        <span className="text-turf-300">{icon}</span>
+        {t(title)}
+      </h3>
+      <dl className="mt-3 space-y-3">
+        {items.map((item) => (
+          <div key={item.label}>
+            <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t(item.label)}</dt>
+            <dd className="mt-1 text-[12px] leading-5 text-ink-muted">{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
+function ResultListCard({
+  title,
+  items,
+  tone,
+  zoneLabel,
+}: {
+  title: string
+  items: ReadonlyArray<{ title: string; detail: string; zone: string }>
+  tone: 'turf' | 'danger'
+  zoneLabel: string
+}) {
+  const { t } = useLanguage()
+  return (
+    <div className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+      <div className="flex items-center gap-2">
+        {tone === 'turf' ? <CheckCircle2 className="size-4 text-turf-300" /> : <XCircle className="size-4 text-red-300" />}
+        <h3 className="text-[12px] font-semibold text-ink">{t(title)}</h3>
+      </div>
+      {items.length ? (
+        <ul className="mt-3 space-y-3">
+          {items.map((item, index) => (
+            <li key={`${item.title}-${index}`} className="border-t border-line/60 pt-3 first:border-t-0 first:pt-0">
+              <p className="text-[12px] font-semibold text-ink">{item.title}</p>
+              <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.detail}</p>
+              <p className="mt-2 text-[10px] leading-4 text-ink-subtle">
+                {t(zoneLabel)}: <span className="font-medium text-ink-muted">{item.zone}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-[11px] text-ink-subtle">{t('No entries returned.')}</p>
+      )}
+    </div>
+  )
+}
+
+function ResultView({ record, language }: { record: QueuedAnalysisResult; language: 'en' | 'ar' }) {
+  const { t } = useLanguage()
+  const result = record.result
+  const formattedDate = (() => {
+    const time = Date.parse(record.createdAt)
+    return Number.isFinite(time) ? new Date(time).toLocaleString(language === 'ar' ? 'ar' : 'en') : ''
+  })()
+  const inPossession = IN_POSSESSION_ITEMS.map(({ key, label }) => ({ label, value: result.principles_of_play.in_possession[key] }))
+  const outOfPossession = OUT_OF_POSSESSION_ITEMS.map(({ key, label }) => ({ label, value: result.principles_of_play.out_of_possession[key] }))
+  const transitions = TRANSITION_ITEMS.map(({ key, label }) => ({ label, value: result.principles_of_play.transitions[key] }))
+  const strengths = result.strengths.map((item) => ({ title: item.title, detail: item.detail, zone: item.exploitable_zone }))
+  const gaps = result.weaknesses_and_gaps.map((item) => ({ title: item.title, detail: item.detail, zone: item.vulnerability_zone }))
+
+  return (
+    <div className="space-y-4" data-analysis-result="" data-user-content="" dir={language === 'ar' ? 'rtl' : 'ltr'}>
+      <Card className="p-5 sm:p-6">
+        <SectionHeader
+          eyebrow="Analysis result"
+          title="Executive Summary"
+          headingLevel="h2"
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge size="sm" tone="turf" icon={Sparkles}>{record.provider}</Badge>
+              {formattedDate ? <span className="text-[10px] text-ink-subtle">{formattedDate}</span> : null}
+            </div>
+          }
+        />
+        <p className="mt-4 whitespace-pre-line text-[13px] leading-6 text-ink">{result.executive_summary}</p>
+      </Card>
+
+      <Card className="p-5 sm:p-6">
+        <SectionHeader eyebrow="Game model" title="Principles of Play" headingLevel="h2" />
+        <div className="mt-4 grid gap-3 lg:grid-cols-3">
+          <PrinciplesCard title="In Possession" icon={<Target className="size-4" />} items={inPossession} />
+          <PrinciplesCard title="Out of Possession" icon={<Radar className="size-4" />} items={outOfPossession} />
+          <PrinciplesCard title="Transitions" icon={<Move className="size-4" />} items={transitions} />
+        </div>
+      </Card>
+
+      <Card className="p-5 sm:p-6">
+        <SectionHeader eyebrow="Setup diagnosis" title="Strengths and Gaps" headingLevel="h2" />
+        <div className="mt-4 grid gap-3 lg:grid-cols-2">
+          <ResultListCard title="Strengths" items={strengths} tone="turf" zoneLabel="Exploitable zone" />
+          <ResultListCard title="Weaknesses and Gaps" items={gaps} tone="danger" zoneLabel="Vulnerability zone" />
+        </div>
+      </Card>
+
+      <Card className="p-5 sm:p-6">
+        <SectionHeader eyebrow="Individual instructions" title="Player-by-Player Movements" headingLevel="h2" />
+        {result.player_by_player_movements.length ? (
+          <div className="mt-4 space-y-3">
+            {result.player_by_player_movements.map((item, index) => (
+              <article key={`${item.player_label}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+                    <Users className="size-4 text-turf-300" />{item.player_label}
+                  </h3>
+                  <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2 py-1 text-[10px] font-medium text-sky-100">{item.current_role}</span>
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Off-ball movement')}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.off_ball_movement}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Trigger')}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.trigger}</p>
+                  </div>
+                  <div className="rounded-lg border border-turf-400/25 bg-turf-400/[0.06] p-2.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Exact adjustment')}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink">{item.exact_adjustment}</p>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-4 text-[11px] text-ink-subtle">{t('No entries returned.')}</p>
+        )}
+      </Card>
+
+      <Card className="p-5 sm:p-6">
+        <SectionHeader eyebrow="Match plan" title="Actionable Tactical Solutions" headingLevel="h2" />
+        {result.actionable_tactical_solutions.length ? (
+          <div className="mt-4 space-y-3">
+            {result.actionable_tactical_solutions.map((item, index) => (
+              <article key={`${item.problem}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-red-200">{t('Problem')}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.problem}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Solution')}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink">{item.solution}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Expected outcome')}</p>
+                    <p className="mt-1 text-[12px] leading-5 text-ink-muted">{item.expected_outcome}</p>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-4 text-[11px] text-ink-subtle">{t('No entries returned.')}</p>
+        )}
+      </Card>
+    </div>
+  )
 }

@@ -3,6 +3,7 @@ import {
   PLAYER_INSTRUCTION_TAGS, PLAYER_DUTY_OPTIONS, TEAM_MENTALITY_OPTIONS,
   TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS,
   TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, DRAWING_KINDS,
+  EQUIPMENT_TYPES, MAX_EQUIPMENT, MAX_EQUIPMENT_LABEL,
   validatePitchConfiguration, validateFormation, validateSquadDraft, validatePlayerDraft,
   createPitchConfiguration,
 } from '@/domain'
@@ -69,6 +70,11 @@ const drawing: Validator = (value, path) => {
   shape({ id, kind: choice(DRAWING_KINDS), points: list(shape(point), 256, 1), style: shape({ color: colour, lineWidthMeters: number(0.05, 1.5), dashed: choice([true, false]), opacity: number(0.1, 1) }), label: nullable(text(240)), team: choice(['home', 'away', null]), createdAt: date })(value, path)
   if (!validDrawing(value as TacticalDrawing)) fail(path, 'degenerate drawing or invalid point count')
 }
+const equipmentItem = shape({
+  id, type: choice(EQUIPMENT_TYPES), label: text(MAX_EQUIPMENT_LABEL, 1),
+  x: number(0, 1), y: number(0, 1), rotation: number(0, 360), color: colour,
+})
+const equipment = optional(list(equipmentItem, MAX_EQUIPMENT))
 const rect = shape({ depth: number(0.001, 200), width: number(0.001, 200) })
 const area: Validator = (value, path) => {
   const record = object(value, path)
@@ -81,7 +87,7 @@ const pitch = shape({
   markings: shape({ lineWidth: number(0.001, 5), centreCircleRadius: number(0.001, 200), cornerArcRadius: number(0.001, 200), penaltyArea: area, goalArea: nullable(rect), penaltyMarkDistance: nullableMark, penaltyArcRadius: nullableMark, secondPenaltyMarkDistance: nullableMark, secondPenaltyMarkFlankDistance: nullableMark, goal: shape({ width: number(0.001, 100), height: number(0.001, 100), depth: number(0.001, 100), postThickness: number(0.001, 5) }), substitutionZone: nullable(shape({ length: number(0.001, 200), clearZone: number(0.001, 200) })) }),
 })
 const workspace: Validator = (value, path) => {
-  shape({ format: choice(MATCH_FORMAT_IDS), pitch, home: team, away: team, drawings: list(drawing, 200), display: shape({ playerLabelMode: choice(PLAYER_LABEL_MODES) }) })(value, path)
+  shape({ format: choice(MATCH_FORMAT_IDS), pitch, home: team, away: team, drawings: list(drawing, 200), display: shape({ playerLabelMode: choice(PLAYER_LABEL_MODES) }), equipment })(value, path)
   const record = object(value, path)
   const result = validatePitchConfiguration(record.format as MatchFormatId, record.pitch as PitchConfiguration)
   if (!result.valid) fail(`${path}.pitch`, result.errors.join('; '))
@@ -97,6 +103,7 @@ export function validateWorkspaceSnapshot(value: unknown): void {
     unique(team.lineup.map((slot) => slot.key), 'workspace.slot keys')
   }
   unique(data.drawings.map((drawing) => drawing.id), 'workspace.drawings')
+  unique((data.equipment ?? []).map((item) => item.id), 'workspace.equipment')
 }
 /** Runtime boundary shared by immutable simulation snapshots. No live library lookup is needed. */
 export function validateScenarioShape(value: unknown): void {
@@ -172,6 +179,7 @@ export function validateProject(raw: unknown): ProjectEnvelope {
     if (!session.workspaces[session.activeFormat]) fail(`session ${session.id}`, 'active workspace is missing')
     for (const workspace of Object.values(session.workspaces)) {
       unique(workspace.drawings.map((d) => d.id), 'drawings')
+      unique((workspace.equipment ?? []).map((item) => item.id), 'equipment')
       validateTeam(workspace.home, workspace.format, project, `${session.id}.${workspace.format}.home`)
       validateTeam(workspace.away, workspace.format, project, `${session.id}.${workspace.format}.away`)
     }

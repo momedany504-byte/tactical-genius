@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+import { EQUIPMENT_CATEGORIES, EQUIPMENT_ITEM_INFO, EQUIPMENT_TYPES } from '@/domain/equipment'
+import { translate } from '../localization'
+
+const ARABIC = /[\u0600-\u06FF]/
+
+function expectArabic(key: string): void {
+  const value = translate(key, 'ar')
+  expect(value, `missing Arabic for "${key}"`).not.toBe(key)
+  expect(value, `"${key}" has no Arabic script`).toMatch(ARABIC)
+  expect(translate(key, 'en'), `English must stay unchanged for "${key}"`).toBe(key)
+}
+
+describe('localization for Training Equipment and the Tactical Operations Room', () => {
+  it('localizes every equipment category, item, inspector and error string', () => {
+    const keys = [
+      'Training Equipment', 'Drag any item onto the pitch, or tap it to place it in the middle.',
+      'Clear equipment', 'Drag onto the pitch', 'Equipment selected',
+      'Open Training Equipment above the pitch to drag cones, goals, mannequins and more onto the pitch.',
+      'Placed equipment', 'Rotation', 'Rotation degrees', 'Choose equipment colour', 'Equipment colour',
+      'Colour presets', 'Set colour', 'Apply', 'Use a six-digit hex colour, such as #F59E0B.',
+      'Delete equipment', 'Drag the item on the pitch to reposition it.',
+      'This workspace has reached the training equipment limit. Delete an item before adding another.',
+      ...EQUIPMENT_CATEGORIES.map((category) => category.label),
+      ...EQUIPMENT_TYPES.map((type) => EQUIPMENT_ITEM_INFO[type].label),
+    ]
+    for (const key of new Set(keys)) expectArabic(key)
+    expect(translate('Markings', 'ar')).toBe('العلامات الأرضية')
+    expect(translate('Cones', 'ar')).toBe('الأقماع')
+    expect(translate('Shaded Drill Zones', 'ar')).toBe('مناطق التدريب المظللة')
+    expect(translate('Rebounder', 'ar')).toBe('حائط الارتداد')
+  })
+
+  it('localizes the Operations Room, stages, result sections and errors in Arabic', () => {
+    const keys = [
+      'Tactical Operations Room', 'Principles of Play', 'Local geometry', 'Instant geometric read',
+      'Instant', 'Assigned', 'Team width', 'Team depth', 'Line spacing', 'Average depth', 'Avg depth',
+      'Formation lines', 'No assigned players yet.', 'Centroid gap', 'Equipment', 'Pitch',
+      'Goalkeeper', 'Defence', 'Midfield', 'Attack', 'Analysis in progress',
+      'Reading positioning and spacing between lines',
+      'Analyzing Principles of Play: in possession, pressing and transitions',
+      'Tracking off-ball movements and gaps',
+      'Formulating exact per-player tactical adjustments',
+      'Clear saved analyses', 'Sign in to request an analysis.', 'Placed equipment:', 'Response language:', 'Arabic',
+      'Executive Summary', 'In Possession', 'Out of Possession', 'Width', 'Depth', 'Support and Triangles',
+      'Penetration', 'Goalkeeper Build-up Role', 'Compactness', 'Cover and Balance', 'Pressing Traps',
+      'Rest Defense', 'Attack to Defense', 'Defense to Attack', 'Strengths and Gaps', 'Strengths',
+      'Weaknesses and Gaps', 'Exploitable zone', 'Vulnerability zone', 'Player-by-Player Movements',
+      'Current role', 'Off-ball movement', 'Trigger', 'Exact adjustment', 'Problem', 'Solution',
+      'Expected outcome', 'Actionable Tactical Solutions', 'No entries returned.',
+      'The analysis request could not be accepted. Please review your setup and try again.',
+      'Daily analysis limit reached. Your limit resets tomorrow (UTC).',
+      'An analysis is already pending for your account. Please wait for it to finish.',
+      'Too many requests for now. Please wait a moment and try again.',
+      'The analysis response could not be read. Please try again.',
+      'Analysis is not available right now. Please try again in a moment.',
+      'Analysis is not available yet. Please check back later.',
+    ]
+    for (const key of new Set(keys)) expectArabic(key)
+    const stageKeys = [
+      'Reading positioning and spacing between lines',
+      'Analyzing Principles of Play: in possession, pressing and transitions',
+      'Tracking off-ball movements and gaps',
+      'Formulating exact per-player tactical adjustments',
+    ]
+    for (const stage of stageKeys) expect(translate(stage, 'ar')).not.toContain('playing')
+    expect(translate('Tactical Operations Room', 'ar')).toBe('غرفة العمليات التكتيكية')
+    expect(translate('Executive Summary', 'ar')).toBe('الملخص التنفيذي')
+  })
+
+  it('preserves surrounding whitespace, leaves English untouched and returns unknown text unchanged', () => {
+    expect(translate('  Cones  ', 'ar')).toBe('  الأقماع  ')
+    expect(translate('Executive Summary', 'en')).toBe('Executive Summary')
+    expect(translate('unmapped analyst phrase', 'ar')).toBe('unmapped analyst phrase')
+    expect(translate('  unmapped  ', 'ar')).toBe('  unmapped  ')
+    expect(translate('4 players', 'ar')).toContain('لاعبين')
+    expect(translate('1 player', 'ar')).toContain('لاعب')
+  })
+})

@@ -1,254 +1,328 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { handleAnalysisRequest } from '../../../../server/analysisHandler'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  ANALYSIS_IN_PROGRESS_MESSAGE,
+  DAILY_LIMIT_MESSAGE,
+  handleAnalysisRequest,
+  validateAnalysisRequestPayload,
+} from '../../../../server/analysisHandler'
 
-describe('analysis provider request', () => {
-  afterEach(() => vi.unstubAllGlobals())
+const SUPABASE = 'https://supabase.example.test'
 
-  it('sends the configured Gemini endpoint and OpenAI-compatible JSON request, safely logs provider errors', async () => {
-    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
-    const providerKey = 'provider-test-secret'
-    const supabaseToken = 'supabase-user-test-secret'
-    const payload = { schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', sessionName: 'Test session', format: '11-a-side', language: 'en', workspace: { id: 'workspace-1' }, facts: [] }
-    const providerErrorPrefix = `provider rejected request; key=${providerKey}; auth=Bearer ${supabaseToken}; `
-    const providerError = `${providerErrorPrefix}${'x'.repeat(1400)}`
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
-      String(input).endsWith('/auth/v1/user')
-        ? new Response('{}', { status: 200 })
-        : String(input).includes('/rpc/tg_can_analyze_workspace')
-          ? new Response('true', { status: 200 })
-          : String(input).includes('/rpc/tg_consume_analysis_rate_limit')
-            ? new Response('true', { status: 200 })
-          : new Response(providerError, { status: 400 }),
-    )
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    vi.stubGlobal('fetch', fetchMock)
-
-    const result = await handleAnalysisRequest(
-      new Request('https://app.example.test/api/analyze', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${supabaseToken}`, 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-      }),
-      {
-        AI_PROVIDER_URL: endpoint,
-        AI_PROVIDER_API_KEY: providerKey,
-        AI_PROVIDER_MODEL: 'gemini-2.5-flash',
-        SUPABASE_URL: 'https://supabase.example.test',
-        SUPABASE_ANON_KEY: 'supabase-anon-test-secret',
+function makePayload(overrides: Record<string, unknown> = {}) {
+  return {
+    schemaVersion: 1,
+    sessionId: 'session-1',
+    sessionName: 'Test session',
+    format: '11-a-side',
+    matchFormat: '11v11',
+    workspace: { id: 'workspace-1' },
+    facts: [],
+    language: 'en',
+    teams: {
+      home: {
+        name: 'Home',
+        formation: '4-3-3',
+        players: [
+          { id: 'player-1', name: 'Ali Hassan', number: 9, role: 'Pressing Striker', position: 'ST', slot: 'ST', duty: 'attack', x: 0.5, y: 0.5 },
+        ],
       },
-    )
+      away: {
+        name: 'Away',
+        formation: '4-4-2',
+        players: [
+          { id: 'player-2', name: 'Omar Saleh', number: 4, role: 'Deep-Lying Playmaker', position: 'CM', slot: 'CM', duty: 'support', x: 0.4, y: 0.5 },
+        ],
+      },
+    },
+    equipment: [{ id: 'eq-1', type: 'cone', label: 'Cones', x: 0.3, y: 0.4, rotation: 45, color: '#F59E0B' }],
+    ...overrides,
+  }
+}
 
-    expect(result.status).toBe(502)
-    const errorBody = await result.json()
-    expect(errorBody).toEqual({ error: 'provider_error' })
-    expect(JSON.stringify(errorBody)).not.toContain(providerKey)
-    expect(JSON.stringify(errorBody)).not.toContain(supabaseToken)
+function env(overrides: Record<string, string | undefined> = {}) {
+  return {
+    SUPABASE_URL: SUPABASE,
+    SUPABASE_ANON_KEY: 'anon-key',
+    SUPABASE_SERVICE_ROLE_KEY: 'service-secret',
+    ...overrides,
+  }
+}
 
-    const [providerUrl, providerInit] = fetchMock.mock.calls[3] ?? []
-    expect(providerUrl).toBe(endpoint)
-    expect(providerInit?.method).toBe('POST')
-    const body = JSON.parse(String(providerInit?.body)) as {
-      model: string
-      temperature: number
-      response_format: { type: string }
-      messages: Array<{ role: string; content: string }>
+interface BackendOptions {
+  user?: { id: string; email?: string } | null
+  today?: unknown[]
+  active?: unknown[]
+  insertId?: string
+  workspaceAllowed?: boolean
+  failQueue?: boolean
+}
+
+function mockBackend(options: BackendOptions = {}) {
+  const calls: Array<{ url: string; method: string; headers: Record<string, string>; body: unknown }> = []
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    const method = init?.method ?? 'GET'
+    const headers = Object.fromEntries(new Headers(init?.headers).entries())
+    let body: unknown = null
+    if (typeof init?.body === 'string') {
+      try { body = JSON.parse(init.body) } catch { body = init.body }
     }
-    expect(body).toMatchObject({
-      model: 'gemini-2.5-flash',
-      temperature: 0,
-      response_format: { type: 'json_object' },
-    })
-    expect(body.messages.map(({ role }) => role)).toEqual(['system', 'user'])
-    expect(body.messages[1]?.content).toBe(JSON.stringify(payload))
-
-    expect(log).toHaveBeenCalledWith('Analysis provider returned an error response', expect.objectContaining({
-      status: 400,
-      responseText: expect.stringContaining('provider rejected request; key=[REDACTED]; auth=[REDACTED]'),
-    }))
-    const serializedLog = JSON.stringify(log.mock.calls)
-    expect(serializedLog).not.toContain(providerKey)
-    expect(serializedLog).not.toContain(supabaseToken)
-    expect(serializedLog).not.toContain('Bearer ')
-  })
-
-  it('requests complete Arabic analysis when Arabic is selected', async () => {
-    const payload = { schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', sessionName: 'Test session', format: '11-a-side', language: 'ar', workspace: { id: 'workspace-1' }, teamPrinciples: [{ squadName: 'First Team', principles: 'Protect the centre' }], facts: [] }
-    const arabicResponse = {
-      disclaimer: 'يستند هذا التحليل إلى أدلة مساحة العمل المقدمة فقط.',
-      findings: [{ id: 'finding-1', category: 'positioning', severity: 'medium', title: 'تباعد بين الخطوط', explanation: 'تظهر المسافة في الإعداد المقدم.', recommendation: 'قرّب خط الوسط من الدفاع.', evidence: [{ kind: 'workspace', id: 'workspace-1', label: 'مساحة العمل' }], assumptions: ['لا تتوفر بيانات أحداث المباراة.'] }],
+    calls.push({ url, method, headers, body })
+    if (url.endsWith('/auth/v1/user')) {
+      return options.user ? Response.json(options.user) : new Response('{}', { status: 401 })
     }
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
-      if (String(input).endsWith('/auth/v1/user')) return new Response('{}', { status: 200 })
-      if (String(input).includes('/rpc/tg_can_analyze_workspace')) return new Response('true', { status: 200 })
-      if (String(input).includes('/rpc/tg_consume_analysis_rate_limit')) return new Response('true', { status: 200 })
-      return new Response(JSON.stringify({ model: 'configured-model', choices: [{ message: { content: JSON.stringify(arabicResponse) } }] }), { status: 200 })
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const response = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
-      method: 'POST',
-      headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-    }), {
-      AI_PROVIDER_URL: 'https://provider.example.test/chat/completions',
-      AI_PROVIDER_API_KEY: 'provider-key',
-      AI_PROVIDER_MODEL: 'configured-model',
-      SUPABASE_URL: 'https://supabase.example.test',
-      SUPABASE_ANON_KEY: 'anon-key',
-    })
+    if (url.includes('/rpc/tg_can_analyze_workspace')) {
+      return Response.json(options.workspaceAllowed ?? true)
+    }
+    if (url.includes('/rest/v1/analysis_queue') && method === 'GET') {
+      if (options.failQueue) return new Response('{}', { status: 500 })
+      if (url.includes('status=in.')) return Response.json(options.active ?? [])
+      if (url.includes('created_at=gte.')) return Response.json(options.today ?? [])
+      return Response.json([])
+    }
+    if (url.includes('/rest/v1/analysis_queue') && method === 'POST') {
+      if (options.failQueue) return new Response('{}', { status: 500 })
+      const inserted = { id: options.insertId ?? 'job-123', ...(body as Record<string, unknown>) }
+      return Response.json([inserted], { status: 201 })
+    }
+    return new Response('unexpected request', { status: 500 })
+  })
+  return { fetcher, calls }
+}
 
-    expect(response.status).toBe(200)
-    const result = await response.json()
-    expect(result.findings[0].title).toBe('تباعد بين الخطوط')
-    const body = JSON.parse(String(fetchMock.mock.calls[3]?.[1]?.body)) as { messages: Array<{ role: string; content: string }> }
-    expect(body.messages[0]?.content).toContain('entirely in that language')
-    expect(body.messages[0]?.content).toContain('natural, complete Arabic')
-    expect(body.messages[1]?.content).toBe(JSON.stringify(payload))
+function analyzeRequest(payload: unknown, headers: Record<string, string> = { authorization: 'Bearer user-token', 'content-type': 'application/json' }) {
+  return new Request('https://app.example.test/api/analyze', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  })
+}
+
+describe('POST /api/analyze queue handler', () => {
+  const defaultUser = { id: 'user-1', email: 'coach@example.test' }
+
+  it('validates the expanded payload contract before any network call', () => {
+    expect(validateAnalysisRequestPayload(makePayload())).toBe(true)
+    expect(validateAnalysisRequestPayload(makePayload({ language: 'fr' }))).toBe(false)
+    expect(validateAnalysisRequestPayload(makePayload({ schemaVersion: 2 }))).toBe(false)
+    expect(validateAnalysisRequestPayload(makePayload({ matchFormat: '7v7' }))).toBe(false)
+    expect(validateAnalysisRequestPayload(makePayload({ teams: { home: { name: 'Home', formation: '4-3-3', players: [] } } }))).toBe(false)
+    const badPlayer = makePayload()
+    badPlayer.teams.home.players[0] = { ...badPlayer.teams.home.players[0]!, x: 1.4 }
+    expect(validateAnalysisRequestPayload(badPlayer)).toBe(false)
+    const badEquipment = makePayload()
+    badEquipment.equipment[0] = { ...badEquipment.equipment[0]!, type: 'trampoline' }
+    expect(validateAnalysisRequestPayload(badEquipment)).toBe(false)
+    const badRotation = makePayload()
+    badRotation.equipment[0] = { ...badRotation.equipment[0]!, rotation: 361 }
+    expect(validateAnalysisRequestPayload(badRotation)).toBe(false)
+    expect(validateAnalysisRequestPayload(makePayload({ organizationId: 'not-a-uuid' }))).toBe(false)
   })
 
-  it('denies workspace analysis when the signed-in role lacks analyst access', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/auth/v1/user')
-      ? new Response('{}', { status: 200 })
-      : new Response('false', { status: 200 }))
-    vi.stubGlobal('fetch', fetchMock)
-    const response = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
-      method: 'POST', headers: { authorization: 'Bearer viewer-token', 'content-type': 'application/json' },
-      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', sessionName: 'Test session', format: '11-a-side', language: 'en', workspace: { id: 'workspace-1' }, facts: [] }),
-    }), { AI_PROVIDER_URL: 'https://provider.test', AI_PROVIDER_API_KEY: 'key', AI_PROVIDER_MODEL: 'model', SUPABASE_URL: 'https://supabase.example.test', SUPABASE_ANON_KEY: 'anon' })
-    expect(response.status).toBe(403)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
-  it('rejects an unsupported payload language before authentication', async () => {
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
-    const response = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
-      method: 'POST',
-      headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
-      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', facts: [], language: 'fr' }),
-    }), {
-      AI_PROVIDER_URL: 'https://provider.example.test/chat/completions',
-      AI_PROVIDER_API_KEY: 'provider-key',
-      AI_PROVIDER_MODEL: 'configured-model',
-      SUPABASE_URL: 'https://supabase.example.test',
-      SUPABASE_ANON_KEY: 'anon-key',
-    })
-    expect(response.status).toBe(400)
-    expect(await response.json()).toEqual({ error: 'unsupported_payload' })
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  it('validates the payload before reporting missing authentication or configuration', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/auth/v1/user')
-      ? new Response('{}', { status: 200 })
-      : new Response('true', { status: 200 }))
-    vi.stubGlobal('fetch', fetchMock)
-    const malformed = new Request('https://app.example.test/api/analyze', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ schemaVersion: 2, language: 'en', sessionId: 'session-1', workspace: {}, facts: [] }),
-    })
-    const invalid = await handleAnalysisRequest(malformed, {})
+  it('rejects malformed payloads and missing authentication before fetching anything', async () => {
+    const backend = mockBackend({ user: defaultUser })
+    const invalid = await handleAnalysisRequest(analyzeRequest({ schemaVersion: 1, language: 'en' }), env(), backend.fetcher)
     expect(invalid.status).toBe(400)
     expect(await invalid.json()).toEqual({ error: 'unsupported_payload' })
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(backend.fetcher).not.toHaveBeenCalled()
 
-    const unauthenticated = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', sessionName: 'Test session', format: '11-a-side', language: 'en', workspace: {}, facts: [] }),
-    }), { AI_PROVIDER_URL: 'https://provider.example.test', AI_PROVIDER_API_KEY: 'key', AI_PROVIDER_MODEL: 'model', SUPABASE_URL: 'https://supabase.example.test', SUPABASE_ANON_KEY: 'anon-key' })
+    const unauthenticated = await handleAnalysisRequest(
+      analyzeRequest(makePayload(), { 'content-type': 'application/json' }),
+      env(),
+      backend.fetcher,
+    )
     expect(unauthenticated.status).toBe(401)
     expect(await unauthenticated.json()).toEqual({ error: 'authentication_required' })
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(backend.fetcher).not.toHaveBeenCalled()
   })
 
-  it('reports missing provider configuration as unavailable only after authentication', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/auth/v1/user')
-      ? new Response('{}', { status: 200 })
-      : new Response('true', { status: 200 }))
-    vi.stubGlobal('fetch', fetchMock)
-    const request = () => new Request('https://app.example.test/api/analyze', {
-      method: 'POST',
-      headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
-      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', sessionName: 'Test session', format: '11-a-side', language: 'en', workspace: {}, facts: [] }),
+  it('rejects an expired or forged bearer token when Supabase identity lookup fails', async () => {
+    const backend = mockBackend({ user: null })
+    const response = await handleAnalysisRequest(analyzeRequest(makePayload()), env(), backend.fetcher)
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: 'unauthorized' })
+  })
+
+  it('enqueues a priority 2 first-of-day job and returns the receipt immediately', async () => {
+    const backend = mockBackend({ user: defaultUser })
+    const payload = makePayload()
+    const response = await handleAnalysisRequest(analyzeRequest(payload), env(), backend.fetcher)
+    expect(response.status).toBe(202)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 9 })
+
+    expect(backend.calls[0]).toMatchObject({ url: `${SUPABASE}/auth/v1/user`, method: 'GET' })
+    expect(backend.calls[0]?.headers.authorization).toBe('Bearer user-token')
+    expect(backend.calls[0]?.headers.apikey).toBe('anon-key')
+
+    const todayCall = backend.calls.find((call) => call.method === 'GET' && call.url.includes('created_at=gte.'))
+    const activeCall = backend.calls.find((call) => call.method === 'GET' && call.url.includes('status=in.'))
+    expect(todayCall?.url).toContain('/rest/v1/analysis_queue?')
+    expect(todayCall?.url).toContain('user_id=eq.user-1')
+    expect(todayCall?.url).toContain('status=neq.failed')
+    expect(todayCall?.url).toMatch(/created_at=gte\.\d{4}-\d{2}-\d{2}T00%3A00%3A00\.000Z/)
+    expect(todayCall?.headers.authorization).toBe('Bearer service-secret')
+    expect(activeCall?.url).toContain('status=in.(pending,processing)')
+    expect(activeCall?.url).toContain('limit=1')
+
+    const insert = backend.calls.find((call) => call.method === 'POST' && call.url.endsWith('/rest/v1/analysis_queue'))
+    expect(insert?.headers).toMatchObject({
+      apikey: 'service-secret',
+      authorization: 'Bearer service-secret',
+      prefer: 'return=representation',
+      'content-type': 'application/json',
     })
-    const env = { SUPABASE_URL: 'https://supabase.example.test', SUPABASE_ANON_KEY: 'anon-key' }
-    const response = await handleAnalysisRequest(request(), env)
-    expect(response.status).toBe(503)
-    expect(await response.json()).toEqual({ error: 'analysis_not_configured' })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-
-    const anonymous = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', sessionName: 'Test session', format: '11-a-side', language: 'en', workspace: {}, facts: [] }),
-    }), env)
-    expect(anonymous.status).toBe(401)
+    expect(insert?.body).toEqual({ user_id: 'user-1', payload, priority: 2, status: 'pending' })
   })
 
-  it('keeps server metadata and facts and ignores other fields from the provider result', async () => {
-    const payload = { schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', sessionName: 'Test session', format: '11-a-side', language: 'ar', workspace: { id: 'workspace-1' }, facts: [] }
-    const providerContent = {
-      schemaVersion: 999,
-      analysisId: 'provider-forged-id',
-      createdAt: '1999-01-01T00:00:00.000Z',
-      provider: { model: 'forged-model', version: 'forged' },
-      facts: [{ id: 'forged-fact', label: 'Forged', value: 1, unit: 'count', evidence: [] }],
-      extra: 'not part of the result schema',
-      disclaimer: '  تحليل تجريبي يستند إلى مساحة العمل.  ',
-      findings: [],
+  it('raises priority to 1 for live broadcast or VIP context without bypassing quota', async () => {
+    for (const flag of ['liveBroadcast', 'vip'] as const) {
+      const backend = mockBackend({ user: defaultUser, today: [] })
+      const response = await handleAnalysisRequest(analyzeRequest(makePayload({ [flag]: true })), env(), backend.fetcher)
+      expect(response.status).toBe(202)
+      const insert = backend.calls.find((call) => call.method === 'POST')
+      expect(insert).toBeDefined()
+      expect((insert?.body as { priority?: number } | undefined)?.priority).toBe(1)
     }
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
-      if (String(input).endsWith('/auth/v1/user')) return new Response('{}', { status: 200 })
-      if (String(input).includes('/rpc/tg_can_analyze_workspace')) return new Response('true', { status: 200 })
-      if (String(input).includes('/rpc/tg_consume_analysis_rate_limit')) return new Response('true', { status: 200 })
-      return new Response(JSON.stringify({ model: 'actual-provider-model', choices: [{ message: { content: JSON.stringify(providerContent) } }] }), { status: 200 })
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const response = await handleAnalysisRequest(new Request('https://app.example.test/api/analyze', {
-      method: 'POST',
-      headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-    }), {
-      AI_PROVIDER_URL: 'https://provider.example.test/chat/completions',
-      AI_PROVIDER_API_KEY: 'provider-key',
-      AI_PROVIDER_MODEL: 'configured-model',
-      SUPABASE_URL: 'https://supabase.example.test',
-      SUPABASE_ANON_KEY: 'anon-key',
-    })
-    expect(response.status).toBe(200)
-    const result = await response.json()
-    expect(result).toMatchObject({
-      schemaVersion: 1,
-      provider: { model: 'configured-model', version: 'actual-provider-model' },
-      disclaimer: 'تحليل تجريبي يستند إلى مساحة العمل.',
-      findings: [],
-      facts: [],
-    })
-    expect(result.analysisId).not.toBe('provider-forged-id')
-    expect(result.createdAt).not.toBe('1999-01-01T00:00:00.000Z')
-    expect(result).not.toHaveProperty('extra')
-    const body = JSON.parse(String(fetchMock.mock.calls[3]?.[1]?.body)) as { messages: Array<{ role: string; content: string }> }
-    expect(body.messages[0]?.content).toContain('"disclaimer":"string","findings"')
-    expect(body.messages[0]?.content).not.toContain('"analysisId":"string"')
+
+    const quotaBackend = mockBackend({ user: defaultUser, today: Array.from({ length: 10 }, (_, index) => ({ id: `job-${index}` })) })
+    const blocked = await handleAnalysisRequest(analyzeRequest(makePayload({ vip: true })), env(), quotaBackend.fetcher)
+    expect(blocked.status).toBe(429)
+    expect(quotaBackend.calls.some((call) => call.method === 'POST')).toBe(false)
   })
 
-  it('rejects requests from other origins and stops after the database rate limit', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.endsWith('/auth/v1/user')) return new Response('{}', { status: 200 })
-      if (url.includes('/rpc/tg_can_analyze_workspace')) return new Response('true', { status: 200 })
-      if (url.includes('/rpc/tg_consume_analysis_rate_limit')) return new Response('false', { status: 200 })
-      return new Response('{}', { status: 200 })
+  it('uses priority 3 for repeat requests on the same UTC day', async () => {
+    const backend = mockBackend({ user: defaultUser, today: [{ id: 'earlier-1' }, { id: 'earlier-2' }] })
+    const response = await handleAnalysisRequest(analyzeRequest(makePayload()), env(), backend.fetcher)
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 7 })
+    const insert = backend.calls.find((call) => call.method === 'POST')
+    expect(insert).toBeDefined()
+    expect((insert?.body as { priority?: number } | undefined)?.priority).toBe(3)
+  })
+
+  it('returns localized 429 quota responses in English and Arabic without inserting', async () => {
+    const today = Array.from({ length: 10 }, (_, index) => ({ id: `job-${index}` }))
+    const english = mockBackend({ user: defaultUser, today })
+    const englishResponse = await handleAnalysisRequest(analyzeRequest(makePayload({ language: 'en' })), env(), english.fetcher)
+    expect(englishResponse.status).toBe(429)
+    expect(await englishResponse.json()).toEqual({ error: 'daily_limit_reached', message: DAILY_LIMIT_MESSAGE.en })
+    expect(DAILY_LIMIT_MESSAGE.en).toBe('Daily analysis limit reached. You have used all 10 analyses for today; your limit resets tomorrow (UTC).')
+    expect(english.calls.some((call) => call.method === 'POST')).toBe(false)
+
+    const arabic = mockBackend({ user: defaultUser, today })
+    const arabicResponse = await handleAnalysisRequest(analyzeRequest(makePayload({ language: 'ar' })), env(), arabic.fetcher)
+    expect(arabicResponse.status).toBe(429)
+    expect(await arabicResponse.json()).toEqual({ error: 'daily_limit_reached', message: DAILY_LIMIT_MESSAGE.ar })
+    expect(DAILY_LIMIT_MESSAGE.ar).toContain('الحد اليومي')
+    expect(arabic.calls.some((call) => call.method === 'POST')).toBe(false)
+  })
+
+  it('returns localized 409 responses while a pending or processing job exists', async () => {
+    for (const language of ['en', 'ar'] as const) {
+      const backend = mockBackend({ user: defaultUser, today: [{ id: 'past-job' }], active: [{ id: 'active-job' }] })
+      const response = await handleAnalysisRequest(analyzeRequest(makePayload({ language })), env(), backend.fetcher)
+      expect(response.status).toBe(409)
+      expect(await response.json()).toEqual({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[language] })
+      expect(backend.calls.some((call) => call.method === 'POST')).toBe(false)
+    }
+  })
+
+  it('grants admin priority 0, quota bypass, lock bypass and no remaining count by authenticated email', async () => {
+    const backend = mockBackend({
+      user: { id: 'admin-1', email: 'Boss@Example.com' },
+      today: Array.from({ length: 10 }, (_, index) => ({ id: `job-${index}` })),
+      active: [{ id: 'active-job' }],
     })
-    vi.stubGlobal('fetch', fetchMock)
-    const env = { AI_PROVIDER_URL: 'https://provider.example.test', AI_PROVIDER_API_KEY: 'provider-key', AI_PROVIDER_MODEL: 'model', SUPABASE_URL: 'https://supabase.example.test', SUPABASE_ANON_KEY: 'anon-key', APP_ORIGIN: 'https://coach.example.test' }
-    const request = (origin: string) => new Request('https://coach.example.test/api/analyze', {
-      method: 'POST', headers: { authorization: 'Bearer user-token', origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ schemaVersion: 1, organizationId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1', sessionName: 'Test session', format: '11-a-side', language: 'en', workspace: {}, facts: [] }),
+    const payload = makePayload({ organizationId: '11111111-1111-4111-8111-111111111111' })
+    const response = await handleAnalysisRequest(
+      analyzeRequest(payload),
+      env({ ADMIN_PRIORITY_EMAILS: ' ops@example.com , BOSS@example.com ' }),
+      backend.fetcher,
+    )
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: null })
+    expect(backend.calls.some((call) => call.method === 'GET' && call.url.includes('/rest/v1/analysis_queue'))).toBe(false)
+    expect(backend.calls.some((call) => call.url.includes('/rpc/tg_can_analyze_workspace'))).toBe(false)
+    const insert = backend.calls.find((call) => call.method === 'POST')
+    expect(insert?.body).toEqual({ user_id: 'admin-1', payload, priority: 0, status: 'pending' })
+  })
+
+  it('keeps the quota and lock for authenticated users not listed in ADMIN_PRIORITY_EMAILS', async () => {
+    const backend = mockBackend({
+      user: { id: 'user-1', email: 'coach@example.test' },
+      today: Array.from({ length: 10 }, (_, index) => ({ id: `job-${index}` })),
     })
-    const blockedOrigin = await handleAnalysisRequest(request('https://attacker.example.test'), env)
-    expect(blockedOrigin.status).toBe(403)
-    expect(fetchMock).not.toHaveBeenCalled()
-    const limited = await handleAnalysisRequest(request('https://coach.example.test'), env)
-    expect(limited.status).toBe(429)
-    expect(await limited.json()).toEqual({ error: 'rate_limited' })
+    const response = await handleAnalysisRequest(
+      analyzeRequest(makePayload()),
+      env({ ADMIN_PRIORITY_EMAILS: 'boss@example.com' }),
+      backend.fetcher,
+    )
+    expect(response.status).toBe(429)
+    expect(backend.calls.some((call) => call.method === 'POST')).toBe(false)
+  })
+
+  it('checks workspace access through the existing RPC when an organization is supplied', async () => {
+    const denied = mockBackend({ user: defaultUser, workspaceAllowed: false })
+    const payload = makePayload({ organizationId: '11111111-1111-4111-8111-111111111111' })
+    const response = await handleAnalysisRequest(analyzeRequest(payload), env(), denied.fetcher)
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'workspace_access_denied' })
+    const rpc = denied.calls.find((call) => call.url.includes('/rpc/tg_can_analyze_workspace'))
+    expect(rpc?.body).toEqual({ target_organization: '11111111-1111-4111-8111-111111111111' })
+    expect(rpc?.headers.authorization).toBe('Bearer user-token')
+    expect(denied.calls.some((call) => call.method === 'POST' && call.url.includes('analysis_queue'))).toBe(false)
+  })
+
+  it('rejects cross-origin browser requests, oversized bodies and missing server configuration', async () => {
+    const backend = mockBackend({ user: defaultUser })
+    const crossOrigin = await handleAnalysisRequest(
+      analyzeRequest(makePayload(), { authorization: 'Bearer user-token', 'content-type': 'application/json', origin: 'https://attacker.example.test' }),
+      env({ APP_ORIGIN: 'https://coach.example.test' }),
+      backend.fetcher,
+    )
+    expect(crossOrigin.status).toBe(403)
+    expect(backend.fetcher).not.toHaveBeenCalled()
+
+    const allowed = mockBackend({ user: defaultUser })
+    const ok = await handleAnalysisRequest(
+      analyzeRequest(makePayload(), { authorization: 'Bearer user-token', 'content-type': 'application/json', origin: 'https://coach.example.test' }),
+      env({ APP_ORIGIN: 'https://coach.example.test' }),
+      allowed.fetcher,
+    )
+    expect(ok.status).toBe(202)
+
+    const oversized = await handleAnalysisRequest(
+      analyzeRequest(makePayload(), { authorization: 'Bearer user-token', 'content-type': 'application/json', 'content-length': '2000000' }),
+      env(),
+      backend.fetcher,
+    )
+    expect(oversized.status).toBe(413)
+    expect(backend.fetcher).not.toHaveBeenCalled()
+
+    const unconfigured = mockBackend({ user: defaultUser })
+    const missing = await handleAnalysisRequest(analyzeRequest(makePayload()), { SUPABASE_URL: SUPABASE, SUPABASE_ANON_KEY: 'anon-key' }, unconfigured.fetcher)
+    expect(missing.status).toBe(503)
+    expect(await missing.json()).toEqual({ error: 'analysis_not_configured' })
+    expect(unconfigured.calls.some((call) => call.method === 'GET' && call.url.includes('/rest/v1/analysis_queue'))).toBe(false)
+  })
+
+  it('reports queue store failures as 502 without leaking credentials', async () => {
+    const backend = mockBackend({ user: defaultUser, failQueue: true })
+    const response = await handleAnalysisRequest(analyzeRequest(makePayload()), env(), backend.fetcher)
+    expect(response.status).toBe(502)
+    const body = await response.json()
+    expect(body).toEqual({ error: 'queue_unavailable' })
+    expect(JSON.stringify(body)).not.toContain('service-secret')
+  })
+
+  it('rejects unsupported HTTP methods', async () => {
+    const backend = mockBackend({ user: defaultUser })
+    const response = await handleAnalysisRequest(
+      new Request('https://app.example.test/api/analyze', { method: 'GET' }),
+      env(),
+      backend.fetcher,
+    )
+    expect(response.status).toBe(405)
   })
 })

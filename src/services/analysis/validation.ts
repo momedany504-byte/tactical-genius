@@ -1,8 +1,11 @@
 import { ANALYSIS_CATEGORIES, ANALYSIS_SCHEMA_VERSION, ANALYSIS_SEVERITIES } from '../../domain/analysis.js'
 import type { AnalysisPayload, AnalysisResult, TacticalFact } from '../../domain/analysis.js'
+import { TACTICAL_ANALYSIS_SCHEMA_VERSION, validateTacticalAnalysisOutput } from '../../domain/analysisQueue.js'
+import type { QueuedAnalysisResult } from '../../domain/analysisQueue.js'
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
+const isNonBlank = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 const evidence = (value: unknown): boolean => isObject(value) && isText(value.kind) && isText(value.id) && isText(value.label)
 
 export function analysisEvidenceIds(payload: AnalysisPayload): Set<string> {
@@ -31,6 +34,22 @@ export function validateAnalysisResult(value: unknown, allowedEvidenceIds?: Read
   }
   if (expectedFacts && JSON.stringify(value.facts) !== JSON.stringify(expectedFacts)) throw new Error('The analysis response changed the supplied numeric facts.')
   return structuredClone(value as unknown as AnalysisResult)
+}
+
+/** Strictly validates a queued schemaVersion 2 result before it is rendered or saved locally. */
+export function validateQueuedAnalysisResult(value: unknown): QueuedAnalysisResult {
+  if (!isObject(value) || value.schemaVersion !== TACTICAL_ANALYSIS_SCHEMA_VERSION || !isNonBlank(value.analysisId) || !isNonBlank(value.createdAt) || !isNonBlank(value.provider)) {
+    throw new Error('The analysis response does not match the supported schema.')
+  }
+  const createdAt = value.createdAt.trim()
+  if (!Number.isFinite(Date.parse(createdAt))) throw new Error('The analysis response has an invalid creation date.')
+  return {
+    schemaVersion: TACTICAL_ANALYSIS_SCHEMA_VERSION,
+    analysisId: value.analysisId.trim(),
+    createdAt,
+    provider: value.provider.trim(),
+    result: validateTacticalAnalysisOutput(value.result),
+  }
 }
 
 export function validateTacticalFacts(facts: TacticalFact[]): void {

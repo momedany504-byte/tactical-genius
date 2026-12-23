@@ -1,5 +1,13 @@
-import { getActiveWorkspace, PLAYER_DUTY_OPTIONS, PLAYER_INSTRUCTION_TAGS, TEAM_MENTALITY_OPTIONS, TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS, TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS } from '@/domain'
-import type { EntityId, NormalizedPoint, PlayerInstruction, TeamSide, TeamTactics, TacticalDrawing } from '@/domain'
+import {
+  clampToPitch,
+  EQUIPMENT_COLOR_PATTERN,
+  EQUIPMENT_ITEM_INFO,
+  EQUIPMENT_TYPES,
+  MAX_EQUIPMENT,
+  normalizeRotation,
+  PLAYER_DUTY_OPTIONS, PLAYER_INSTRUCTION_TAGS, TEAM_MENTALITY_OPTIONS, TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS, TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, getActiveWorkspace,
+} from '@/domain'
+import type { EntityId, EquipmentType, NormalizedPoint, PlayerInstruction, SessionWorkspace, TeamSide, TeamTactics, TacticalDrawing, TrainingEquipmentItem } from '@/domain'
 import { defaultDrawingStyle, MAX_DRAWINGS, validDrawing } from '@/domain/drawing'
 import type { DrawingInput, EditorTool } from '@/domain/drawing'
 import { createId, nowIso } from '@/lib/id'
@@ -9,11 +17,18 @@ import type { StudioState } from './studioState'
 export interface EditorActions {
   setEditorTool: (tool: EditorTool) => void
   selectDrawing: (id: EntityId | null) => void
+  selectEquipment: (id: EntityId | null) => void
   setPendingNote: (point: NormalizedPoint | null) => void
   addDrawing: (input: DrawingInput) => boolean
   updateDrawing: (id: EntityId, patch: Pick<TacticalDrawing, 'style' | 'label'>) => boolean
   deleteSelectedDrawing: () => void
   clearDrawings: () => void
+  addEquipment: (type: EquipmentType, point?: NormalizedPoint) => EntityId | null
+  moveEquipment: (id: EntityId, point: NormalizedPoint) => boolean
+  rotateEquipment: (id: EntityId, rotation: number) => boolean
+  setEquipmentColor: (id: EntityId, color: string) => boolean
+  deleteEquipment: (id?: EntityId) => void
+  clearEquipment: () => void
   setPlayerInstruction: (side: TeamSide, slotId: EntityId, instruction: PlayerInstruction) => void
   setTeamTactics: (side: TeamSide, tactics: TeamTactics) => void
   beginEditGroup: () => void
@@ -23,7 +38,14 @@ export interface EditorActions {
   redo: () => void
 }
 
-type SetState = (update: Partial<StudioState> | ((state: StudioState) => StudioState)) => void
+type SetState = (update: Partial<StudioState> | ((state: StudioState) => Partial<StudioState>)) => void
+
+function workspaceWithEquipment(workspace: SessionWorkspace, equipment: TrainingEquipmentItem[]): SessionWorkspace {
+  const next = { ...workspace }
+  if (equipment.length) next.equipment = equipment
+  else delete next.equipment
+  return next
+}
 
 export function createEditorActions(set: SetState, get: () => StudioState): Omit<EditorActions, 'beginEditGroup' | 'endEditGroup' | 'cancelEditGroup' | 'undo' | 'redo'> {
   const drawings = (transform: (items: TacticalDrawing[]) => TacticalDrawing[]) => {
@@ -32,9 +54,24 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
       return replaceActiveWorkspace(state, { ...workspace, drawings: transform(workspace.drawings) })
     })
   }
+  const equipment = (transform: (items: TrainingEquipmentItem[]) => TrainingEquipmentItem[]) => {
+    set((state) => {
+      const workspace = getActiveWorkspace(state.session)
+      const current = workspace.equipment ?? []
+      const next = transform(current)
+      if (next === current) return state
+      return replaceActiveWorkspace(state, workspaceWithEquipment(workspace, next))
+    })
+  }
   return {
-    setEditorTool: (editorTool) => set({ editorTool, editorMessage: null, selectedDrawingId: null, selectedSlot: null, pendingNote: null }),
-    selectDrawing: (selectedDrawingId) => set({ selectedDrawingId, selectedSlot: null }),
+    setEditorTool: (editorTool) => set({ editorTool, editorMessage: null, selectedDrawingId: null, selectedEquipmentId: null, selectedSlot: null, pendingNote: null }),
+    selectDrawing: (selectedDrawingId) => set({ selectedDrawingId, selectedEquipmentId: null, selectedSlot: null }),
+    selectEquipment: (selectedEquipmentId) => set((state) => {
+      if (selectedEquipmentId === null) return state.selectedEquipmentId === null ? state : { selectedEquipmentId: null }
+      const exists = (getActiveWorkspace(state.session).equipment ?? []).some((item) => item.id === selectedEquipmentId)
+      if (!exists) return state
+      return { selectedEquipmentId, selectedDrawingId: null, selectedSlot: null, pendingNote: null, editorTool: 'select' }
+    }),
     setPendingNote: (pendingNote) => set({ pendingNote }),
     addDrawing: (input) => {
       const drawing: TacticalDrawing = {
@@ -51,7 +88,7 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
         return false
       }
       drawings((items) => [...items, drawing])
-      set({ selectedDrawingId: drawing.id, selectedSlot: null, pendingNote: null, editorMessage: null })
+      set({ selectedDrawingId: drawing.id, selectedEquipmentId: null, selectedSlot: null, pendingNote: null, editorMessage: null })
       return true
     },
     updateDrawing: (id, patch) => {
@@ -70,6 +107,74 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
       if (!getActiveWorkspace(get().session).drawings.length) return
       drawings(() => [])
       set({ selectedDrawingId: null })
+    },
+    addEquipment: (type, point) => {
+      if (!EQUIPMENT_TYPES.includes(type)) return null
+      const current = getActiveWorkspace(get().session).equipment ?? []
+      if (current.length >= MAX_EQUIPMENT) {
+        set({ editorMessage: 'This workspace has reached the training equipment limit. Delete an item before adding another.' })
+        return null
+      }
+      const info = EQUIPMENT_ITEM_INFO[type]
+      const position = clampToPitch(point ?? { x: 0.5, y: 0.5 })
+      const item: TrainingEquipmentItem = {
+        id: createId('equipment'), type, label: info.label,
+        x: position.x, y: position.y, rotation: 0, color: info.defaultColor,
+      }
+      equipment((items) => [...items, item])
+      set({ selectedEquipmentId: item.id, selectedDrawingId: null, selectedSlot: null, pendingNote: null, editorTool: 'select', editorMessage: null })
+      return item.id
+    },
+    moveEquipment: (id, point) => {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false
+      const target = clampToPitch(point)
+      let changed = false
+      equipment((items) => {
+        const index = items.findIndex((item) => item.id === id)
+        if (index < 0) return items
+        const existing = items[index]!
+        if (existing.x === target.x && existing.y === target.y) return items
+        changed = true
+        return items.map((item) => item.id === id ? { ...item, x: target.x, y: target.y } : item)
+      })
+      return changed
+    },
+    rotateEquipment: (id, rotation) => {
+      if (!Number.isFinite(rotation)) return false
+      const nextRotation = normalizeRotation(rotation)
+      let changed = false
+      equipment((items) => {
+        const existing = items.find((item) => item.id === id)
+        if (!existing || existing.rotation === nextRotation) return items
+        changed = true
+        return items.map((item) => item.id === id ? { ...item, rotation: nextRotation } : item)
+      })
+      return changed
+    },
+    setEquipmentColor: (id, color) => {
+      if (!EQUIPMENT_COLOR_PATTERN.test(color)) return false
+      let changed = false
+      equipment((items) => {
+        const existing = items.find((item) => item.id === id)
+        if (!existing || existing.color === color) return items
+        changed = true
+        return items.map((item) => item.id === id ? { ...item, color } : item)
+      })
+      return changed
+    },
+    deleteEquipment: (id) => {
+      const target = id ?? get().selectedEquipmentId
+      if (!target) return
+      equipment((items) => {
+        const next = items.filter((item) => item.id !== target)
+        return next.length === items.length ? items : next
+      })
+      if (get().selectedEquipmentId === target) set({ selectedEquipmentId: null })
+    },
+    clearEquipment: () => {
+      if (!(getActiveWorkspace(get().session).equipment ?? []).length) return
+      equipment(() => [])
+      set({ selectedEquipmentId: null })
     },
     setPlayerInstruction: (side, slotId, instruction) => {
       if (!PLAYER_DUTY_OPTIONS.some((option) => option.value === instruction.duty) || instruction.note.length > 2000

@@ -15,6 +15,7 @@ import type {
 } from '@/domain'
 import { CameraRig } from './CameraRig'
 import { CornerFlags } from './CornerFlags'
+import { EquipmentLayer } from './EquipmentLayer'
 import { Goals } from './Goals'
 import { Pitch } from './Pitch'
 import { PlayerTokens } from './PlayerTokens'
@@ -150,6 +151,7 @@ export function PitchScene({
       <Goals plan={plan} shadows={renderBudget.shadows} textureAnisotropy={renderBudget.textureAnisotropy} />
       <CornerFlags plan={plan} />
       <TacticalDrawings dimensions={plan.dimensions} />
+      <EquipmentLayer dimensions={plan.dimensions} controlsRef={controlsRef} />
       <PlayerTokens {...tokenProps} side="home" team={homeTeam} squad={homeSquad} />
       <PlayerTokens {...tokenProps} side="away" team={awayTeam} squad={awaySquad} />
       {simulationFrame ? <SimulationBall position={simulationFrame.ball} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} /> : null}

@@ -4,6 +4,7 @@ import type { PlayerLabelMode, PlayerPosition } from './player'
 import type { PitchConfiguration } from './pitch'
 import type { TeamColors } from './squad'
 import type { PlayerInstruction, TacticalDrawing, TeamTactics } from './tactics'
+import type { TrainingEquipmentItem } from './equipment'
 
 /**
  * Version of the serialised tactical session shape. Increment when an existing
@@ -67,6 +68,8 @@ export interface SessionWorkspace {
   away: TeamSetup
   drawings: TacticalDrawing[]
   display: SceneDisplaySettings
+  /** Optional placed training equipment; omitted when none is placed so older workspaces keep their shape. */
+  equipment?: TrainingEquipmentItem[]
 }
 
 /**

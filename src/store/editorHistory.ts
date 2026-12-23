@@ -43,7 +43,7 @@ export function travelHistory(state: StudioState, direction: 'undo' | 'redo'): S
   const target = direction === 'undo' ? past.at(-1) : future.at(-1)
   if (!target) return current
   return {
-    ...current, ...target, selectedSlot: null, selectedDrawingId: null, pendingNote: null, editorTool: 'select',
+    ...current, ...target, selectedSlot: null, selectedDrawingId: null, selectedEquipmentId: null, pendingNote: null, editorTool: 'select',
     history: {
       past: direction === 'undo' ? past.slice(0, -1) : [...past, snapshot(current)].slice(-HISTORY_LIMIT),
       future: direction === 'undo' ? [...future, snapshot(current)].slice(-HISTORY_LIMIT) : future.slice(0, -1),

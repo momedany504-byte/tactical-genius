@@ -6,6 +6,7 @@ import { MATCH_FORMATS } from '@/domain'
 import { useStudioStore } from '@/store'
 import { cn } from '@/lib/cn'
 import { EDITOR_TOOLS } from './editorTools'
+import { EquipmentPalette } from './EquipmentPalette'
 import { ProjectStatus } from '@/features/sessions/ProjectStatus'
 import { PngExportButton } from '@/features/sessions/PngExportButton'
 import { useLanguage } from '@/services/localization'
@@ -17,6 +18,7 @@ export function EditorToolbar() {
   const format = useStudioStore((state) => state.session.activeFormat)
   const count = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.drawings.length)
   const selectedDrawing = useStudioStore((state) => state.selectedDrawingId)
+  const selectedEquipment = useStudioStore((state) => state.selectedEquipmentId)
   const selectedPlayer = useStudioStore((state) => state.selectedSlot)
   const history = useStudioStore((state) => state.history)
   const setTool = useStudioStore((state) => state.setEditorTool)
@@ -28,7 +30,7 @@ export function EditorToolbar() {
   const moreTools = EDITOR_TOOLS.filter((item) => !commonTools.includes(item))
   return <Card className="p-3" data-editor-toolbar="">
     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
-      <span>{MATCH_FORMATS[format].name} · <span data-drawing-count={count}>{count} drawings</span> · {selectedDrawing ? 'Drawing selected' : selectedPlayer ? 'Player selected' : 'No selection'}</span>
+      <span>{MATCH_FORMATS[format].name} · <span data-drawing-count={count}>{count} drawings</span> · {selectedDrawing ? 'Drawing selected' : selectedEquipment ? 'Equipment selected' : selectedPlayer ? 'Player selected' : 'No selection'}</span>
       <ProjectStatus />
       <PngExportButton />
     </div>
@@ -50,6 +52,7 @@ export function EditorToolbar() {
           </button>)}
         </div>
       </details>
+      <EquipmentPalette />
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Button variant="secondary" onClick={undo} disabled={!history.past.length && !history.group} data-editor-undo="">Undo</Button>
