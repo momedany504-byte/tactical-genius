@@ -8,6 +8,9 @@ export const LIVE_BOARD_INTERVAL_MS = 125
 export const LIVE_PARTICIPANT_WARNING_THRESHOLD = 8
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const roomPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.[a-f0-9]{32}$/
+export const LIVE_ROOM_STORAGE_PREFIX = 'tg:live-room:v1:'
+export const LIVE_NAME_STORAGE_KEY = 'tg:live-name:v1'
+type StringStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 export function createRoomId(hostUserId: string, cryptoApi: Crypto = crypto): string {
   hostUserId = hostUserId.toLowerCase()
@@ -18,6 +21,66 @@ export function createRoomId(hostUserId: string, cryptoApi: Crypto = crypto): st
 
 export function validRoomId(value: unknown): value is string {
   return typeof value === 'string' && roomPattern.test(value)
+}
+
+function defaultRoomStorage(): StringStorage | null {
+  try { return typeof window === 'undefined' ? null : window.localStorage } catch { return null }
+}
+
+function roomStorageKey(hostUserId: string): string {
+  return `${LIVE_ROOM_STORAGE_PREFIX}${hostUserId.toLowerCase()}`
+}
+
+/**
+ * Reuses the host's current lecture room across reconnects and reloads. The
+ * stored value is validated against the owning host so a stale or tampered
+ * entry can never redirect a lecture to another coach's room.
+ */
+export function getPersistentRoomId(
+  hostUserId: string,
+  storage: StringStorage | null = defaultRoomStorage(),
+): string {
+  const owner = hostUserId.toLowerCase()
+  if (!uuidPattern.test(owner)) throw new Error('A signed-in host identity is required.')
+  const key = roomStorageKey(owner)
+  try {
+    const saved = storage?.getItem(key) ?? null
+    if (validRoomId(saved) && saved.split('.')[0] === owner) return saved
+  } catch { /* Fall back to a fresh room when storage is unavailable. */ }
+  const created = createRoomId(owner)
+  try { storage?.setItem(key, created) } catch { /* The room still works for this tab. */ }
+  return created
+}
+
+export function rememberPersistentRoomId(hostUserId: string, roomId: string, storage: StringStorage | null = defaultRoomStorage()): void {
+  const owner = hostUserId.toLowerCase()
+  if (!uuidPattern.test(owner) || !validRoomId(roomId) || roomId.split('.')[0] !== owner) return
+  try { storage?.setItem(roomStorageKey(owner), roomId) } catch { /* optional persistence */ }
+}
+
+export function forgetPersistentRoomId(hostUserId: string, storage: StringStorage | null = defaultRoomStorage()): void {
+  try { storage?.removeItem(roomStorageKey(hostUserId)) } catch { /* optional persistence */ }
+}
+
+/** Accepts a bare room id, a pasted invite URL, or a URL with ?live=. */
+export function roomIdFromInput(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  if (validRoomId(trimmed.toLowerCase())) return trimmed.toLowerCase()
+  try {
+    const url = new URL(trimmed)
+    const live = url.searchParams.get('live')
+    if (validRoomId(live?.toLowerCase())) return live!.toLowerCase()
+  } catch { /* not a URL; try to find a room id in the text below */ }
+  const match = trimmed.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.[a-f0-9]{32}/i)
+  return match && validRoomId(match[0].toLowerCase()) ? match[0].toLowerCase() : ''
+}
+
+/** A friendly display name for a signed-in user, derived from the local part of their email. */
+export function displayNameFromEmail(email: string | undefined): string {
+  if (!email) return ''
+  const local = email.split('@')[0] ?? ''
+  return sanitizeDisplayName(local.replace(/[._-]+/g, ' '))
 }
 
 export function sanitizeDisplayName(value: string): string {
@@ -88,4 +151,3 @@ export function createSnapshotThrottle(send: (snapshot: BoardSnapshot) => void, 
     dispose() { disposed = true; if (timer !== null) clearTimeout(timer); timer = null; pending = null },
   }
 }
-

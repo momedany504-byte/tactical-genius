@@ -80,4 +80,16 @@ describe('localization for Training Equipment and the Tactical Operations Room',
   it('localizes the saved-keyframe and automatic-simulation source badges', () => {
     for (const key of ['Saved Studio Frames', 'Auto Match Simulation']) expectArabic(key)
   })
+
+  it('localizes the Live Lecture room, invite and fallback controls', () => {
+    for (const key of [
+      'Start Lecture', 'Join Lecture', 'Join a live lecture', 'Room code', 'Paste a room code or invite link',
+      'Copy Invite Link', 'Copy Room Code', 'Rejoin', 'Open in New Tab',
+      'Invite link copied.', 'Room code copied.', 'Could not copy the room code.',
+      'Could not copy the invite link. Copy it from the address bar.',
+      'Enter a valid room code or invite link.',
+      'The meeting was disconnected. Rejoin to continue.',
+      'Public Jitsi rooms are open to anyone with the invite link.',
+    ]) expectArabic(key)
+  })
 })

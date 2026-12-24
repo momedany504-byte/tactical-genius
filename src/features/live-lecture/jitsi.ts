@@ -13,11 +13,33 @@ export interface JitsiApi {
 }
 export interface JitsiExternalApiOptions {
   roomName: string; parentNode: HTMLElement; width: string; height: string; jwt?: string; lang: 'ar' | 'en'; userInfo: { displayName: string }
-  configOverwrite: { prejoinConfig: { enabled: false }; startWithAudioMuted: true; startWithVideoMuted: true; toolbarButtons: readonly string[] }
+  configOverwrite: JitsiConfigOverwrite
   interfaceConfigOverwrite: Record<string, unknown>
   onload?: () => void
 }
 export type JitsiExternalApiConstructor = new (domain: string, options: JitsiExternalApiOptions) => JitsiApi
+
+export interface JitsiConfigOverwrite {
+  prejoinConfig: { enabled: boolean }
+  startWithAudioMuted: boolean
+  startWithVideoMuted: boolean
+  toolbarButtons: readonly string[]
+  enableAutomaticReconnect: boolean
+  disableDeepLinking: boolean
+  enableWelcomePage: boolean
+  hideConferenceSubject: boolean
+  hideConferenceTimer: boolean
+  hideParticipantsStats: boolean
+  disableInviteFunctions: boolean
+}
+
+export interface JitsiClientEnvironment {
+  VITE_JITSI_DOMAIN?: string
+  VITE_JITSI_DEV_DOMAIN?: string
+  JITSI_DOMAIN?: string
+}
+
+export const DEFAULT_JITSI_DOMAIN = 'meet.jit.si'
 
 declare global { interface Window { JitsiMeetExternalAPI?: JitsiExternalApiConstructor } }
 
@@ -83,14 +105,81 @@ export function loadJitsiExternalApi(url: string, doc: Document = document, time
   return promise
 }
 
-export const JITSI_TOOLBAR_BUTTONS = ['microphone', 'camera', 'desktop', 'raisehand', 'participants-pane', 'tileview', 'chat', 'hangup'] as const
+export const JITSI_TOOLBAR_BUTTONS = ['microphone', 'camera', 'desktop', 'participants-pane', 'hangup'] as const
+
+/** Accepts a host or a full URL in an env value while keeping only a safe hostname. */
+export function normalizeJitsiDomain(value: string | undefined): string | null {
+  if (typeof value !== 'string') return null
+  let candidate = value.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase()
+  if (!candidate) return null
+  candidate = candidate.replace(/:\d+$/, '')
+  if (!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(candidate) || candidate.includes('..')) return null
+  return candidate
+}
+
+/** Client domain override: VITE_JITSI_DOMAIN, then legacy env names, then meet.jit.si. */
+export function resolveJitsiDomain(env?: JitsiClientEnvironment): string {
+  const source = env ?? (import.meta.env as unknown as JitsiClientEnvironment)
+  return normalizeJitsiDomain(source.VITE_JITSI_DOMAIN)
+    ?? normalizeJitsiDomain(source.JITSI_DOMAIN)
+    ?? normalizeJitsiDomain(source.VITE_JITSI_DEV_DOMAIN)
+    ?? DEFAULT_JITSI_DOMAIN
+}
+
+export function jitsiRoomName(roomId: string): string {
+  return `tactical-genius-${roomId.split('.')[1] ?? roomId}`
+}
+
+/** Default public Jitsi meeting configuration used when no managed provider is configured. */
+export function publicJitsiConfig(roomId: string, env?: JitsiClientEnvironment): JitsiMeetingConfig {
+  const domain = resolveJitsiDomain(env)
+  return {
+    provider: 'public',
+    domain,
+    externalApiUrl: `https://${domain}/external_api.js`,
+    roomName: jitsiRoomName(roomId),
+    publicMode: true,
+    endConferenceSupported: false,
+  }
+}
+
+/** Direct browser URL for the corner "Open in New Tab" fallback and Rejoin links. */
+export function jitsiRoomUrl(config: Pick<JitsiMeetingConfig, 'domain' | 'roomName'>): string {
+  const domain = normalizeJitsiDomain(config.domain) ?? DEFAULT_JITSI_DOMAIN
+  const roomPath = config.roomName.split('/').filter(Boolean).map((part) => encodeURIComponent(part)).join('/')
+  return `https://${domain}/${roomPath}`
+}
+
+export const jitsiRejoinUrl = jitsiRoomUrl
+
 export function createJitsiOptions(input: { roomName: string; parentNode: HTMLElement; token?: string; displayName: string; language: 'ar' | 'en'; onload: () => void }): JitsiExternalApiOptions {
   return {
     roomName: input.roomName, parentNode: input.parentNode, width: '100%', height: '100%', ...(input.token ? { jwt: input.token } : {}), lang: input.language,
     userInfo: { displayName: input.displayName },
-    configOverwrite: { prejoinConfig: { enabled: false }, startWithAudioMuted: true, startWithVideoMuted: true, toolbarButtons: JITSI_TOOLBAR_BUTTONS },
-    // No cross-origin iframe styling or unsupported branding claims.
-    interfaceConfigOverwrite: {}, onload: input.onload,
+    configOverwrite: {
+      prejoinConfig: { enabled: false },
+      startWithAudioMuted: true,
+      startWithVideoMuted: true,
+      toolbarButtons: JITSI_TOOLBAR_BUTTONS,
+      enableAutomaticReconnect: true,
+      disableDeepLinking: true,
+      enableWelcomePage: false,
+      hideConferenceSubject: true,
+      hideConferenceTimer: true,
+      hideParticipantsStats: true,
+      disableInviteFunctions: true,
+    },
+    interfaceConfigOverwrite: {
+      SHOW_JITSI_WATERMARK: false,
+      SHOW_WATERMARK_FOR_GUESTS: false,
+      SHOW_BRAND_WATERMARK: false,
+      DISABLE_JOIN_LEAVE_NOTIFICATIONS: true,
+      HIDE_INVITE_MORE_HEADER: true,
+      TOOLBAR_ALWAYS_VISIBLE: false,
+      MOBILE_APP_PROMO: false,
+      DEFAULT_BACKGROUND: '#07100c',
+    },
+    onload: input.onload,
   }
 }
 

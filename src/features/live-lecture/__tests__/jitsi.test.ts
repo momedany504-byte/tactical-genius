@@ -1,7 +1,20 @@
 /// <reference types="node" />
 import { describe, expect, it, vi } from 'vitest'
 import { handleJitsiTokenRequest } from '../../../../server/jitsiTokenHandler'
-import { bindJitsiEvents, createJitsiOptions, getOrCreateViewerId, JITSI_TOOLBAR_BUTTONS, JITSI_VIEWER_ID_KEY, loadJitsiExternalApi } from '../jitsi'
+import {
+  bindJitsiEvents,
+  createJitsiOptions,
+  DEFAULT_JITSI_DOMAIN,
+  getOrCreateViewerId,
+  jitsiRejoinUrl,
+  jitsiRoomName,
+  jitsiRoomUrl,
+  JITSI_TOOLBAR_BUTTONS,
+  JITSI_VIEWER_ID_KEY,
+  loadJitsiExternalApi,
+  publicJitsiConfig,
+  resolveJitsiDomain,
+} from '../jitsi'
 import type { JitsiApi, JitsiEvent } from '../jitsi'
 
 const host = '11111111-1111-4111-8111-111111111111'
@@ -111,6 +124,10 @@ describe('Jitsi IFrame configuration and events', () => {
     expect(options.width).toBe('100%')
     expect(options.height).toBe('100%')
     expect(options.configOverwrite.toolbarButtons).toEqual(JITSI_TOOLBAR_BUTTONS)
+    expect(options.configOverwrite.toolbarButtons).not.toContain('chat')
+    expect(options.configOverwrite.enableAutomaticReconnect).toBe(true)
+    expect(options.configOverwrite.prejoinConfig.enabled).toBe(false)
+    expect(options.interfaceConfigOverwrite.SHOW_JITSI_WATERMARK).toBe(false)
     const listeners = new Map<string, (payload?: JitsiEvent) => void>()
     const on = vi.fn((event: string, handler: (payload?: JitsiEvent) => void) => listeners.set(event, handler))
     const off = vi.fn((event: string) => listeners.delete(event))
@@ -122,5 +139,42 @@ describe('Jitsi IFrame configuration and events', () => {
     expect(handler).toHaveBeenCalledWith('videoConferenceJoined', {})
     cleanup(); cleanup()
     expect(off).toHaveBeenCalledTimes(registered) // all documented handlers are removed once
+  })
+})
+
+describe('Jitsi public domain and fallback URL helpers', () => {
+  it('defaults to meet.jit.si and accepts a VITE_JITSI_DOMAIN override', () => {
+    expect(DEFAULT_JITSI_DOMAIN).toBe('meet.jit.si')
+    expect(resolveJitsiDomain({})).toBe('meet.jit.si')
+    expect(resolveJitsiDomain({ VITE_JITSI_DOMAIN: 'jitsi.school.example' })).toBe('jitsi.school.example')
+    expect(resolveJitsiDomain({ VITE_JITSI_DEV_DOMAIN: 'legacy.example' })).toBe('legacy.example')
+    expect(resolveJitsiDomain({ VITE_JITSI_DOMAIN: 'https://Jitsi.Example.org/path' })).toBe('jitsi.example.org')
+    expect(resolveJitsiDomain({ VITE_JITSI_DOMAIN: 'javascript:alert(1)' })).toBe('meet.jit.si')
+  })
+
+  it('builds public room config for the default and a custom Jitsi domain', () => {
+    const suffix = 'a'.repeat(32)
+    const room = publicJitsiConfig(roomId)
+    expect(room).toMatchObject({
+      provider: 'public',
+      domain: 'meet.jit.si',
+      externalApiUrl: 'https://meet.jit.si/external_api.js',
+      roomName: `tactical-genius-${suffix}`,
+      publicMode: true,
+      endConferenceSupported: false,
+    })
+    expect(room.token).toBeUndefined()
+    const custom = publicJitsiConfig(roomId, { VITE_JITSI_DOMAIN: 'meet.example.test' })
+    expect(custom.domain).toBe('meet.example.test')
+    expect(custom.externalApiUrl).toBe('https://meet.example.test/external_api.js')
+    expect(jitsiRoomName(roomId)).toBe(`tactical-genius-${suffix}`)
+  })
+
+  it('generates matching Rejoin and Open in New Tab URLs for the same room id', () => {
+    const suffix = 'a'.repeat(32)
+    const config = { domain: 'meet.jit.si', roomName: `tactical-genius-${suffix}` }
+    expect(jitsiRoomUrl(config)).toBe(`https://meet.jit.si/tactical-genius-${suffix}`)
+    expect(jitsiRejoinUrl(config)).toBe(jitsiRoomUrl(config))
+    expect(jitsiRoomUrl({ domain: '8x8.vc', roomName: 'app/tactical-genius-x' })).toBe('https://8x8.vc/app/tactical-genius-x')
   })
 })

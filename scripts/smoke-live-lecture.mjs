@@ -27,13 +27,13 @@ try {
   await Promise.all(pages.map((page) => page.goto(new URL('/live-lecture', base).href)))
   await pages[0].getByRole('heading', { name: 'Live Lecture', exact: true }).waitFor()
   check(await pages[0].getByRole('heading', { name: 'Live Lecture', exact: true }).count() === 1, 'standalone Live Lecture route renders')
-  await pages[0].getByRole('button', { name: 'Create room', exact: true }).click()
+  await pages[0].getByRole('button', { name: 'Start Lecture', exact: true }).click()
   check(await pages[0].getByRole('alert').filter({ hasText: 'Sign in to host' }).count() === 1, 'unsigned users cannot host')
 
   for (const page of pages) {
     await page.goto(new URL(`/live-lecture?live=${roomId}`, base).href)
     await page.getByLabel('Display name').fill('Coach assistant')
-    await page.getByRole('button', { name: 'Join room', exact: true }).click()
+    await page.getByRole('button', { name: 'Join Lecture', exact: true }).click()
     await page.getByText('Connected', { exact: true }).waitFor()
   }
   check(await Promise.all(pages.map((page) => page.evaluate(() => window.__jitsiSmoke.created))).then((values) => values.every((value) => value === 1)), 'viewer rooms initialize one Jitsi IFrame API instance per tab')

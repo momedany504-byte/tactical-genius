@@ -1,13 +1,48 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getActiveWorkspace } from '@/domain'
 import { createInitialStudioState } from '@/store/studioState'
-import { createRoomId, createSnapshotThrottle, sanitizeDisplayName, validateBoardSnapshot } from '../protocol'
+import {
+  createRoomId,
+  createSnapshotThrottle,
+  displayNameFromEmail,
+  forgetPersistentRoomId,
+  getPersistentRoomId,
+  rememberPersistentRoomId,
+  roomIdFromInput,
+  sanitizeDisplayName,
+  validateBoardSnapshot,
+  validRoomId,
+} from '../protocol'
 
 describe('live lecture protocol', () => {
   afterEach(() => vi.useRealTimers())
 
   it('creates room IDs bound to the host UUID and a 128-bit random suffix', () => {
     expect(createRoomId('11111111-1111-4111-8111-111111111111')).toMatch(/^11111111-1111-4111-8111-111111111111\.[a-f0-9]{32}$/)
+  })
+
+  it('generates and persistently reuses one room_id per host across reconnects', () => {
+    const host = '11111111-1111-4111-8111-111111111111'
+    const otherHost = '22222222-2222-4222-8222-222222222222'
+    const values = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value) },
+      removeItem: (key: string) => { values.delete(key) },
+    }
+    const first = getPersistentRoomId(host, storage)
+    expect(validRoomId(first)).toBe(true)
+    expect(getPersistentRoomId(host, storage)).toBe(first)
+    expect(getPersistentRoomId(otherHost, storage)).not.toBe(first)
+    rememberPersistentRoomId(host, first, storage)
+    expect(getPersistentRoomId(host, storage)).toBe(first)
+    forgetPersistentRoomId(host, storage)
+    expect(getPersistentRoomId(host, storage)).not.toBe(first)
+    values.set(`tg:live-room:v1:${host}`, `${otherHost}.${'b'.repeat(32)}`)
+    const repaired = getPersistentRoomId(host, storage)
+    expect(repaired.split('.')[0]).toBe(host)
+    expect(roomIdFromInput(`https://app.example.test/live-lecture?live=${repaired}`)).toBe(repaired)
+    expect(displayNameFromEmail('coach.mohamed@example.test')).toBe('coach mohamed')
   })
 
   it('validates bounded simulation positions against canonical lineup slot IDs', () => {
