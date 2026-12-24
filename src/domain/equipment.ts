@@ -86,9 +86,14 @@ export const PITCH_EQUIPMENT_SCALE: Record<MatchFormatId, number> = {
   '11-a-side': 3.0,
 }
 
-/** Scale multiplier for the football (ball) visual size per format. */
+/**
+ * Scale multiplier for the football (ball) visual size per format. Futsal uses
+ * a roughly 38% smaller ball than the previous 2.5× scale so it stays
+ * proportional to the smaller players on a 40×20 m pitch; 7- and 11-a-side
+ * keep their original sizes.
+ */
 export const PITCH_BALL_SCALE: Record<MatchFormatId, number> = {
-  '5-a-side': 2.5,
+  '5-a-side': 1.55,
   '7-a-side': 2.3,
   '11-a-side': 2.2,
 }

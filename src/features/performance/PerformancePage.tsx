@@ -20,6 +20,8 @@ import type { CompletedPerformanceRun, WorkloadRow } from '@/services/performanc
 import { summarizePerformance, summarizeWorkload } from '@/services/performance/summary'
 import { buildPerformanceReport } from '@/services/performance/report'
 import { EmbeddedPerformancePlayer } from './EmbeddedPerformancePlayer'
+import { SimulationSourceBadge } from '@/features/simulator/SimulationSourceBadge'
+import { simulationSourceFor } from '@/services/simulation/studioKeyframes'
 import {
   initialVideoExportState,
   isSimulationVideoSupported,
@@ -90,13 +92,15 @@ export function PerformancePage() {
   ), [squads])
   const activeFormatName = MATCH_FORMATS[activeSession.activeFormat].name
   const reviewRun = runs.find((item) => item.scenario.id === reviewScenarioId) ?? null
-  const alternativeRuns = runs.filter(({ scenario }) => scenario.id !== baselineId && (!baselineId || scenario.duration === runs.find((item) => item.scenario.id === baselineId)?.scenario.duration))
+  const runSeconds = (item: CompletedPerformanceRun) => item.run.durationSeconds ?? item.scenario.duration
+  const baselineRun = runs.find((item) => item.scenario.id === baselineId) ?? null
+  const alternativeRuns = runs.filter((item) => item.scenario.id !== baselineId && (!baselineRun || runSeconds(item) === runSeconds(baselineRun)))
   const selectBaseline = (id: string) => { setBaselineId(id); setComparison(null) }
   const selectAlternative = (id: string) => { setAlternativeId(id); setComparison(null) }
   const compareRuns = () => {
     const baseline = runs.find((item) => item.scenario.id === baselineId)
     const alternative = runs.find((item) => item.scenario.id === alternativeId)
-    if (baseline && alternative && baseline.scenario.duration === alternative.scenario.duration) setComparison({ baseline, alternative })
+    if (baseline && alternative && runSeconds(baseline) === runSeconds(alternative)) setComparison({ baseline, alternative })
   }
   const exportReport = () => downloadBlob(new Blob([buildPerformanceReport(currentProject(), runs)], { type: 'text/html;charset=utf-8' }), 'tactical-genius-performance-report.html')
   const requestVideoExport = (runItem: CompletedPerformanceRun) => {
@@ -144,7 +148,7 @@ export function PerformancePage() {
           const result = await recordSimulationVideo({
             canvas,
             frameTimes: runItem.run.frames.map((entry) => entry.time),
-            sourceDurationSeconds: runItem.scenario.duration,
+            sourceDurationSeconds: runItem.run.durationSeconds ?? runItem.scenario.duration,
             scenarioName: runItem.scenario.name,
             signal: controller.signal,
             onFrame: setExportFrameIndex,
@@ -193,7 +197,8 @@ export function PerformancePage() {
             return <li key={scenario.id} data-performance-run={scenario.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
               <div className="min-w-0">
                 <p className="truncate text-[12px] font-semibold text-ink">{scenario.name}</p>
-                <p className="text-[10px] text-ink-subtle">{MATCH_FORMATS[scenario.workspace.format].name} · {run.frames.length} frames · {scenario.duration}s · {run.engineVersion}</p>
+                <p className="text-[10px] text-ink-subtle">{MATCH_FORMATS[scenario.workspace.format].name} · {run.frames.length} frames · {run.durationSeconds ?? scenario.duration}s · {run.engineVersion}</p>
+                <SimulationSourceBadge className="mt-1" source={simulationSourceFor(scenario, run)} />
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="secondary" onClick={() => { setReviewScenarioId(scenario.id); document.getElementById('performance-review-player')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{t('Watch')}</Button>
@@ -215,11 +220,14 @@ export function PerformancePage() {
       <Card id="performance-review-player" className="min-w-0 p-4 sm:p-5" data-performance-3d-review="">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <SectionHeader eyebrow="Saved scenario review" title="Review the 3D run" headingLevel="h2" description="Replay the saved simulation frame by frame using the original lineup and tactical drawing snapshot." />
-          <label className="min-w-[220px] flex-1 text-[11px] font-semibold text-ink-muted sm:max-w-sm">Saved run
-            <select aria-label="Saved simulation for 3D review" className={inputClass()} value={reviewScenarioId} onChange={(event) => setReviewScenarioId(event.target.value)}>
-              {runs.map(({ scenario }) => <option key={scenario.id} value={scenario.id}>{scenario.name} · {scenario.workspace.format}</option>)}
-            </select>
-          </label>
+          <div className="flex flex-wrap items-end gap-2">
+            {reviewRun ? <SimulationSourceBadge source={simulationSourceFor(reviewRun.scenario, reviewRun.run)} /> : null}
+            <label className="min-w-[220px] flex-1 text-[11px] font-semibold text-ink-muted sm:max-w-sm">Saved run
+              <select aria-label="Saved simulation for 3D review" className={inputClass()} value={reviewScenarioId} onChange={(event) => setReviewScenarioId(event.target.value)}>
+                {runs.map(({ scenario }) => <option key={scenario.id} value={scenario.id}>{scenario.name} · {scenario.workspace.format}</option>)}
+              </select>
+            </label>
+          </div>
         </div>
         {reviewRun ? (
           <EmbeddedPerformancePlayer

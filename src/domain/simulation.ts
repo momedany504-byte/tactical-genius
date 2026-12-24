@@ -43,6 +43,10 @@ export interface SimulationFrame {
   possession: TeamSide
   carrierId: string | null
   players: Array<SimulationPosition & { id: string }>
+  /** Studio keyframe playback: drawings hidden at this keyframe. */
+  hiddenDrawings?: string[]
+  /** Studio keyframe playback: equipment id → [x, y, rotation]. */
+  equipment?: Record<string, [number, number, number]>
 }
 export type SimulationEventKind = 'pass' | 'reception' | 'turnover' | 'press' | 'zone-entry' | 'final-third-entry'
 export interface SimulationEvent {
@@ -65,9 +69,15 @@ export interface SimulationTeamMetrics {
   zoneEntries: number
   distanceMeters: number
 }
+export type SimulationRunSource = 'studio-keyframes' | 'auto-match-simulation'
+
 export interface SimulationRun {
   engineVersion: typeof SIMULATION_ENGINE_VERSION
   scenarioId: string
+  /** 'studio-keyframes' when saved Simulation Mode keyframes were played instead of the rule engine. */
+  source?: SimulationRunSource
+  /** Effective playback length in seconds (keyframe timelines sum their frame durations). */
+  durationSeconds?: number
   frames: SimulationFrame[]
   events: SimulationEvent[]
   metrics: Record<TeamSide, SimulationTeamMetrics>

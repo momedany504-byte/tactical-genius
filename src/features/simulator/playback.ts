@@ -19,7 +19,12 @@ export function runFrameStartTimes(run: Pick<SimulationRun, 'frames'> | null | u
 }
 
 /** Total playback seconds for engine frames (scenario duration when available). */
-export function runDurationSeconds(run: Pick<SimulationRun, 'frames'> | null | undefined, scenarioDuration?: number): number {
+export function runDurationSeconds(
+  run: (Pick<SimulationRun, 'frames'> & { durationSeconds?: number }) | null | undefined,
+  scenarioDuration?: number,
+): number {
+  const explicit = run?.durationSeconds
+  if (typeof explicit === 'number' && Number.isFinite(explicit) && explicit > 0) return explicit
   if (!run?.frames.length) return 0
   if (typeof scenarioDuration === 'number' && Number.isFinite(scenarioDuration) && scenarioDuration > 0) return scenarioDuration
   const frames = run.frames

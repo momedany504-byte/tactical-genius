@@ -67,6 +67,44 @@ describe('Smart Ball Snap', () => {
     expect(detached.ball?.attachedPlayerId).toBeUndefined()
     expect(detached.ball).toMatchObject({ x: 0.2, y: 0.3 })
   })
+
+  it('detaches past the small threshold and honours gesture-level suppressed players', () => {
+    const foot = attachedBallPoint(HOME, 'home', DIMS)
+    const threshold = 0.3
+    const pulled = snapBallToNearestPlayer(
+      { x: foot.x + (threshold + 0.05) / DIMS.length, y: foot.y },
+      candidates,
+      DIMS,
+      2.4,
+      true,
+      { attachedPlayerId: HOME.id, detachThresholdMeters: threshold },
+    )
+    expect(pulled.snappedTo).toBeNull()
+    expect(pulled.ball.attachedPlayerId).toBeUndefined()
+    expect(pulled.ball.x).toBeCloseTo(foot.x + (threshold + 0.05) / DIMS.length, 6)
+
+    // Returning to the same player would re-snap unless the gesture suppresses them.
+    const withoutHysteresis = snapBallToNearestPlayer(
+      foot, candidates, DIMS, 2.4, true,
+      { attachedPlayerId: HOME.id, detachThresholdMeters: threshold },
+    )
+    expect(withoutHysteresis.snappedTo).toBe(HOME.id)
+    const suppressed = snapBallToNearestPlayer(foot, candidates, DIMS, 2.4, true, {
+      suppressedPlayerIds: [HOME.id],
+    })
+    expect(suppressed.snappedTo).toBeNull()
+    expect(suppressed.ball.attachedPlayerId).toBeUndefined()
+
+    // A different player still snaps smoothly while the first is suppressed.
+    const awayFoot = attachedBallPoint(AWAY, 'away', DIMS)
+    const toAway = snapBallToNearestPlayer(awayFoot, candidates, DIMS, 2.4, true, {
+      attachedPlayerId: HOME.id,
+      suppressedPlayerIds: [HOME.id],
+      detachThresholdMeters: threshold,
+    })
+    expect(toAway.snappedTo).toBe(AWAY.id)
+    expect(toAway.ball.attachedPlayerId).toBe(AWAY.id)
+  })
 })
 
 describe('Simulation Mode keyframe interpolation', () => {

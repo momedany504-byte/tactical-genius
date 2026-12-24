@@ -202,28 +202,128 @@ function balancedObjectCandidates(text: string): string[] {
 }
 
 /**
- * Parses the JSON object from a provider message, tolerating markdown fences
- * (including fences wrapped in prose), surrounding text, BOMs and prose braces
- * before the real outermost `{...}` object.
+ * Removes model reasoning before JSON extraction. Closed ` thinking...</think>`
+ * blocks are always removed. When a model forgets the closing tag, the
+ * remainder is returned separately so JSON that follows the reasoning can still
+ * be recovered without letting prose braces win over the real payload.
  */
-export function extractJsonObject(text: string): unknown {
-  const trimmed = text.replace(/^\uFEFF/, '').trim()
-  const candidates: string[] = []
-  const fence = /```[A-Za-z0-9_-]*\s*([\s\S]*?)```/g
-  for (const match of trimmed.matchAll(fence)) {
-    const content = match[1]?.trim()
-    if (!content) continue
-    candidates.push(content)
-    candidates.push(...balancedObjectCandidates(content))
+function stripReasoningBlocks(text: string): { cleaned: string; unclosedReasoning: string | null } {
+  const withoutClosed = text
+    .replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?>/gi, '\n')
+    .replace(/<\/think(?:ing)?>/gi, '\n')
+  const unclosed = /<think(?:ing)?\b[^>]*>([\s\S]*)$/i.exec(withoutClosed)
+  if (!unclosed) return { cleaned: withoutClosed, unclosedReasoning: null }
+  return {
+    cleaned: withoutClosed.slice(0, unclosed.index),
+    unclosedReasoning: unclosed[1] ?? '',
   }
-  candidates.push(trimmed)
-  candidates.push(...balancedObjectCandidates(trimmed))
-  for (const candidate of candidates) {
+}
+
+/** Removes commas that immediately precede `}` or `]` outside JSON strings. */
+function stripTrailingCommas(text: string): string {
+  let output = ''
+  let inString = false
+  let escaped = false
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!
+    if (inString) {
+      output += char
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') {
+      inString = true
+      output += char
+      continue
+    }
+    if (char === ',') {
+      let next = index + 1
+      while (next < text.length && /\s/.test(text[next]!)) next += 1
+      if (text[next] === '}' || text[next] === ']') continue
+    }
+    output += char
+  }
+  return output
+}
+
+function parseJsonObjectCandidate(candidate: string): Record<string, unknown> | undefined {
+  const trimmed = candidate.trim()
+  if (!trimmed) return undefined
+  for (const variant of [trimmed, stripTrailingCommas(trimmed)]) {
     try {
-      return JSON.parse(candidate)
+      let parsed: unknown = JSON.parse(variant)
+      if (typeof parsed === 'string') {
+        try { parsed = JSON.parse(parsed) } catch { /* Not a double-encoded object. */ }
+      }
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>
+      }
     } catch {
       /* Try the next candidate representation. */
     }
+  }
+  return undefined
+}
+
+function jsonObjectCandidates(text: string): string[] {
+  const candidates = new Set<string>()
+  const add = (raw: string) => {
+    const trimmed = raw.trim()
+    if (!trimmed) return
+    candidates.add(trimmed)
+    for (const object of balancedObjectCandidates(trimmed)) candidates.add(object)
+  }
+
+  const fence = /```[A-Za-z0-9_-]*[ \t]*\r?\n?([\s\S]*?)```/g
+  for (const match of text.matchAll(fence)) add(match[1] ?? '')
+
+  // Also walk fences line-by-line so a final unclosed ```json fence is usable.
+  let fenced: string[] = []
+  let inFence = false
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*```/.test(line)) {
+      if (inFence) {
+        add(fenced.join('\n'))
+        fenced = []
+        inFence = false
+      } else {
+        inFence = true
+        fenced = []
+      }
+    } else if (inFence) {
+      fenced.push(line)
+    }
+  }
+  if (inFence) add(fenced.join('\n'))
+
+  add(text)
+  return [...candidates]
+}
+
+function parseJsonObjectFromText(text: string): Record<string, unknown> | undefined {
+  for (const candidate of jsonObjectCandidates(text)) {
+    const parsed = parseJsonObjectCandidate(candidate)
+    if (parsed) return parsed
+  }
+  return undefined
+}
+
+/**
+ * Parses the JSON object from a provider message, tolerating reasoning blocks
+ * (including an unclosed ` thinking`), markdown fences (closed or unclosed),
+ * surrounding prose, BOMs, trailing commas and prose braces before the real
+ * outermost `{...}` object.
+ */
+export function extractJsonObject(text: string): unknown {
+  const stripped = text.replace(/^\uFEFF/, '')
+  const { cleaned, unclosedReasoning } = stripReasoningBlocks(stripped)
+  const parsed = parseJsonObjectFromText(cleaned)
+  if (parsed) return parsed
+  if (unclosedReasoning !== null) {
+    const recovered = parseJsonObjectFromText(unclosedReasoning)
+    if (recovered) return recovered
   }
   throw new Error('The provider response did not contain a JSON object.')
 }
@@ -261,18 +361,261 @@ function messageContent(payload: unknown): string {
   throw new Error('The provider response did not include any message content.')
 }
 
-function coerceArrayFields(value: unknown): unknown {
+const ARRAY_FIELD_SPECS: Record<string, readonly (readonly string[])[]> = {
+  strengths: [
+    ['title', 'name', 'heading', 'label'],
+    ['detail', 'description', 'explanation', 'summary', 'text'],
+    ['exploitable_zone', 'exploitable zone', 'zone', 'target zone'],
+  ],
+  weaknesses_and_gaps: [
+    ['title', 'name', 'heading', 'label'],
+    ['detail', 'description', 'explanation', 'summary', 'text'],
+    ['vulnerability_zone', 'vulnerability zone', 'zone', 'target zone'],
+  ],
+  player_by_player_movements: [
+    ['player_label', 'player label', 'player', 'name', 'label'],
+    ['current_role', 'current role', 'role'],
+    ['off_ball_movement', 'off ball movement', 'off-ball movement', 'movement', 'off_ball'],
+    ['trigger', 'trigger condition', 'trigger text'],
+    ['exact_adjustment', 'exact adjustment', 'adjustment'],
+  ],
+  actionable_tactical_solutions: [
+    ['problem', 'issue', 'challenge'],
+    ['solution', 'action', 'recommendation'],
+    ['expected_outcome', 'expected outcome', 'expected result', 'outcome', 'result'],
+  ],
+}
+
+const MAX_COERCED_FIELD_LENGTH = 2000
+
+const normalizeLabel = (value: string): string =>
+  value.toLowerCase().replace(/[_-]+/g, ' ').replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim()
+
+function clipCoercedText(value: string): string {
+  const trimmed = value.trim()
+  return trimmed.length > MAX_COERCED_FIELD_LENGTH ? trimmed.slice(0, MAX_COERCED_FIELD_LENGTH) : trimmed
+}
+
+function parseJsonValue(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+/** Splits "1. first 2. second" or newline/bullet lists into individual text items. */
+function splitListText(input: string): string[] {
+  const lines = input.replace(/\*\*/g, '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  if (!lines.length) return []
+  const marker = /(?:^|\s)(?:\d{1,2}[.)]|[-*•–—])\s+/g
+  const items: string[] = []
+  let listStarted = false
+  for (const line of lines) {
+    const matches = [...line.matchAll(marker)]
+    const startsWithMarker = /^\s*(?:\d{1,2}[.)]|[-*•–—])\s+/.test(line)
+    const numbered = matches.filter((match) => /^\s*\d/.test(match[0])).length
+    if (matches.length && (startsWithMarker || numbered >= 2)) {
+      if (!listStarted) {
+        listStarted = true
+        // Drop a lead-in line such as "Here are the strengths:".
+        items.length = 0
+      }
+      for (let index = 0; index < matches.length; index += 1) {
+        const match = matches[index]!
+        const contentStart = match.index + match[0].length
+        const nextStart = matches[index + 1]?.index ?? line.length
+        const segment = line.slice(contentStart, nextStart).replace(/[;,\s]+$/, '').trim()
+        if (segment) items.push(segment)
+      }
+    } else if (listStarted && items.length) {
+      items[items.length - 1] = `${items[items.length - 1]} ${line}`.trim()
+    } else {
+      items.push(line)
+    }
+  }
+  if (!listStarted) return lines
+  // Intro text such as "Here are the strengths:" precedes the first marker.
+  return items.filter((item) => item.trim().length > 0)
+}
+
+function rawArrayItems(field: string, value: unknown, depth = 0): unknown[] {
+  if (depth > 5 || value === undefined || value === null) return []
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => Array.isArray(item) ? rawArrayItems(field, item, depth + 1) : [item])
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed) return []
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      const parsed = parseJsonValue(trimmed)
+      if (parsed !== undefined && parsed !== null && typeof parsed === 'object') {
+        return rawArrayItems(field, parsed, depth + 1)
+      }
+    }
+    return splitListText(trimmed)
+  }
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const spec = ARRAY_FIELD_SPECS[field] ?? []
+    const keys = new Set(Object.keys(record).map(normalizeLabel))
+    const looksLikeItem = spec.some((aliases) => aliases.some((alias) => keys.has(normalizeLabel(alias))))
+    if (looksLikeItem) return [record]
+
+    for (const wrapperKey of [field, 'items', 'data', 'results', 'entries', 'list', 'values', 'analysis']) {
+      if (record[wrapperKey] !== undefined) return rawArrayItems(field, record[wrapperKey], depth + 1)
+    }
+    const arrayValues = Object.values(record).filter((entry) => Array.isArray(entry))
+    if (arrayValues.length === 1) return rawArrayItems(field, arrayValues[0], depth + 1)
+    if (!Object.keys(record).length) return []
+    return [record]
+  }
+  return [value]
+}
+
+function labeledFields(spec: readonly (readonly string[])[], text: string): Record<string, string> {
+  const labels = new Map<string, string>()
+  for (const aliases of spec) {
+    const canonical = aliases[0]!
+    for (const alias of aliases) labels.set(normalizeLabel(alias), canonical)
+  }
+  const alternatives = [...labels.keys()]
+    .filter(Boolean)
+    .sort((left, right) => right.length - left.length)
+    .map((label) => label.split(' ').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s_-]+'))
+  if (!alternatives.length) return {}
+  const pattern = new RegExp(`(?:^|[\\s;,.])(${alternatives.join('|')})\\s*[:\\-–—]\\s*`, 'gi')
+  const matches = [...text.matchAll(pattern)]
+  const fields: Record<string, string> = {}
+  for (let index = 0; index < matches.length; index += 1) {
+    const match = matches[index]!
+    const key = labels.get(normalizeLabel(match[1] ?? ''))
+    if (!key || fields[key]) continue
+    const valueStart = match.index + match[0].length
+    const valueEnd = matches[index + 1]?.index ?? text.length
+    const value = text.slice(valueStart, valueEnd).replace(/[;,\s]+$/, '').trim()
+    if (value) fields[key] = clipCoercedText(value)
+  }
+  return fields
+}
+
+function textFromUnknown(value: unknown): string {
+  if (typeof value === 'string') return clipCoercedText(value)
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) return clipCoercedText(value.map(textFromUnknown).filter(Boolean).join('; '))
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    if (typeof record.text === 'string') return clipCoercedText(record.text)
+    try { return clipCoercedText(JSON.stringify(value) ?? '') } catch { return '' }
+  }
+  return ''
+}
+
+function itemFromRecord(spec: readonly (readonly string[])[], record: Record<string, unknown>): Record<string, string> {
+  const entries = new Map<string, unknown>()
+  for (const [key, value] of Object.entries(record)) entries.set(normalizeLabel(key), value)
+  const fields: Record<string, string> = {}
+  for (const aliases of spec) {
+    const canonical = aliases[0]!
+    let raw: unknown
+    for (const alias of aliases) {
+      const match = entries.get(normalizeLabel(alias))
+      if (match !== undefined && match !== null && match !== '') {
+        raw = match
+        break
+      }
+    }
+    fields[canonical] = textFromUnknown(raw)
+  }
+  const fallback = Object.values(fields).find(Boolean)
+    ?? textFromUnknown(record)
+    ?? 'Not specified.'
+  for (const aliases of spec) {
+    const canonical = aliases[0]!
+    if (!fields[canonical]) fields[canonical] = fallback || 'Not specified.'
+  }
+  return fields
+}
+
+function itemFromText(spec: readonly (readonly string[])[], text: string): Record<string, string> {
+  const fields = labeledFields(spec, text.replace(/\*\*/g, ''))
+  const fallback = clipCoercedText(text) || 'Not specified.'
+  const result: Record<string, string> = {}
+  for (const aliases of spec) {
+    const canonical = aliases[0]!
+    result[canonical] = fields[canonical] ?? fallback
+  }
+  return result
+}
+
+function coerceArrayItem(
+  spec: readonly (readonly string[])[],
+  item: unknown,
+): Record<string, string> | null {
+  if (typeof item === 'string') {
+    const trimmed = item.trim()
+    if (!trimmed) return null
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      const parsed = parseJsonValue(trimmed)
+      if (parsed && typeof parsed === 'object') {
+        if (Array.isArray(parsed)) {
+          const flattened = rawArrayItems('items', parsed)
+          return flattened.length === 1 ? coerceArrayItem(spec, flattened[0]) : null
+        }
+        return itemFromRecord(spec, parsed as Record<string, unknown>)
+      }
+    }
+    return itemFromText(spec, trimmed)
+  }
+  if (typeof item === 'number' || typeof item === 'boolean') return itemFromText(spec, String(item))
+  if (item && typeof item === 'object' && !Array.isArray(item)) {
+    const wrapperKeys = ['items', 'data', 'results', 'entries', 'list', 'values']
+    const record = item as Record<string, unknown>
+    const wrappers = wrapperKeys.map((key) => record[key]).filter((entry) => entry !== undefined)
+    if (wrappers.length === 1) {
+      const nested = rawArrayItems('items', wrappers[0])
+      if (nested.length === 1) return coerceArrayItem(spec, nested[0])
+    }
+    return itemFromRecord(spec, record)
+  }
+  return null
+}
+
+/**
+ * Normalises every required list field to an array of objects with non-empty
+ * strings. Providers sometimes answer with one object, a single string, a
+ * markdown/numbered list or an `{ items: [...] }` wrapper; all of those are
+ * repaired here instead of rejecting an otherwise usable analysis.
+ */
+export function coerceArrayFields(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const fields = ['strengths', 'weaknesses_and_gaps', 'player_by_player_movements', 'actionable_tactical_solutions']
   const out = { ...(value as Record<string, unknown>) }
-  for (const f of fields) {
-    const v = out[f]
-    if (v === undefined || Array.isArray(v)) continue
-    if (v && typeof v === 'object') out[f] = [v]
-    else if (typeof v === 'string' && v.trim()) out[f] = f === 'actionable_tactical_solutions' ? [{ problem: v.trim(), solution: '', expected_outcome: '' }] : [v.trim()]
-    else if (v === null || v === '') out[f] = []
+  for (const [field, spec] of Object.entries(ARRAY_FIELD_SPECS)) {
+    const raw = out[field]
+    if (raw === undefined) continue
+    const coerced: Record<string, string>[] = []
+    for (const item of rawArrayItems(field, raw)) {
+      const normalized = coerceArrayItem(spec, item)
+      if (normalized) coerced.push(normalized)
+    }
+    out[field] = coerced
   }
   return out
+}
+
+function outputPreview(text: string, secrets: readonly string[]): string {
+  const sanitized = sanitizeProviderError(text, secrets).slice(0, 200)
+  return `${text.length} chars, preview ${JSON.stringify(sanitized)}`
+}
+
+/** Short, sanitized diagnostics for invalid provider output; never logs credentials or full prompts. */
+function logInvalidProviderOutput(provider: ProviderDefinition, stage: string, text: string, error?: unknown): void {
+  const secrets = [provider.apiKey]
+  const detail = error instanceof Error ? sanitizeProviderError(error.message, secrets).slice(0, 200) : ''
+  console.error(
+    `[analysis-providers] ${provider.name} returned invalid ${stage} output (${outputPreview(text, secrets)})` +
+      (detail ? `: ${detail}` : ''),
+  )
 }
 
 /** Calls one provider and validates the structured tactical analysis it returns. */
@@ -335,6 +678,7 @@ export async function requestProviderAnalysis(
     try {
       payload = extractJsonObject(rawBody)
     } catch {
+      logInvalidProviderOutput(provider, 'JSON', rawBody)
       throw new ProviderRequestError(provider.name, 'Provider returned a non-JSON response.')
     }
   }
@@ -343,12 +687,14 @@ export async function requestProviderAnalysis(
   try {
     content = messageContent(payload)
   } catch (error) {
+    logInvalidProviderOutput(provider, 'message', rawBody, error)
     throw new ProviderRequestError(provider.name, error instanceof Error ? error.message : 'Provider returned an unexpected response shape.')
   }
 
   try {
     return validateTacticalAnalysisOutput(coerceArrayFields(extractJsonObject(content)))
   } catch (error) {
+    logInvalidProviderOutput(provider, 'structured', content, error)
     throw new ProviderRequestError(provider.name, `Invalid analysis output: ${error instanceof Error ? error.message : 'unknown validation error'}`)
   }
 }

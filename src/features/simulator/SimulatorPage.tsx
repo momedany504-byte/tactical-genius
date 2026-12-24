@@ -15,12 +15,14 @@ import { useStudioStore } from '@/store'
 import { selectActiveCameraPreset, selectActiveFormat, selectActiveWorkspace } from '@/store'
 import { createSimulationScenario } from '@/services/simulation/scenario'
 import { compareSimulationRuns, simulateScenario } from '@/services/simulation/engine'
+import { equipmentItemsForFrame, playbackSourceForWorkspace } from '@/services/simulation/studioKeyframes'
 import { deleteSimulationScenario, getCorruptSimulationBackups, listSimulationScenarios, loadSimulation, saveSimulation } from '@/services/simulation/storage'
 import { cacheSimulationRunDraft, clearSimulationRunDraft } from '@/services/simulation/draftRun'
 import { downloadJson } from '@/services/export/download'
 import { StudioViewport } from '@/features/studio/StudioViewport'
 import { syncCurrentProjectToCloud } from '@/store/projectStore'
 import { SimulationTransport } from './SimulationTransport'
+import { SimulationSourceBadge } from './SimulationSourceBadge'
 import { runDurationSeconds, runFrameStartTimes, useSimulationPlayer } from './playback'
 
 interface ScenarioItem { scenario: SimulationScenario; hasRun: boolean }
@@ -96,6 +98,8 @@ export function SimulatorPage() {
     ball: { x: scenario.ballStart.x * viewWorkspace.pitch.dimensions.length, y: scenario.ballStart.y * viewWorkspace.pitch.dimensions.width },
     players: scenario.participants.map((player) => ({ id: player.id, x: player.start.x * viewWorkspace.pitch.dimensions.length, y: player.start.y * viewWorkspace.pitch.dimensions.width })),
   } : null)
+  const simulationSource = playbackSourceForWorkspace(viewWorkspace, run?.source)
+  const viewEquipment = equipmentItemsForFrame(viewWorkspace, viewFrame)
   const availability = useMemo(() => ({
     home: workspace.home.lineup.filter((slot) => slot.playerId).length,
     away: workspace.away.lineup.filter((slot) => slot.playerId).length,
@@ -136,7 +140,9 @@ export function SimulatorPage() {
       cacheSimulationRunDraft(scope.key, next, result)
       syncCurrentProjectToCloud()
       setScenario(next); setRun(result); player.restart(); await refresh()
-      setMessage(`Completed ${result.frames.length.toLocaleString()} frames with ${result.events.length} simulated events.`)
+      setMessage(result.source === 'studio-keyframes'
+        ? `Playing ${result.frames.length} saved Studio frame${result.frames.length === 1 ? '' : 's'} (${(result.durationSeconds ?? 0).toFixed(1)} s).`
+        : `Completed ${result.frames.length.toLocaleString()} frames with ${result.events.length} simulated events.`)
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Simulation could not run.') } finally { setBusy(false) }
   }
   const openScenario = async (id: string) => {
@@ -201,9 +207,12 @@ export function SimulatorPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold-300/20 bg-gold-300/[0.04] px-4 py-3 text-[12px] leading-5 text-ink-muted">
               <span>Each participant comes from an assigned player in the current workspace. Scenarios freeze that workspace.</span>
-              <label className="flex items-center gap-2 font-medium">Format<select aria-label="Simulation workspace format" className={inputClass() + ' w-auto'} value={format} onChange={(event) => { setFormat(event.target.value as MatchFormatId); startFresh() }}>{MATCH_FORMAT_IDS.map((id) => <option key={id} value={id}>{MATCH_FORMATS[id].name}</option>)}</select></label>
+              <div className="flex flex-wrap items-center gap-2">
+                <SimulationSourceBadge source={simulationSource} />
+                <label className="flex items-center gap-2 font-medium">Format<select aria-label="Simulation workspace format" className={inputClass() + ' w-auto'} value={format} onChange={(event) => { setFormat(event.target.value as MatchFormatId); startFresh() }}>{MATCH_FORMAT_IDS.map((id) => <option key={id} value={id}>{MATCH_FORMATS[id].name}</option>)}</select></label>
+              </div>
             </div>
-            <StudioViewport format={viewFormat} pitch={viewWorkspace.pitch} preset={preset} resetNonce={resetNonce} quality={quality} homeTeam={viewWorkspace.home} awayTeam={viewWorkspace.away} homeSquad={viewHomeSquad} awaySquad={viewAwaySquad} labelMode="number" selectedSlot={scenario ? null : selectedSlot} onSelectSlot={selectSlot} onMoveSlot={moveSlot} onClearSlotSelection={clearSelection} onSelectPreset={setPreset} onResetCamera={resetCamera} onMetrics={() => {}} simulationFrame={viewFrame} />
+            <StudioViewport format={viewFormat} pitch={viewWorkspace.pitch} preset={preset} resetNonce={resetNonce} quality={quality} homeTeam={viewWorkspace.home} awayTeam={viewWorkspace.away} homeSquad={viewHomeSquad} awaySquad={viewAwaySquad} labelMode="number" selectedSlot={scenario ? null : selectedSlot} onSelectSlot={selectSlot} onMoveSlot={moveSlot} onClearSlotSelection={clearSelection} onSelectPreset={setPreset} onResetCamera={resetCamera} onMetrics={() => {}} simulationFrame={viewFrame} equipmentOverride={viewEquipment} hiddenDrawingIds={viewFrame?.hiddenDrawings} />
             {run ? (
               <SimulationTransport
                 frameCount={run.frames.length}

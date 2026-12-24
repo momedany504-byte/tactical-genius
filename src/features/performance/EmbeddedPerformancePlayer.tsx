@@ -4,7 +4,9 @@ import { DEFAULT_CAMERA_PRESET, DEFAULT_DISPLAY_QUALITY } from '@/config/studio'
 import type { CameraPresetId } from '@/config/studio'
 import { StudioViewport } from '@/features/studio/StudioViewport'
 import { SimulationTransport } from '@/features/simulator/SimulationTransport'
+import { SimulationSourceBadge } from '@/features/simulator/SimulationSourceBadge'
 import { runDurationSeconds, runFrameStartTimes, useSimulationPlayer } from '@/features/simulator/playback'
+import { equipmentItemsForFrame, playbackSourceForWorkspace } from '@/services/simulation/studioKeyframes'
 import type { CompletedPerformanceRun } from '@/services/performance/summary'
 import type { Squad } from '@/domain'
 
@@ -32,6 +34,8 @@ export function EmbeddedPerformancePlayer({ run, scenario, squads, camera, onCam
   const workspace = scenario.workspace
   const frameIndex = exporting ? Math.max(0, overrideFrameIndex) : player.frameIndex
   const frame = run.frames[Math.min(frameIndex, run.frames.length - 1)] ?? null
+  const source = playbackSourceForWorkspace(workspace, run.source)
+  const equipment = equipmentItemsForFrame(workspace, frame)
   return <div data-performance-review-run={scenario.id} data-performance-player="" className="min-w-0">
     <StudioViewport
       format={workspace.format}
@@ -52,6 +56,8 @@ export function EmbeddedPerformancePlayer({ run, scenario, squads, camera, onCam
       onResetCamera={() => onCameraChange(DEFAULT_CAMERA_PRESET)}
       onMetrics={() => {}}
       simulationFrame={frame}
+      equipmentOverride={equipment}
+      hiddenDrawingIds={frame?.hiddenDrawings}
     />
     <div className="mt-3">
       <SimulationTransport
@@ -69,7 +75,7 @@ export function EmbeddedPerformancePlayer({ run, scenario, squads, camera, onCam
         onSelectFrame={player.selectFrame}
         onSpeedChange={player.setSpeed}
         onLoopChange={player.setLoop}
-        details={<Badge tone="neutral">{run.engineVersion}</Badge>}
+        details={<span className="inline-flex flex-wrap items-center gap-1.5"><SimulationSourceBadge source={source} /><Badge tone="neutral">{run.engineVersion}</Badge></span>}
       />
     </div>
   </div>

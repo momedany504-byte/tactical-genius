@@ -61,9 +61,21 @@ export interface BallSnapResult {
   distanceMeters: number | null
 }
 
+export interface BallSnapOptions {
+  /** Player the ball is attached to when this drag update arrives. */
+  attachedPlayerId?: string | null
+  /** Players that detached during this drag gesture and must not re-snap. */
+  suppressedPlayerIds?: readonly string[]
+  /** Distance from the attached foot beyond which the ball immediately detaches. */
+  detachThresholdMeters?: number
+}
+
 /**
  * Snaps a dragged ball to the nearest player's foot when inside `radiusMeters`.
  * Outside the radius (or when disabled) the ball stays at the pointer with no attachment.
+ * When an attached ball is pulled farther than `detachThresholdMeters` from its
+ * player's foot, that player is excluded for this update; the caller keeps a
+ * gesture-scoped suppression list so the same player cannot immediately re-snap.
  */
 export function snapBallToNearestPlayer(
   point: NormalizedPoint,
@@ -71,20 +83,57 @@ export function snapBallToNearestPlayer(
   dimensions: PitchDimensions,
   radiusMeters: number,
   enabled = true,
+  options: BallSnapOptions = {},
 ): BallSnapResult {
   const clamped = clampBallPoint(point)
-  let nearest: BallSnapCandidate | null = null
-  let nearestDistance: number | null = null
-  for (const candidate of candidates) {
-    const distance = ballDistanceMeters(clamped, candidate, dimensions)
-    if (nearestDistance === null || distance < nearestDistance) {
-      nearest = candidate
-      nearestDistance = distance
+  const suppressed = new Set(options.suppressedPlayerIds ?? [])
+
+  const nearestEligible = (excludedId?: string): { candidate: BallSnapCandidate; distance: number } | null => {
+    let nearest: BallSnapCandidate | null = null
+    let nearestDistance: number | null = null
+    for (const candidate of candidates) {
+      if (suppressed.has(candidate.id) || candidate.id === excludedId) continue
+      const distance = ballDistanceMeters(clamped, candidate, dimensions)
+      if (nearestDistance === null || distance < nearestDistance) {
+        nearest = candidate
+        nearestDistance = distance
+      }
+    }
+    return nearest && nearestDistance !== null ? { candidate: nearest, distance: nearestDistance } : null
+  }
+
+  const nearest = nearestEligible()
+  if (!enabled) {
+    return { ball: { x: clamped.x, y: clamped.y }, snappedTo: null, distanceMeters: nearest?.distance ?? null }
+  }
+
+  const attachedId = options.attachedPlayerId ?? null
+  const attached = attachedId ? candidates.find((candidate) => candidate.id === attachedId) ?? null : null
+
+  // The ball currently sits at the attached player's foot. Once the pointer is
+  // pulled more than the small detach threshold from that foot, stop treating
+  // that player as a candidate for this update (even though the pointer is
+  // still well inside the normal snap radius).
+  if (attached && nearest?.candidate.id === attached.id && options.detachThresholdMeters !== undefined) {
+    const foot = attachedBallPoint(attached, attached.side, dimensions)
+    const distanceFromFoot = ballDistanceMeters(clamped, foot, dimensions)
+    if (distanceFromFoot > options.detachThresholdMeters) {
+      const alternative = nearestEligible(attached.id)
+      if (alternative && alternative.distance <= radiusMeters) {
+        const alternativeFoot = attachedBallPoint(alternative.candidate, alternative.candidate.side, dimensions)
+        return {
+          ball: { x: alternativeFoot.x, y: alternativeFoot.y, attachedPlayerId: alternative.candidate.id },
+          snappedTo: alternative.candidate.id,
+          distanceMeters: alternative.distance,
+        }
+      }
+      return { ball: { x: clamped.x, y: clamped.y }, snappedTo: null, distanceMeters: nearest?.distance ?? null }
     }
   }
-  if (enabled && nearest && nearestDistance !== null && nearestDistance <= radiusMeters) {
-    const foot = attachedBallPoint(nearest, nearest.side, dimensions)
-    return { ball: { x: foot.x, y: foot.y, attachedPlayerId: nearest.id }, snappedTo: nearest.id, distanceMeters: nearestDistance }
+
+  if (nearest && nearest.distance <= radiusMeters) {
+    const foot = attachedBallPoint(nearest.candidate, nearest.candidate.side, dimensions)
+    return { ball: { x: foot.x, y: foot.y, attachedPlayerId: nearest.candidate.id }, snappedTo: nearest.candidate.id, distanceMeters: nearest.distance }
   }
-  return { ball: { x: clamped.x, y: clamped.y }, snappedTo: null, distanceMeters: nearestDistance }
+  return { ball: { x: clamped.x, y: clamped.y }, snappedTo: null, distanceMeters: nearest?.distance ?? null }
 }

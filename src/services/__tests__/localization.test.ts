@@ -76,4 +76,8 @@ describe('localization for Training Equipment and the Tactical Operations Room',
     expect(translate('4 players', 'ar')).toContain('لاعبين')
     expect(translate('1 player', 'ar')).toContain('لاعب')
   })
+
+  it('localizes the saved-keyframe and automatic-simulation source badges', () => {
+    for (const key of ['Saved Studio Frames', 'Auto Match Simulation']) expectArabic(key)
+  })
 })

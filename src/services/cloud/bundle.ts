@@ -39,7 +39,8 @@ export function hasCoachingData(bundle: WorkspaceBundle): boolean {
       team.formationId === null && team.formationName === 'Unassigned' && team.lineup.length === 0 &&
       team.benchPlayerIds.length === 0 && team.captainId === null &&
       JSON.stringify(team.tactics) === JSON.stringify(createDefaultTeamTactics())
-    return workspace.drawings.length > 0 || (workspace.equipment?.length ?? 0) > 0 || !emptyTeam(home, 'home') || !emptyTeam(away, 'away') ||
+    return workspace.drawings.length > 0 || (workspace.equipment?.length ?? 0) > 0 ||
+      (workspace.simulation?.frames.length ?? 0) > 0 || !emptyTeam(home, 'home') || !emptyTeam(away, 'away') ||
       JSON.stringify(workspace.pitch) !== JSON.stringify(createPitchConfiguration(workspace.format, { standard: 'official' })) ||
       JSON.stringify(workspace.display) !== JSON.stringify(DEFAULT_SCENE_DISPLAY)
   })

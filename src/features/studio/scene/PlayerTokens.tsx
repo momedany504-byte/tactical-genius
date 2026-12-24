@@ -32,6 +32,7 @@ import {
 } from './playerTokens3d'
 import { useTokenDrag } from './useTokenDrag'
 import { useStudioStore } from '@/store'
+import { hasBallHitPriority } from './ballHitPriority'
 
 export interface SelectedLineupSlot {
   side: TeamSide
@@ -165,6 +166,9 @@ export function PlayerTokens({
     if (useStudioStore.getState().editorTool !== 'select') return
     const native = event.nativeEvent
     if (native.pointerType === 'mouse' && native.button !== 0) return
+    // The ball's drag handle always outranks a token hit cylinder, including
+    // the player the ball is attached to.
+    if (hasBallHitPriority(event.intersections)) return
     event.stopPropagation()
     onSelectSlot(side, slotId)
     startDrag(side, slotId, native)

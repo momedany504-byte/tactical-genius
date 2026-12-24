@@ -42,6 +42,7 @@ const messages: Record<string, string> = {
   'Completed passes': 'التمريرات المكتملة', 'Attempted passes': 'التمريرات المنفذة', 'Zone entries': 'دخول المناطق',
   'Team distance': 'مسافة الفريق', 'Press engagements': 'مواقف الضغط', 'Alternative − baseline': 'البديلة − الأساسية',
   'From simulation runs': 'من المحاكاة', 'Coach-entered': 'أدخله المدرب', 'Simulation events': 'أحداث المحاكاة',
+  'Saved Studio Frames': 'إطارات الاستوديو المحفوظة', 'Auto Match Simulation': 'محاكاة المباراة التلقائية',
   'Saved sessions': 'الحصص المحفوظة', 'Saved squads': 'الفرق المحفوظة', 'Custom formations': 'التشكيلات المخصصة',
   'Email': 'البريد الإلكتروني', 'Password': 'كلمة المرور', 'Already have an account? Sign in': 'لديك حساب؟ سجّل الدخول',
   'Restore copy from before': 'استعادة النسخة السابقة',

@@ -88,13 +88,21 @@ describe('training equipment domain', () => {
     for (const format of ['11-a-side', '7-a-side', '5-a-side'] as const) {
       expect(PITCH_EQUIPMENT_SCALE[format]).toBeGreaterThanOrEqual(2.5)
       expect(PITCH_EQUIPMENT_SCALE[format]).toBeLessThanOrEqual(3.5)
-      expect(PITCH_BALL_SCALE[format]).toBeGreaterThanOrEqual(2)
-      expect(PITCH_BALL_SCALE[format]).toBeLessThanOrEqual(2.5)
       expect(PITCH_TOKEN_SCALE[format]).toBeGreaterThan(1)
       expect(getPitchObjectScale(format)).toEqual({
         equipment: PITCH_EQUIPMENT_SCALE[format], ball: PITCH_BALL_SCALE[format], token: PITCH_TOKEN_SCALE[format],
       })
     }
     for (const type of EQUIPMENT_TYPES) expect(EQUIPMENT_MODEL_HEIGHT_METERS[type]).toBeGreaterThan(0)
+  })
+
+  it('reduces only the futsal ball scale by roughly 30–40% and leaves 7- and 11-a-side unchanged', () => {
+    expect(PITCH_BALL_SCALE['5-a-side']).toBe(1.55)
+    const reduction = 1 - PITCH_BALL_SCALE['5-a-side'] / 2.5
+    expect(reduction).toBeGreaterThanOrEqual(0.3)
+    expect(reduction).toBeLessThanOrEqual(0.4)
+    expect(PITCH_BALL_SCALE['7-a-side']).toBe(2.3)
+    expect(PITCH_BALL_SCALE['11-a-side']).toBe(2.2)
+    expect(getPitchObjectScale('5-a-side').ball).toBe(PITCH_BALL_SCALE['5-a-side'])
   })
 })

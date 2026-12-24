@@ -34,6 +34,22 @@ describe('immediate localStorage draft cache', () => {
     expect(readActiveDraft({ kind: 'account', key: 'account:someone-else', userId: 'someone-else' })).toBeNull()
   })
 
+  it('keeps saved Simulation Mode keyframes in the active localStorage draft', () => {
+    installStorage()
+    const state = createInitialStudioState({ initialFormat: '7-a-side' })
+    const workspace = state.session.workspaces['7-a-side']!
+    workspace.simulation = {
+      frames: [{
+        id: 'kf-1', duration: 1.5,
+        players: { 'home-player-0': [0.4, 0.5] },
+        ball: { x: 0.5, y: 0.5 },
+        hiddenDrawings: ['zone-1'],
+      }],
+    }
+    expect(writeActiveDraft(scope, state)).toBe(true)
+    expect(readActiveDraft(scope)?.workspace.simulation?.frames).toEqual(workspace.simulation.frames)
+  })
+
   it('caches the active simulation frames per scope and format and clears them on request', () => {
     installStorage()
     const scenario = {
@@ -53,5 +69,21 @@ describe('immediate localStorage draft cache', () => {
     expect(readSimulationRunDraft(scope.key, '11-a-side')).toBeNull()
     clearSimulationRunDraft(scope.key)
     expect(readSimulationRunDraft(scope.key, '7-a-side')).toBeNull()
+  })
+
+  it('keeps the full keyframe timeline duration in the compact simulation draft', () => {
+    installStorage()
+    const scenario = { id: 'scenario-kf', name: 'Saved keyframes', workspace: { format: '7-a-side' }, participants: [], duration: 30 } as unknown as SimulationScenario
+    const run = {
+      frames: [
+        { tick: 0, time: 0, ball: { x: 1, y: 2 }, possession: 'home' as const, carrierId: null, players: [] },
+        { tick: 1, time: 2, ball: { x: 4, y: 2 }, possession: 'home' as const, carrierId: null, players: [] },
+      ],
+      events: [],
+      durationSeconds: 3.5,
+    } as unknown as SimulationRun
+    cacheSimulationRunDraft(scope.key, scenario, run)
+    expect(readSimulationRunDraft(scope.key, '7-a-side')?.durationSeconds).toBe(3.5)
+    clearSimulationRunDraft(scope.key)
   })
 })

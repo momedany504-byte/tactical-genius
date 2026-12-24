@@ -75,6 +75,8 @@ export interface StudioState {
   smartBallSnap: boolean
   /** Player id highlighted while dragging the ball near them. */
   ballSnapTargetId: EntityId | null
+  /** Players that detached during the current ball drag gesture; they stay unsnapped until it ends. */
+  ballSnapSuppressedIds: EntityId[]
   /** Simulation Mode timeline (keyframes live on the workspace; these are transient UI flags). */
   simulationMode: boolean
   simulationPlaying: boolean
@@ -165,6 +167,7 @@ export function createInitialStudioState(options: InitialStudioOptions = {}): St
     displayQuality: options.quality ?? DEFAULT_DISPLAY_QUALITY,
     smartBallSnap: options.smartBallSnap ?? true,
     ballSnapTargetId: null,
+    ballSnapSuppressedIds: [],
     simulationMode: false,
     simulationPlaying: false,
     simulationFrameIndex: 0,

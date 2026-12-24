@@ -58,7 +58,7 @@ export function cacheSimulationRunDraft(scopeKey: string, scenario: SimulationSc
     scenarioName: scenario.name,
     format: scenario.workspace.format,
     frameCount: frames.length,
-    durationSeconds: first && last ? Math.max(0, last.time - first.time) : scenario.duration,
+    durationSeconds: run.durationSeconds ?? (first && last ? Math.max(0, last.time - first.time) : scenario.duration),
     participants: scenario.participants.map((participant) => ({ id: participant.id, name: participant.name, shirtNumber: participant.shirtNumber })),
     frames,
     events: run.events,

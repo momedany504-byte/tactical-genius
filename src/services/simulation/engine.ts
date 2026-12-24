@@ -3,6 +3,7 @@ import type { ScenarioComparison, SimulationEvent, SimulationFrame, SimulationPa
 import type { TeamSide } from '@/domain'
 import { validateSimulationScenario } from './scenario'
 import { distance, insidePolygon, lerp, moveToward, seededRandom } from './geometry'
+import { runFromStudioKeyframes } from './studioKeyframes'
 
 const otherSide = (side: TeamSide): TeamSide => side === 'home' ? 'away' : 'home'
 const emptyMetrics = (): SimulationTeamMetrics => ({ possessionSeconds: 0, attemptedPasses: 0, completedPasses: 0, turnoversWon: 0, presses: 0, finalThirdEntries: 0, zoneEntries: 0, distanceMeters: 0 })
@@ -12,6 +13,11 @@ interface Flight { side: TeamSide; passerId: string; receiverId: string; from: S
 /** A bounded, pure geometric rehearsal. No match probabilities, scores or observed-match claims. */
 export function simulateScenario(scenario: SimulationScenario): SimulationRun {
   validateSimulationScenario(scenario)
+  // Saved Studio keyframes are an authored sequence: play them verbatim and
+  // never replace them with procedural match movement.
+  const savedKeyframes = runFromStudioKeyframes(scenario)
+  if (savedKeyframes) return savedKeyframes
+
   const random = seededRandom(scenario.seed)
   const { length, width } = scenario.workspace.pitch.dimensions
   const metres = (point: SimulationPosition): SimulationPosition => ({ x: point.x * length, y: point.y * width })
@@ -167,11 +173,21 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
     zones = nextZones
     snapshot()
   }
-  return { engineVersion: SIMULATION_ENGINE_VERSION, scenarioId: scenario.id, frames, events, metrics, playerDistances }
+  return {
+    engineVersion: SIMULATION_ENGINE_VERSION,
+    scenarioId: scenario.id,
+    source: 'auto-match-simulation',
+    durationSeconds: scenario.duration,
+    frames,
+    events,
+    metrics,
+    playerDistances,
+  }
 }
 
 export function compareSimulationRuns(baseline: SimulationRun, alternative: SimulationRun): ScenarioComparison {
-  if (baseline.frames.at(-1)?.time !== alternative.frames.at(-1)?.time) throw new Error('Compare runs with equal durations so raw totals have the same time basis.')
+  const durationOf = (run: SimulationRun) => run.durationSeconds ?? run.frames.at(-1)?.time ?? 0
+  if (durationOf(baseline) !== durationOf(alternative)) throw new Error('Compare runs with equal durations so raw totals have the same time basis.')
   const delta = { home: emptyMetrics(), away: emptyMetrics() }
   for (const side of ['home', 'away'] as const) for (const key of Object.keys(delta[side]) as Array<keyof SimulationTeamMetrics>) delta[side][key] = alternative.metrics[side][key] - baseline.metrics[side][key]
   return { baselineId: baseline.scenarioId, alternativeId: alternative.scenarioId, delta }

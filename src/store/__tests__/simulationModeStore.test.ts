@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { BALL_FOOT_FORWARD_OFFSET_METERS } from '@/domain'
+import { BALL_FOOT_FORWARD_OFFSET_METERS, formationPointToGlobal, simulationPlayerKey } from '@/domain'
+import { getBallSnapDetachThreshold } from '@/config/studio'
 import { makeSquads, makeWorkspace } from '@/test/fixtures'
 import { createInitialStudioState, selectActiveWorkspace } from '../studioState'
 import { useStudioStore } from '../studioStore'
@@ -73,6 +74,35 @@ describe('Simulation Mode store actions', () => {
     expect(state().smartBallSnap).toBe(false)
     state().setBallPosition({ x: 0.5, y: 0.5 })
     expect(workspace().ball?.attachedPlayerId).toBeUndefined()
+  })
+
+  it('detaches after a small pull and blocks the same player until the drag gesture ends', () => {
+    const { homeSlot } = setup()
+    const playerId = homeSlot.playerId!
+    const foot = { x: 0.5 + BALL_FOOT_FORWARD_OFFSET_METERS / 105, y: 0.5 }
+    state().setBallPosition(foot)
+    expect(workspace().ball?.attachedPlayerId).toBe(playerId)
+
+    const threshold = getBallSnapDetachThreshold('11-a-side')
+    const pulledX = foot.x + (threshold + 0.05) / 105
+    state().setBallPosition({ x: pulledX, y: foot.y })
+    expect(workspace().ball?.attachedPlayerId).toBeUndefined()
+    expect(state().ballSnapTargetId).toBeNull()
+    expect(workspace().ball?.x).toBeCloseTo(pulledX, 5)
+
+    // Back over the same player within the same gesture: hysteresis keeps it free.
+    state().setBallPosition(foot)
+    expect(workspace().ball?.attachedPlayerId).toBeUndefined()
+
+    // A different player is still eligible during that gesture.
+    const awaySlot = workspace().away.lineup.find((slot) => slot.playerId)!
+    state().setBallPosition(formationPointToGlobal(awaySlot, 'away'))
+    expect(workspace().ball?.attachedPlayerId).toBe(simulationPlayerKey(awaySlot))
+
+    // Releasing the pointer ends the gesture and clears the cooldown.
+    state().clearBallSnapTarget()
+    state().setBallPosition(foot)
+    expect(workspace().ball?.attachedPlayerId).toBe(playerId)
   })
 
   it('adds, duplicates, clamps duration, toggles drawing visibility and deletes frames with unique ids', () => {

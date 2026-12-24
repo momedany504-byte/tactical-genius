@@ -116,6 +116,21 @@ export function getBallSnapRadius(format: MatchFormatId): number {
   return BALL_SNAP_RADIUS_METERS[format]
 }
 
+/**
+ * Small pull distance from the attached player's foot at which a dragged ball
+ * unsnaps. It is deliberately much shorter than the snap radius so dragging
+ * the ball away detaches immediately instead of requiring a full-radius pull.
+ */
+export const BALL_SNAP_DETACH_THRESHOLD_METERS: Record<MatchFormatId, number> = {
+  '11-a-side': 0.3,
+  '7-a-side': 0.25,
+  '5-a-side': 0.2,
+}
+
+export function getBallSnapDetachThreshold(format: MatchFormatId): number {
+  return BALL_SNAP_DETACH_THRESHOLD_METERS[format]
+}
+
 export const PLAYBACK_SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const
 export type PlaybackSpeed = (typeof PLAYBACK_SPEED_OPTIONS)[number]
 export const DEFAULT_PLAYBACK_SPEED: PlaybackSpeed = 1

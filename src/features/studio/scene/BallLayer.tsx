@@ -5,6 +5,7 @@ import { formationPointToGlobal, getPitchObjectScale, simulationPlayerKey } from
 import type { BallState, MatchFormatId, PitchDimensions, TeamSetup } from '@/domain'
 import { useStudioStore } from '@/store'
 import { useBallDrag } from './useBallDrag'
+import { BALL_HIT_PRIORITY_KEY } from './ballHitPriority'
 
 interface BallLayerProps {
   format: MatchFormatId
@@ -46,9 +47,18 @@ export function BallLayer({ format, dimensions, ball, homeTeam, awayTeam, contro
   }
 
   return <group>
-    <mesh position={[x, y, z]} castShadow onPointerDown={handlePointerDown}>
+    <mesh position={[x, y, z]} castShadow>
       <sphereGeometry args={[radius, 24, 16]} />
       <meshStandardMaterial color="#f8faf8" roughness={0.34} />
+    </mesh>
+    {/* Larger invisible handle so the ball wins the hit-test over token hit cylinders. */}
+    <mesh
+      position={[x, y, z]}
+      userData={{ [BALL_HIT_PRIORITY_KEY]: true }}
+      onPointerDown={handlePointerDown}
+    >
+      <sphereGeometry args={[radius * 1.35, 16, 12]} />
+      <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
     </mesh>
     {/* Dark accents make the enlarged white ball readable against grass stripes. */}
     {[[0, 0.98, 0.15], [0.68, 0.2, 0.7], [-0.62, 0.15, -0.74]].map(([ax, ay, az], index) => (

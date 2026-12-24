@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_AWAY_COLORS, DEFAULT_HOME_COLORS, getDefaultFormation, MATCH_FORMAT_IDS } from '@/domain'
-import type { MatchFormatId, Squad } from '@/domain'
+import type { MatchFormatId, SimulationKeyframe, Squad } from '@/domain'
 import { createInitialStudioState } from '@/store/studioState'
 import { createTeamSetupForSquad } from '@/store/studioTeamSetup'
 import { createSimulationScenario, validateSimulationScenario } from '../scenario'
@@ -31,6 +31,55 @@ describe('deterministic tactical rehearsal', () => {
     expect(JSON.stringify(scenario)).toBe(before)
     expect(first.frames).toHaveLength(61)
     expect(first.events.some((event) => event.kind === 'pass')).toBe(true)
+  })
+
+  it('plays saved Studio keyframes verbatim and never runs the procedural engine instead', () => {
+    const scenario = fixture()
+    const { length, width } = scenario.workspace.pitch.dimensions
+    scenario.workspace.equipment = [
+      { id: 'cone-1', type: 'cone', label: 'Cones', x: 0.2, y: 0.2, rotation: 0, color: '#F59E0B' },
+    ]
+    const poses = (offset: number): Record<string, [number, number]> => Object.fromEntries(
+      scenario.participants.map((participant, index) => [
+        participant.playerId,
+        [0.1 + (index % 4) * 0.1 + offset, 0.2 + Math.floor(index / 4) * 0.05] as [number, number],
+      ]),
+    )
+    const keyframes: SimulationKeyframe[] = [
+      {
+        id: 'kf-1', duration: 2, players: poses(0), ball: { x: 0.33, y: 0.41 },
+        equipment: { 'cone-1': [0.3, 0.4, 45] }, hiddenDrawings: ['zone-1'],
+      },
+      {
+        id: 'kf-2', duration: 1.5, players: poses(0.03), ball: { x: 0.52, y: 0.5 },
+        equipment: { 'cone-1': [0.35, 0.45, 90] }, hiddenDrawings: [],
+      },
+    ]
+    scenario.workspace.simulation = { frames: keyframes }
+
+    const run = simulateScenario(scenario)
+
+    expect(run.source).toBe('studio-keyframes')
+    expect(run.durationSeconds).toBe(3.5)
+    expect(run.frames).toHaveLength(2)
+    expect(run.frames.map((frame) => frame.time)).toEqual([0, 2])
+    expect(run.events).toEqual([])
+    expect(run.metrics.home.possessionSeconds + run.metrics.away.possessionSeconds).toBeCloseTo(3.5, 8)
+    expect(run.frames[0]!.hiddenDrawings).toEqual(['zone-1'])
+    expect(run.frames[1]!.hiddenDrawings).toEqual([])
+    expect(run.frames[0]!.equipment).toEqual({ 'cone-1': [0.3, 0.4, 45] })
+    expect(run.frames[1]!.equipment).toEqual({ 'cone-1': [0.35, 0.45, 90] })
+    expect(run.frames[0]!.ball).toEqual({ x: 0.33 * length, y: 0.41 * width })
+    expect(run.frames[1]!.ball).toEqual({ x: 0.52 * length, y: 0.5 * width })
+
+    for (const [index, participant] of scenario.participants.entries()) {
+      const first = run.frames[0]!.players.find((player) => player.id === participant.id)!
+      const second = run.frames[1]!.players.find((player) => player.id === participant.id)!
+      expect(first.x).toBeCloseTo((0.1 + (index % 4) * 0.1) * length, 8)
+      expect(first.y).toBeCloseTo((0.2 + Math.floor(index / 4) * 0.05) * width, 8)
+      expect(second.x).toBeCloseTo((0.13 + (index % 4) * 0.1) * length, 8)
+      expect(second.y).toBeCloseTo(first.y, 8)
+    }
   })
 
   it.each(MATCH_FORMAT_IDS)('keeps every position in bounds and respects speed for %s', (format) => {
