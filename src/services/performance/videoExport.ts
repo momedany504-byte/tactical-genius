@@ -1,3 +1,5 @@
+import { collectPlayerLabelSnapshots, drawPlayerLabelSnapshots } from './videoLabels'
+
 export const SIMULATION_VIDEO_SECONDS = 30
 
 export interface VideoExportPlan {
@@ -89,6 +91,7 @@ export class SimulationVideoError extends Error {
 
 export function isSimulationVideoSupported(): boolean {
   return typeof window !== 'undefined'
+    && typeof document !== 'undefined'
     && typeof MediaRecorder !== 'undefined'
     && typeof HTMLCanvasElement !== 'undefined'
     && typeof HTMLCanvasElement.prototype.captureStream === 'function'
@@ -118,6 +121,8 @@ export interface RecordSimulationVideoOptions {
   onFrame: (index: number) => void
   onProgress?: (progress: number) => void
   signal?: AbortSignal
+  /** DOM subtree containing the active player label chips; defaults to the canvas parent. */
+  labelsRoot?: ParentNode | null
 }
 
 /**
@@ -134,7 +139,26 @@ export async function recordSimulationVideo(options: RecordSimulationVideoOption
   if (!mimeType) throw new SimulationVideoError('unsupported', 'No supported video recording format is available in this browser.')
   if (!options.frameTimes.length) throw new SimulationVideoError('recording-failed', 'The saved run has no frames to record.')
   const plan = planSimulationVideo(options.sourceDurationSeconds, options.targetSeconds ?? SIMULATION_VIDEO_SECONDS)
-  const stream = canvas.captureStream(30)
+  if (typeof document === 'undefined') throw new SimulationVideoError('unsupported', 'This browser cannot composite player labels onto the video.')
+  const composite = document.createElement('canvas')
+  composite.width = canvas.width
+  composite.height = canvas.height
+  const context = composite.getContext('2d', { alpha: false })
+  if (!context) {
+    throw new SimulationVideoError('unsupported', 'This browser cannot composite player labels onto the video.')
+  }
+  const labelsRoot = options.labelsRoot ?? canvas.parentElement
+  const drawComposite = () => {
+    if (composite.width !== canvas.width || composite.height !== canvas.height) {
+      composite.width = canvas.width
+      composite.height = canvas.height
+    }
+    context.fillStyle = '#07100c'
+    context.fillRect(0, 0, composite.width, composite.height)
+    context.drawImage(canvas, 0, 0, composite.width, composite.height)
+    drawPlayerLabelSnapshots(context, collectPlayerLabelSnapshots(canvas, labelsRoot))
+  }
+  const stream = composite.captureStream(30)
   let recorder: MediaRecorder
   try {
     recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4_000_000 })
@@ -175,6 +199,10 @@ export async function recordSimulationVideo(options: RecordSimulationVideoOption
         lastFrame = frame
         options.onFrame(frame)
       }
+      try { drawComposite() } catch {
+        fail(new SimulationVideoError('recording-failed', 'The video frame could not be composited with its player labels.'))
+        return
+      }
       options.onProgress?.(Math.min(1, elapsed / plan.targetSeconds))
       if (elapsed >= plan.targetSeconds) {
         try { recorder.stop() } catch { fail(new SimulationVideoError('recording-failed', 'The recording could not be finished.')); return }
@@ -195,7 +223,10 @@ export async function recordSimulationVideo(options: RecordSimulationVideoOption
       }
       raf = requestAnimationFrame(tick)
     }
-    try { recorder.start(250) } catch { fail(new SimulationVideoError('recording-failed', 'The recorder could not start.')); return }
+    try {
+      drawComposite()
+      recorder.start(250)
+    } catch { fail(new SimulationVideoError('recording-failed', 'The recorder could not start.')); return }
     raf = requestAnimationFrame(tick)
   })
 }

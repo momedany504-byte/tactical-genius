@@ -22,6 +22,8 @@ export function useBallDrag({ controlsRef, dimensions }: UseBallDragOptions) {
 
   const startDrag = useCallback((native: PointerEvent) => {
     cleanupRef.current?.()
+    // A new pointer gesture always starts with a clean suppression/anchor state.
+    useStudioStore.getState().clearBallSnapTarget()
     useStudioStore.getState().beginEditGroup()
     const controls = controlsRef.current
     if (controls) controls.enabled = false
@@ -34,6 +36,7 @@ export function useBallDrag({ controlsRef, dimensions }: UseBallDragOptions) {
     const hit = new Vector3()
     let frame = 0
     let pending: NormalizedPoint | null = null
+    let lastPoint: NormalizedPoint | null = null
 
     const pointFromClient = (clientX: number, clientY: number): NormalizedPoint | null => {
       const rect = dom.getBoundingClientRect()
@@ -57,6 +60,7 @@ export function useBallDrag({ controlsRef, dimensions }: UseBallDragOptions) {
       if (event.pointerId !== native.pointerId) return
       const point = pointFromClient(event.clientX, event.clientY)
       if (!point) return
+      lastPoint = point
       pending = point
       if (frame === 0) frame = requestAnimationFrame(flush)
     }
@@ -78,11 +82,13 @@ export function useBallDrag({ controlsRef, dimensions }: UseBallDragOptions) {
         frame = 0
       }
       if (event?.type === 'pointercancel') cancelled = true
-      if (pending && !cancelled) {
+      if (pending) {
         const point = pending
         pending = null
-        useStudioStore.getState().setBallPosition(point)
+        if (!cancelled) useStudioStore.getState().setBallPosition(point)
       }
+      if (!cancelled && lastPoint) useStudioStore.getState().releaseBallSnap(lastPoint)
+      else useStudioStore.getState().clearBallSnapTarget()
       window.removeEventListener('pointermove', handleMove)
       window.removeEventListener('pointerup', finish)
       window.removeEventListener('pointercancel', finish)
@@ -91,7 +97,6 @@ export function useBallDrag({ controlsRef, dimensions }: UseBallDragOptions) {
       try { dom.releasePointerCapture(native.pointerId) } catch { /* Capture may already be released. */ }
       if (cancelled) useStudioStore.getState().cancelEditGroup()
       else useStudioStore.getState().endEditGroup()
-      useStudioStore.getState().clearBallSnapTarget()
       if (controls) controls.enabled = useStudioStore.getState().editorTool === 'select'
       cleanupRef.current = null
     }

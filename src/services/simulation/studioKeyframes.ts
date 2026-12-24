@@ -1,5 +1,5 @@
-import { frameStartTimes, poseFromKeyframe, simulationPlayerKey, timelineDurationSeconds } from '@/domain'
-import type { NormalizedPoint, SessionWorkspace, SimulationKeyframe, TeamSide, TrainingEquipmentItem } from '@/domain'
+import { poseAtTimelineTime, simulationPlayerKey, timelineDurationSeconds } from '@/domain'
+import type { NormalizedPoint, SessionWorkspace, SimulationKeyframe, SimulationPose, TeamSide, TrainingEquipmentItem } from '@/domain'
 import { SIMULATION_ENGINE_VERSION } from '@/domain/simulation'
 import type {
   SimulationFrame,
@@ -16,6 +16,9 @@ interface FrameParticipant {
   side: TeamSide
   start: NormalizedPoint
 }
+
+/** Studio keyframes are sampled at display refresh rate so playback never snaps keyframe-to-keyframe. */
+export const STUDIO_KEYFRAME_PLAYBACK_FPS = 60
 
 function emptyMetrics(): SimulationTeamMetrics {
   return {
@@ -56,36 +59,33 @@ export function simulationSourceFor(
 }
 
 /**
- * Converts one saved Studio keyframe to the SimulationFrame shape used by the
- * shared playback transport. Player/ball coordinates stay exactly as saved,
- * converted from normalized pitch space to metres; frame times are the
- * cumulative keyframe durations. No rule engine runs here.
+ * Converts one sampled Studio pose (already interpolated by the shared
+ * `poseAtTimelineTime` helper used by Simulation Mode) into the
+ * SimulationFrame shape consumed by Match Simulator, Performance Analysis and
+ * video export. Coordinates are converted from normalized pitch space to metres.
  */
-function frameFromKeyframe(
-  keyframe: SimulationKeyframe,
+function frameFromPose(
+  pose: SimulationPose,
   index: number,
   time: number,
   scenario: SimulationScenario,
   participants: readonly FrameParticipant[],
 ): SimulationFrame {
   const { length, width } = scenario.workspace.pitch.dimensions
-  const pose = poseFromKeyframe(keyframe, scenario.workspace, scenario.workspace.pitch.dimensions)
+  const normalizedPlayer = (entry: FrameParticipant): [number, number] => pose.players[entry.key] ?? [entry.start.x, entry.start.y]
   const players: Array<SimulationPosition & { id: string }> = participants.map((entry) => {
-    const saved = keyframe.players[entry.key]
-    const normalized = saved ? { x: saved[0], y: saved[1] } : entry.start
-    return { id: entry.participantId, x: normalized.x * length, y: normalized.y * width }
+    const normalized = normalizedPlayer(entry)
+    const point = { x: normalized[0], y: normalized[1] }
+    return { id: entry.participantId, x: point.x * length, y: point.y * width }
   })
   const ball = { x: pose.ball.x * length, y: pose.ball.y * width }
 
-  const attachedKey = keyframe.ball.attachedPlayerId
-  const attached = attachedKey ? participants.find((entry) => entry.key === attachedKey) ?? null : null
   let nearest: FrameParticipant | null = null
   let nearestDistance = Number.POSITIVE_INFINITY
   for (const entry of participants) {
-    const saved = keyframe.players[entry.key]
-    if (!saved) continue
-    const dx = (saved[0] - pose.ball.x) * length
-    const dy = (saved[1] - pose.ball.y) * width
+    const point = normalizedPlayer(entry)
+    const dx = (point[0] - pose.ball.x) * length
+    const dy = (point[1] - pose.ball.y) * width
     const distance = Math.hypot(dx, dy)
     if (distance < nearestDistance) {
       nearest = entry
@@ -97,11 +97,11 @@ function frameFromKeyframe(
     tick: index,
     time,
     ball,
-    possession: attached?.side ?? nearest?.side ?? scenario.possession,
-    carrierId: attached?.participantId ?? nearest?.participantId ?? null,
+    possession: nearest?.side ?? scenario.possession,
+    carrierId: nearest?.participantId ?? null,
     players,
-    ...(keyframe.hiddenDrawings !== undefined ? { hiddenDrawings: [...keyframe.hiddenDrawings] } : {}),
-    ...(keyframe.equipment !== undefined ? { equipment: structuredClone(keyframe.equipment) } : {}),
+    hiddenDrawings: [...pose.hiddenDrawings],
+    equipment: { ...pose.equipment },
   }
 }
 
@@ -122,9 +122,15 @@ export function runFromStudioKeyframes(scenario: SimulationScenario): Simulation
       start: participant.start,
     }
   })
-  const starts = frameStartTimes(keyframes)
   const durationSeconds = timelineDurationSeconds(keyframes)
-  const frames = keyframes.map((keyframe, index) => frameFromKeyframe(keyframe, index, starts[index] ?? 0, scenario, participants))
+  const sampleCount = Math.max(1, Math.ceil(durationSeconds * STUDIO_KEYFRAME_PLAYBACK_FPS))
+  const frames: SimulationFrame[] = []
+  for (let index = 0; index <= sampleCount; index += 1) {
+    const time = Math.min(durationSeconds, index / STUDIO_KEYFRAME_PLAYBACK_FPS)
+    const sampled = poseAtTimelineTime(keyframes, time, scenario.workspace, scenario.workspace.pitch.dimensions)
+    if (!sampled) break
+    frames.push(frameFromPose(sampled.pose, index, time, scenario, participants))
+  }
 
   const metrics = { home: emptyMetrics(), away: emptyMetrics() }
   const playerDistances = Object.fromEntries(participants.map((entry) => [entry.participantId, 0]))

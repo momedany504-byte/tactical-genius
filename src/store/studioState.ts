@@ -77,6 +77,8 @@ export interface StudioState {
   ballSnapTargetId: EntityId | null
   /** Players that detached during the current ball drag gesture; they stay unsnapped until it ends. */
   ballSnapSuppressedIds: EntityId[]
+  /** Pointer-to-foot distance captured when the current ball attachment was created. */
+  ballSnapAnchorDistanceMeters: number | null
   /** Simulation Mode timeline (keyframes live on the workspace; these are transient UI flags). */
   simulationMode: boolean
   simulationPlaying: boolean
@@ -168,6 +170,7 @@ export function createInitialStudioState(options: InitialStudioOptions = {}): St
     smartBallSnap: options.smartBallSnap ?? true,
     ballSnapTargetId: null,
     ballSnapSuppressedIds: [],
+    ballSnapAnchorDistanceMeters: null,
     simulationMode: false,
     simulationPlaying: false,
     simulationFrameIndex: 0,

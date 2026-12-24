@@ -151,6 +151,7 @@ export function PerformancePage() {
             sourceDurationSeconds: runItem.run.durationSeconds ?? runItem.scenario.duration,
             scenarioName: runItem.scenario.name,
             signal: controller.signal,
+            labelsRoot: container,
             onFrame: setExportFrameIndex,
             onProgress: (progress) => dispatchExport({ type: 'progress', progress }),
           })

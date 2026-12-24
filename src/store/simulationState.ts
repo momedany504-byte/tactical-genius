@@ -28,6 +28,8 @@ export interface SimulationActions {
   deleteSimulationFrame: () => void
   setSimulationFrameDuration: (duration: number) => void
   toggleSimulationDrawings: () => void
+  /** Ends a ball drag: clears cooldown and re-evaluates the release point with every player eligible. */
+  releaseBallSnap: (point: NormalizedPoint | null) => void
   clearBallSnapTarget: () => void
   setSmartBallSnap: (enabled: boolean) => void
 }
@@ -115,12 +117,15 @@ export function setBallWithSnap(state: StudioState, point: NormalizedPoint, smar
   const snapOptions = (attachedPlayerId: EntityId | null | undefined, format: SessionWorkspace['format']) => ({
     attachedPlayerId: attachedPlayerId ?? null,
     suppressedPlayerIds: suppressed,
+    attachedAnchorDistanceMeters: state.ballSnapAnchorDistanceMeters ?? 0,
     ...(smartSnap ? { detachThresholdMeters: getBallSnapDetachThreshold(format) } : {}),
   })
   const suppressDetached = (attachedPlayerId: EntityId | null | undefined, snappedTo: EntityId | null): EntityId[] => {
     if (!smartSnap) return []
     if (!attachedPlayerId || snappedTo === attachedPlayerId) return suppressed
-    return suppressed.includes(attachedPlayerId) ? suppressed : [...suppressed, attachedPlayerId]
+    // Cooldown is scoped only to the player just left so every other player
+    // stays eligible for the rest of this drag gesture.
+    return [attachedPlayerId]
   }
   if (isSimulationEditing(state)) {
     const workspace = getActiveWorkspace(state.session)
@@ -138,7 +143,15 @@ export function setBallWithSnap(state: StudioState, point: NormalizedPoint, smar
     )
     const nextSuppressed = suppressDetached(frame.ball.attachedPlayerId, result.snappedTo)
     const next = updateActiveFrame(state, (current) => ({ ...current, ball: compactBall(result.ball) }))
-    return { state: { ...next, ballSnapTargetId: result.snappedTo, ballSnapSuppressedIds: nextSuppressed }, snappedTo: result.snappedTo }
+    return {
+      state: {
+        ...next,
+        ballSnapTargetId: result.snappedTo,
+        ballSnapSuppressedIds: nextSuppressed,
+        ballSnapAnchorDistanceMeters: result.anchorDistanceMeters,
+      },
+      snappedTo: result.snappedTo,
+    }
   }
   const workspace = getActiveWorkspace(state.session)
   const candidates = playerCandidatesForBase(workspace)
@@ -148,7 +161,15 @@ export function setBallWithSnap(state: StudioState, point: NormalizedPoint, smar
   const nextSuppressed = suppressDetached(workspace.ball?.attachedPlayerId, result.snappedTo)
   const ball: BallState = { x: result.ball.x, y: result.ball.y, ...(result.ball.attachedPlayerId ? { attachedPlayerId: result.ball.attachedPlayerId } : {}) }
   const next = replaceActiveWorkspace(state, { ...workspace, ball })
-  return { state: { ...next, ballSnapTargetId: result.snappedTo, ballSnapSuppressedIds: nextSuppressed }, snappedTo: result.snappedTo }
+  return {
+    state: {
+      ...next,
+      ballSnapTargetId: result.snappedTo,
+      ballSnapSuppressedIds: nextSuppressed,
+      ballSnapAnchorDistanceMeters: result.anchorDistanceMeters,
+    },
+    snappedTo: result.snappedTo,
+  }
 }
 
 function playerCandidatesForBase(workspace: SessionWorkspace) {
@@ -275,14 +296,26 @@ export function createSimulationActions(set: SetState, get: () => StudioState): 
         return ids.length ? { ...frame, hiddenDrawings: ids } : frame
       })
     }),
+    releaseBallSnap: (point) => set((state) => {
+      const reset = { ballSnapTargetId: null as EntityId | null, ballSnapSuppressedIds: [] as EntityId[], ballSnapAnchorDistanceMeters: null as number | null }
+      if (!point || !state.smartBallSnap) return reset
+      // Re-evaluate the release position with the cooldown lifted. The current
+      // attachment anchor is retained so a freshly snapped player is not
+      // detached merely because the pointer is not exactly on their foot.
+      const cleared = { ...state, ballSnapTargetId: null, ballSnapSuppressedIds: [] }
+      const result = setBallWithSnap(cleared, point, true)
+      return { ...result.state, ...reset }
+    }),
     clearBallSnapTarget: () => set((state) => (
-      state.ballSnapTargetId === null && (state.ballSnapSuppressedIds?.length ?? 0) === 0
+      state.ballSnapTargetId === null
+      && (state.ballSnapSuppressedIds?.length ?? 0) === 0
+      && (state.ballSnapAnchorDistanceMeters ?? null) === null
         ? state
-        : { ballSnapTargetId: null, ballSnapSuppressedIds: [] }
+        : { ballSnapTargetId: null, ballSnapSuppressedIds: [], ballSnapAnchorDistanceMeters: null }
     )),
     setSmartBallSnap: (enabled) => set({
       smartBallSnap: enabled,
-      ...(enabled ? {} : { ballSnapTargetId: null, ballSnapSuppressedIds: [] }),
+      ...(enabled ? {} : { ballSnapTargetId: null, ballSnapSuppressedIds: [], ballSnapAnchorDistanceMeters: null }),
     }),
   }
 }

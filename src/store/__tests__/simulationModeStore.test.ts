@@ -105,6 +105,47 @@ describe('Simulation Mode store actions', () => {
     expect(workspace().ball?.attachedPlayerId).toBe(playerId)
   })
 
+  it('re-snaps to another player after detach and keeps that fresh attachment while dragging near them', () => {
+    const { homeSlot } = setup()
+    const homeId = homeSlot.playerId!
+    const homeFoot = { x: 0.5 + BALL_FOOT_FORWARD_OFFSET_METERS / 105, y: 0.5 }
+    state().setBallPosition(homeFoot)
+    expect(workspace().ball?.attachedPlayerId).toBe(homeId)
+
+    const threshold = getBallSnapDetachThreshold('11-a-side')
+    state().setBallPosition({ x: homeFoot.x + (threshold + 0.05) / 105, y: homeFoot.y })
+    expect(workspace().ball?.attachedPlayerId).toBeUndefined()
+
+    const awaySlot = workspace().away.lineup.find((slot) => slot.playerId)!
+    const awayId = simulationPlayerKey(awaySlot)
+    const awayPoint = formationPointToGlobal(awaySlot, 'away')
+    state().setBallPosition(awayPoint)
+    expect(workspace().ball?.attachedPlayerId).toBe(awayId)
+    expect(state().ballSnapSuppressedIds).toEqual([homeId])
+
+    // The pointer is at the player's centre (0.65 m from the foot). A fresh
+    // snap must hold instead of being detached by the small pull threshold.
+    state().setBallPosition({ x: awayPoint.x + 0.05 / 105, y: awayPoint.y })
+    expect(workspace().ball?.attachedPlayerId).toBe(awayId)
+
+    // Leaving the radius detaches only the player just left, making the first
+    // player eligible again within the same gesture.
+    state().setBallPosition({ x: 0.1, y: 0.1 })
+    expect(workspace().ball?.attachedPlayerId).toBeUndefined()
+    expect(state().ballSnapSuppressedIds).toEqual([awayId])
+    state().setBallPosition(homeFoot)
+    expect(workspace().ball?.attachedPlayerId).toBe(homeId)
+
+    // Releasing clears the cooldown and anchor while keeping the attachment;
+    // the very next drag re-snaps immediately.
+    state().releaseBallSnap(homeFoot)
+    expect(workspace().ball?.attachedPlayerId).toBe(homeId)
+    expect(state().ballSnapSuppressedIds).toEqual([])
+    expect(state().ballSnapAnchorDistanceMeters).toBeNull()
+    state().setBallPosition(awayPoint)
+    expect(workspace().ball?.attachedPlayerId).toBe(awayId)
+  })
+
   it('adds, duplicates, clamps duration, toggles drawing visibility and deletes frames with unique ids', () => {
     const { homeSlot } = setup()
     state().setSimulationMode(true)

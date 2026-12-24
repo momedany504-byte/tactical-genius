@@ -176,7 +176,10 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
   ...createSimulationActions(set, get),
   setSmartBallSnap: (enabled) => {
     persistSmartBallSnap(enabled)
-    set({ smartBallSnap: enabled })
+    set({
+      smartBallSnap: enabled,
+      ...(enabled ? {} : { ballSnapTargetId: null, ballSnapSuppressedIds: [], ballSnapAnchorDistanceMeters: null }),
+    })
   },
   beginEditGroup: () => rawSet((state) => beginHistoryGroup(state)),
   endEditGroup: () => rawSet((state) => endHistoryGroup(state)),

@@ -6,6 +6,7 @@ import { createTeamSetupForSquad } from '@/store/studioTeamSetup'
 import { createSimulationScenario, validateSimulationScenario } from '../scenario'
 import { compareSimulationRuns, simulateScenario } from '../engine'
 import { distance } from '../geometry'
+import { STUDIO_KEYFRAME_PLAYBACK_FPS } from '../studioKeyframes'
 
 const date = '2026-12-18T00:00:00.000Z'
 function fixture(format: MatchFormatId = '11-a-side') {
@@ -33,7 +34,7 @@ describe('deterministic tactical rehearsal', () => {
     expect(first.events.some((event) => event.kind === 'pass')).toBe(true)
   })
 
-  it('plays saved Studio keyframes verbatim and never runs the procedural engine instead', () => {
+  it('plays saved Studio keyframes with Simulation Mode interpolation and never runs the procedural engine instead', () => {
     const scenario = fixture()
     const { length, width } = scenario.workspace.pitch.dimensions
     scenario.workspace.equipment = [
@@ -61,25 +62,42 @@ describe('deterministic tactical rehearsal', () => {
 
     expect(run.source).toBe('studio-keyframes')
     expect(run.durationSeconds).toBe(3.5)
-    expect(run.frames).toHaveLength(2)
-    expect(run.frames.map((frame) => frame.time)).toEqual([0, 2])
+    expect(run.frames).toHaveLength(Math.ceil(3.5 * STUDIO_KEYFRAME_PLAYBACK_FPS) + 1)
+    expect(run.frames[0]!.time).toBe(0)
+    expect(run.frames[1]!.time).toBeCloseTo(1 / STUDIO_KEYFRAME_PLAYBACK_FPS, 8)
+    expect(run.frames.at(-1)!.time).toBeCloseTo(3.5, 8)
     expect(run.events).toEqual([])
     expect(run.metrics.home.possessionSeconds + run.metrics.away.possessionSeconds).toBeCloseTo(3.5, 8)
     expect(run.frames[0]!.hiddenDrawings).toEqual(['zone-1'])
-    expect(run.frames[1]!.hiddenDrawings).toEqual([])
+    expect(run.frames.at(-1)!.hiddenDrawings).toEqual([])
     expect(run.frames[0]!.equipment).toEqual({ 'cone-1': [0.3, 0.4, 45] })
-    expect(run.frames[1]!.equipment).toEqual({ 'cone-1': [0.35, 0.45, 90] })
+    expect(run.frames.at(-1)!.equipment).toEqual({ 'cone-1': [0.35, 0.45, 90] })
     expect(run.frames[0]!.ball).toEqual({ x: 0.33 * length, y: 0.41 * width })
-    expect(run.frames[1]!.ball).toEqual({ x: 0.52 * length, y: 0.5 * width })
+    expect(run.frames.at(-1)!.ball).toEqual({ x: 0.52 * length, y: 0.5 * width })
 
     for (const [index, participant] of scenario.participants.entries()) {
       const first = run.frames[0]!.players.find((player) => player.id === participant.id)!
-      const second = run.frames[1]!.players.find((player) => player.id === participant.id)!
+      const second = run.frames.at(-1)!.players.find((player) => player.id === participant.id)!
       expect(first.x).toBeCloseTo((0.1 + (index % 4) * 0.1) * length, 8)
       expect(first.y).toBeCloseTo((0.2 + Math.floor(index / 4) * 0.05) * width, 8)
       expect(second.x).toBeCloseTo((0.13 + (index % 4) * 0.1) * length, 8)
       expect(second.y).toBeCloseTo(first.y, 8)
     }
+
+    // Halfway through the first keyframe's 2 s duration, the shared Studio
+    // interpolation helper eases every position, ball and rotation smoothly.
+    const midpoint = run.frames.find((frame) => Math.abs(frame.time - 1) < 1e-8)!
+    for (const [index, participant] of scenario.participants.entries()) {
+      const sampled = midpoint.players.find((player) => player.id === participant.id)!
+      expect(sampled.x).toBeCloseTo((0.115 + (index % 4) * 0.1) * length, 8)
+      expect(sampled.y).toBeCloseTo((0.2 + Math.floor(index / 4) * 0.05) * width, 8)
+    }
+    expect(midpoint.ball.x).toBeCloseTo(0.425 * length, 8)
+    expect(midpoint.ball.y).toBeCloseTo(0.455 * width, 8)
+    const midpointCone = midpoint.equipment?.['cone-1']
+    expect(midpointCone?.[0]).toBeCloseTo(0.325, 10)
+    expect(midpointCone?.[1]).toBeCloseTo(0.425, 10)
+    expect(midpointCone?.[2]).toBeCloseTo(67.5, 10)
   })
 
   it.each(MATCH_FORMAT_IDS)('keeps every position in bounds and respects speed for %s', (format) => {
