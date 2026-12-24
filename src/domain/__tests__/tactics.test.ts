@@ -4,9 +4,15 @@ import {
   DRAWING_KINDS,
   DRAWING_KIND_INFO,
   DEFAULT_TEAM_TACTICS,
+  GOALKEEPER_ONLY_INSTRUCTION_TAGS,
+  PLAYER_INSTRUCTION_CONFLICTS,
   PLAYER_INSTRUCTION_TAGS,
   PLAYER_INSTRUCTION_TAG_LABELS,
+  conflictingInstructionTags,
+  isGoalkeeperOnlyInstructionTag,
   isZoneDrawing,
+  resolvePlayerInstructionTags,
+  togglePlayerInstructionTag,
 } from '../tactics'
 import { PLAYER_LABEL_MODES, isValidShirtNumber } from '../player'
 
@@ -44,10 +50,47 @@ describe('tactical drawing catalogue', () => {
 })
 
 describe('instructions and player enums', () => {
-  it('has a human-readable label for every instruction tag', () => {
+  it('defines 35 unique instruction tags with human-readable labels', () => {
+    expect(PLAYER_INSTRUCTION_TAGS).toHaveLength(35)
+    expect(new Set(PLAYER_INSTRUCTION_TAGS).size).toBe(35)
     for (const tag of PLAYER_INSTRUCTION_TAGS) {
       expect(PLAYER_INSTRUCTION_TAG_LABELS[tag].length).toBeGreaterThan(0)
     }
+  })
+
+  it('marks only goalkeeper-specific tags as goalkeeper-only', () => {
+    expect([...GOALKEEPER_ONLY_INSTRUCTION_TAGS]).toEqual(['sweeper-keeper', 'fly-keeper-join-build-up'])
+    for (const tag of PLAYER_INSTRUCTION_TAGS) {
+      expect(isGoalkeeperOnlyInstructionTag(tag)).toBe(tag === 'sweeper-keeper' || tag === 'fly-keeper-join-build-up')
+    }
+  })
+
+  it('resolves unknown, duplicate and conflicting tags deterministically in canonical order', () => {
+    expect(resolvePlayerInstructionTags(['legacy-unknown-tag', 'stay-narrow', 'stay-wide', 'stay-wide', 42, null])).toEqual(['stay-wide'])
+    expect(resolvePlayerInstructionTags(['direct-passing', 'shorter-passing'])).toEqual(['shorter-passing'])
+    expect(resolvePlayerInstructionTags(['shorter-passing', 'direct-passing'])).toEqual(['shorter-passing'])
+    expect(resolvePlayerInstructionTags(['delay-press', 'press-aggressively'])).toEqual(['press-aggressively'])
+    expect(resolvePlayerInstructionTags(['shoot-more-often', 'come-short'])).toEqual(['come-short', 'shoot-more-often'])
+    expect(resolvePlayerInstructionTags([])).toEqual([])
+    for (const [winner, loser] of PLAYER_INSTRUCTION_CONFLICTS) {
+      expect(PLAYER_INSTRUCTION_TAGS).toContain(winner)
+      expect(PLAYER_INSTRUCTION_TAGS).toContain(loser)
+      expect(conflictingInstructionTags(winner)).toContain(loser)
+      expect(conflictingInstructionTags(loser)).toContain(winner)
+      expect(resolvePlayerInstructionTags([loser, winner])).toEqual([winner])
+      expect(resolvePlayerInstructionTags([winner, loser])).toEqual([winner])
+    }
+  })
+
+  it('toggles tags and switches conflicting instructions off', () => {
+    expect(togglePlayerInstructionTag([], 'stay-wide', true)).toEqual(['stay-wide'])
+    expect(togglePlayerInstructionTag(['stay-wide'], 'stay-wide', true)).toEqual(['stay-wide'])
+    expect(togglePlayerInstructionTag(['stay-wide'], 'stay-wide', false)).toEqual([])
+    expect(togglePlayerInstructionTag(['stay-wide'], 'stay-narrow', true)).toEqual(['stay-narrow'])
+    expect(togglePlayerInstructionTag(['stay-narrow'], 'stay-wide', true)).toEqual(['stay-wide'])
+    expect(togglePlayerInstructionTag(['stay-central', 'come-short'], 'drift-wide', true)).toEqual(['come-short', 'drift-wide'])
+    expect(togglePlayerInstructionTag(['stay-forward'], 'come-back-on-defence', true)).toEqual(['come-back-on-defence'])
+    expect(togglePlayerInstructionTag(['cover-space'], 'press-aggressively', true)).toEqual(['cover-space', 'press-aggressively'])
   })
 
   it('defaults team tactics to a balanced setup', () => {

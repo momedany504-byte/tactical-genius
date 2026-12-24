@@ -7,6 +7,7 @@ import {
   validatePitchConfiguration, validateFormation, validateSquadDraft, validatePlayerDraft,
   createPitchConfiguration,
 } from '@/domain'
+import { resolvePlayerInstructionTags } from '@/domain/tactics'
 import type { Formation, MatchFormatId, PitchConfiguration, TacticalDrawing, TeamSetup } from '@/domain'
 import { validDrawing } from '@/domain/drawing'
 import { BUILT_IN_FORMATIONS } from '@/domain/formationPresets'
@@ -44,7 +45,7 @@ const colour: Validator = (value, path) => { if (typeof value !== 'string' || !/
 const colors = shape({ primary: colour, secondary: colour, goalkeeper: colour })
 const point = { x: number(0, 1), y: number(0, 1) }
 const option = (values: readonly { value: string }[]) => choice(values.map((v) => v.value))
-const instruction = shape({ duty: option(PLAYER_DUTY_OPTIONS), tags: list(choice(PLAYER_INSTRUCTION_TAGS), 16), note: text(2000) })
+const instruction = shape({ duty: option(PLAYER_DUTY_OPTIONS), tags: list(choice(PLAYER_INSTRUCTION_TAGS), PLAYER_INSTRUCTION_TAGS.length), note: text(2000) })
 const tactics = shape({ mentality: option(TEAM_MENTALITY_OPTIONS), buildUp: option(TEAM_BUILD_UP_OPTIONS), pressing: option(TEAM_PRESSING_OPTIONS), width: option(TEAM_WIDTH_OPTIONS), defensiveLine: option(TEAM_DEFENSIVE_LINE_OPTIONS), transition: option(TEAM_TRANSITION_OPTIONS), notes: text(4000) })
 const slot = { key: text(100, 1), label: text(100, 1), position: choice(PLAYER_POSITIONS), ...point }
 const team = shape({ squadId: nullable(id), name: text(200, 1), shortName: text(40, 1), colors, formationId: nullable(id), formationName: text(200), lineup: list(shape({ id, ...slot, playerId: nullable(id), instruction }), 11), benchPlayerIds: list(id, 200), captainId: nullable(id), tactics })
@@ -229,11 +230,67 @@ export function normalizeOfficialPitchMarkings(project: ProjectEnvelope): Projec
   return normalized
 }
 
+function sanitizeInstructionRecord(value: unknown): void {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+  const record = value as Record<string, unknown>
+  if (Array.isArray(record.tags)) record.tags = resolvePlayerInstructionTags(record.tags)
+}
+
+function sanitizeWorkspaceRecord(value: unknown): void {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+  const workspace = value as Record<string, unknown>
+  for (const side of ['home', 'away'] as const) {
+    const team = workspace[side]
+    if (!team || typeof team !== 'object' || Array.isArray(team)) continue
+    const lineup = (team as Record<string, unknown>).lineup
+    if (!Array.isArray(lineup)) continue
+    for (const slot of lineup) {
+      if (!slot || typeof slot !== 'object' || Array.isArray(slot)) continue
+      sanitizeInstructionRecord((slot as Record<string, unknown>).instruction)
+    }
+  }
+}
+
+/**
+ * Older project/session files may mention instruction tags that no longer
+ * exist or carry two mutually exclusive tags. Loading ignores unknown tags,
+ * drops duplicates, resolves conflicts deterministically and then applies the
+ * strict schema to everything else.
+ */
+export function sanitizeLegacyInstructionTags<T>(project: T): T {
+  if (!project || typeof project !== 'object' || Array.isArray(project)) return project
+  const sanitized = structuredClone(project) as T & { data?: { sessions?: unknown } }
+  const sessions = sanitized.data?.sessions
+  if (Array.isArray(sessions)) {
+    for (const session of sessions) {
+      if (!session || typeof session !== 'object' || Array.isArray(session)) continue
+      const workspaces = (session as Record<string, unknown>).workspaces
+      if (!workspaces || typeof workspaces !== 'object' || Array.isArray(workspaces)) continue
+      for (const workspace of Object.values(workspaces as Record<string, unknown>)) sanitizeWorkspaceRecord(workspace)
+    }
+  }
+  return sanitized
+}
+
+/** Sanitizes instruction tags in a saved scenario (workspace lineups + frozen participants). */
+export function sanitizeLegacyScenarioInstructionTags<T>(scenario: T): T {
+  if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) return scenario
+  const sanitized = structuredClone(scenario) as T & { workspace?: unknown; participants?: unknown }
+  sanitizeWorkspaceRecord(sanitized.workspace)
+  if (Array.isArray(sanitized.participants)) {
+    for (const participant of sanitized.participants) {
+      if (!participant || typeof participant !== 'object' || Array.isArray(participant)) continue
+      sanitizeInstructionRecord((participant as Record<string, unknown>).instruction)
+    }
+  }
+  return sanitized
+}
+
 /** Version dispatch is explicit. No pre-v1 disk schema shipped; future versions must add a migration here. */
 export function migrateProject(raw: unknown): ProjectEnvelope {
   const version = object(raw, 'project').schemaVersion
   if (version !== 1) fail('schemaVersion', `unsupported version ${String(version)}; keep a raw backup and open it with a compatible app`)
-  return validateProject(normalizeOfficialPitchMarkings(raw as ProjectEnvelope))
+  return validateProject(sanitizeLegacyInstructionTags(normalizeOfficialPitchMarkings(raw as ProjectEnvelope)))
 }
 export function parseProjectJson(text: string): ProjectEnvelope {
   if (text.length > 50_000_000) throw new Error('Project exceeds the 50 MB import limit.')

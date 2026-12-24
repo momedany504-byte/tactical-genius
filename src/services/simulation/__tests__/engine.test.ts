@@ -3,7 +3,7 @@ import { DEFAULT_AWAY_COLORS, DEFAULT_HOME_COLORS, getDefaultFormation, MATCH_FO
 import type { MatchFormatId, SimulationKeyframe, Squad } from '@/domain'
 import { createInitialStudioState } from '@/store/studioState'
 import { createTeamSetupForSquad } from '@/store/studioTeamSetup'
-import { createSimulationScenario, validateSimulationScenario } from '../scenario'
+import { createSimulationScenario, parseSimulationScenario, validateSimulationScenario } from '../scenario'
 import { compareSimulationRuns, simulateScenario } from '../engine'
 import { distance } from '../geometry'
 import { STUDIO_KEYFRAME_PLAYBACK_FPS } from '../studioKeyframes'
@@ -155,6 +155,33 @@ describe('deterministic tactical rehearsal', () => {
     expect(firstPress(high)).toBe(0.5)
     expect(firstPress(zone)).toBe(0.5)
     expect(firstPress(low)).toBeGreaterThan(0.5)
+  })
+
+  it.each(MATCH_FORMAT_IDS)('ignores goalkeeper-only instructions carried by outfielders in %s', (format) => {
+    const scenario = fixture(format)
+    scenario.duration = 8
+    const baseline = simulateScenario(scenario)
+    const tagged = structuredClone(scenario)
+    for (const participant of tagged.participants.filter((player) => !player.goalkeeper)) {
+      participant.instruction = { ...participant.instruction, tags: ['sweeper-keeper', 'fly-keeper-join-build-up'] }
+      const slot = tagged.workspace[participant.side].lineup.find((item) => item.id === participant.slotId)!
+      slot.instruction = structuredClone(participant.instruction)
+    }
+    expect(simulateScenario(tagged)).toEqual(baseline)
+  })
+
+  it('sanitizes legacy, unknown and conflicting tags when parsing a saved scenario', () => {
+    const scenario = fixture('7-a-side')
+    const player = scenario.participants.find((participant) => participant.side === 'home' && !participant.goalkeeper)!
+    const slot = scenario.workspace.home.lineup.find((item) => item.id === player.slotId)!
+    const rawInstruction = { ...slot.instruction, tags: ['removed-legacy-tag', 'stay-narrow', 'stay-wide', 'come-short'] }
+    slot.instruction = rawInstruction as typeof slot.instruction
+    player.instruction = structuredClone(rawInstruction) as typeof player.instruction
+    expect(() => validateSimulationScenario(scenario)).toThrow()
+
+    const parsed = parseSimulationScenario(JSON.parse(JSON.stringify(scenario)))
+    expect(parsed.participants.find((participant) => participant.id === player.id)!.instruction.tags).toEqual(['stay-wide', 'come-short'])
+    expect(parsed.workspace.home.lineup.find((item) => item.id === slot.id)!.instruction.tags).toEqual(['stay-wide', 'come-short'])
   })
 
   it('preserves all formats and rejects empty teams or invalid run parameters', () => {

@@ -131,6 +131,25 @@ export const PLAYER_INSTRUCTION_TAGS = [
   'cover-space',
   'mark-posts',
   'sweeper-keeper',
+  'stay-central',
+  'drift-wide',
+  'come-short',
+  'drop-between-defenders',
+  'late-arrival-in-box',
+  'get-into-box',
+  'stay-forward',
+  'cut-passing-lanes',
+  'tackle-harder',
+  'stay-back-while-attacking',
+  'come-back-on-defence',
+  'fly-keeper-join-build-up',
+  'shorter-passing',
+  'direct-passing',
+  'take-risks',
+  'hold-up-ball',
+  'dribble-more',
+  'shoot-more-often',
+  'distribute-quickly',
 ] as const
 
 export type PlayerInstructionTag = (typeof PLAYER_INSTRUCTION_TAGS)[number]
@@ -152,6 +171,94 @@ export const PLAYER_INSTRUCTION_TAG_LABELS: Record<PlayerInstructionTag, string>
   'cover-space': 'Cover space',
   'mark-posts': 'Mark posts',
   'sweeper-keeper': 'Sweeper-keeper',
+  'stay-central': 'Stay central',
+  'drift-wide': 'Drift wide',
+  'come-short': 'Come short',
+  'drop-between-defenders': 'Drop between defenders',
+  'late-arrival-in-box': 'Late arrival in box',
+  'get-into-box': 'Get into box',
+  'stay-forward': 'Stay forward',
+  'cut-passing-lanes': 'Cut passing lanes',
+  'tackle-harder': 'Tackle harder',
+  'stay-back-while-attacking': 'Stay back while attacking',
+  'come-back-on-defence': 'Come back on defence',
+  'fly-keeper-join-build-up': 'Fly keeper / Join build-up',
+  'shorter-passing': 'Shorter passing',
+  'direct-passing': 'Direct passing',
+  'take-risks': 'Take risks',
+  'hold-up-ball': 'Hold up ball',
+  'dribble-more': 'Dribble more',
+  'shoot-more-often': 'Shoot more often',
+  'distribute-quickly': 'Distribute quickly',
+}
+
+/**
+ * Tags that only make sense for a goalkeeper. The simulator applies them only
+ * to goalkeepers and safely ignores them when carried by an outfielder.
+ */
+export const GOALKEEPER_ONLY_INSTRUCTION_TAGS = ['sweeper-keeper', 'fly-keeper-join-build-up'] as const
+export type GoalkeeperOnlyInstructionTag = (typeof GOALKEEPER_ONLY_INSTRUCTION_TAGS)[number]
+
+export function isGoalkeeperOnlyInstructionTag(tag: PlayerInstructionTag): boolean {
+  return (GOALKEEPER_ONLY_INSTRUCTION_TAGS as readonly string[]).includes(tag)
+}
+
+/**
+ * Mutually exclusive instruction pairs. The first entry wins when stale or
+ * imported data contains both tags; UI toggles always remove the counterpart
+ * of the tag the coach has just chosen.
+ */
+export const PLAYER_INSTRUCTION_CONFLICTS: ReadonlyArray<readonly [PlayerInstructionTag, PlayerInstructionTag]> = [
+  ['stay-wide', 'stay-narrow'],
+  ['stay-wide', 'cut-inside'],
+  ['stay-wide', 'stay-central'],
+  ['stay-wide', 'drift-wide'],
+  ['stay-narrow', 'drift-wide'],
+  ['stay-central', 'drift-wide'],
+  ['stay-forward', 'come-back-on-defence'],
+  ['press-aggressively', 'delay-press'],
+  ['hold-position', 'run-in-behind'],
+  ['shorter-passing', 'direct-passing'],
+]
+
+/** Every tag that conflicts with the supplied tag, from either side of a pair. */
+export function conflictingInstructionTags(tag: PlayerInstructionTag): PlayerInstructionTag[] {
+  const conflicts: PlayerInstructionTag[] = []
+  for (const [first, second] of PLAYER_INSTRUCTION_CONFLICTS) {
+    if (first === tag) conflicts.push(second)
+    else if (second === tag) conflicts.push(first)
+  }
+  return conflicts
+}
+
+/** Adds or removes a tag in the UI while enforcing mutual exclusion. */
+export function togglePlayerInstructionTag(
+  tags: readonly PlayerInstructionTag[],
+  tag: PlayerInstructionTag,
+  checked: boolean,
+): PlayerInstructionTag[] {
+  if (!checked) return tags.filter((item) => item !== tag)
+  if (tags.includes(tag)) return [...tags]
+  const blocked = new Set<PlayerInstructionTag>(conflictingInstructionTags(tag))
+  return [...tags.filter((item) => !blocked.has(item)), tag]
+}
+
+/**
+ * Sanitizes arbitrary persisted tag input: unknown/legacy tags are ignored,
+ * duplicates collapse, conflicting pairs resolve deterministically (first
+ * entry of each conflict pair wins) and the result is in canonical order.
+ */
+export function resolvePlayerInstructionTags(tags: readonly unknown[]): PlayerInstructionTag[] {
+  const present = new Set<PlayerInstructionTag>()
+  for (const tag of tags) {
+    if (typeof tag === 'string' && (PLAYER_INSTRUCTION_TAGS as readonly string[]).includes(tag)) {
+      present.add(tag as PlayerInstructionTag)
+    }
+  }
+  for (const [winner, loser] of PLAYER_INSTRUCTION_CONFLICTS) {
+    if (present.has(winner) && present.has(loser)) present.delete(loser)
+  }
+  return PLAYER_INSTRUCTION_TAGS.filter((tag) => present.has(tag))
 }
 
 export interface PlayerInstruction {

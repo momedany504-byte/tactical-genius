@@ -93,6 +93,13 @@
   html[dir='rtl'] .text-right { text-align: left; }
 }
 
+/* Player label chips scale around their bottom centre so the anchor stays
+   pinned above the projected 3D token silhouette while staying compact. */
+.tg-token-label > * {
+  transform-origin: 50% 100%;
+  transform: scale(var(--tg-label-scale, 1));
+}
+
 /* ------------------------------------------------------------------ */
 /* Foundation screen atmosphere                                        */
 /* ------------------------------------------------------------------ */

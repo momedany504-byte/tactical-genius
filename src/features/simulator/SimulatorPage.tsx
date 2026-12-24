@@ -24,6 +24,7 @@ import { syncCurrentProjectToCloud } from '@/store/projectStore'
 import { SimulationTransport } from './SimulationTransport'
 import { SimulationSourceBadge } from './SimulationSourceBadge'
 import { runDurationSeconds, runFrameStartTimes, useSimulationPlayer } from './playback'
+import { useLanguage } from '@/services/localization'
 
 interface ScenarioItem { scenario: SimulationScenario; hasRun: boolean }
 const metricLabels: Record<string, string> = {
@@ -52,6 +53,7 @@ function scenarioSquad(scenario: SimulationScenario, side: TeamSide): Squad {
 
 export function SimulatorPage() {
   useDocumentTitle('Match Simulator')
+  const { t } = useLanguage()
   const scopeKey = useSyncExternalStore(subscribeLocalScope, getLocalScopeKey, getLocalScopeKey)
   // Every simulator read/write from this render stays pinned to the rendered account/guest scope.
   const scope = useMemo(() => scopeForKey(scopeKey), [scopeKey])
@@ -198,6 +200,17 @@ export function SimulatorPage() {
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Scenarios could not be compared.') } finally { setBusy(false) }
   }
   const [comparison, setComparison] = useState<{ name: string; result: ReturnType<typeof compareSimulationRuns> } | null>(null)
+  // Applying new player instructions in Studio must immediately invalidate a
+  // frozen preview so the next run reflects the live workspace.
+  const instructionSignature = useMemo(() => JSON.stringify((['home', 'away'] as const).map((teamSide) => workspace[teamSide].lineup.map((slot) => [slot.id, slot.playerId, slot.instruction]))), [workspace])
+  const previousInstructionSignature = useRef(instructionSignature)
+  useEffect(() => {
+    const previous = previousInstructionSignature.current
+    previousInstructionSignature.current = instructionSignature
+    if (previous === instructionSignature) return
+    setScenario(null); setRun(null)
+    setMessage('Player instructions updated. Run simulation to preview the new plan.')
+  }, [instructionSignature])
 
   return (
     <div className="mx-auto w-full max-w-[1240px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
@@ -246,7 +259,8 @@ export function SimulatorPage() {
                 <div className="grid grid-cols-2 gap-3"><label className="text-[11px] font-semibold text-ink-muted">Ball · length<input aria-label="Ball horizontal position percent" className="mt-2 w-full accent-turf-400" type="range" min={0} max={100} value={ballX} onChange={(event) => { setBallX(Number(event.target.value)); setScenario(null); setRun(null) }} /><span className="font-mono text-ink-subtle">{ballX}%</span></label><label className="text-[11px] font-semibold text-ink-muted">Ball · width<input aria-label="Ball vertical position percent" className="mt-2 w-full accent-turf-400" type="range" min={0} max={100} value={ballY} onChange={(event) => { setBallY(Number(event.target.value)); setScenario(null); setRun(null) }} /><span className="font-mono text-ink-subtle">{ballY}%</span></label></div>
                 <div className="grid grid-cols-2 gap-2 pt-1"><Button variant="secondary" onClick={() => void saveScenario()} disabled={busy || !name.trim()}>Save snapshot</Button><Button onClick={() => void runScenario()} disabled={busy || !name.trim() || !availability.home || !availability.away}>{busy ? 'Working…' : 'Run simulation'}</Button></div>
                 <p className="text-[11px] leading-4 text-ink-subtle">Assigned players: {availability.home} home · {availability.away} away. Both sides need at least one real lineup player.</p>
-                {message ? <p role="status" aria-live="polite" className="rounded-lg border border-line bg-canvas/50 p-2.5 text-[11.5px] leading-5 text-ink-muted">{message}</p> : null}
+                <p data-simulator-instruction-note="" className="text-[10.5px] leading-4 text-ink-subtle">{t('Player instruction edits affect new Auto Match Simulation runs; saved Studio keyframes are never overwritten.')}</p>
+                {message ? <p role="status" aria-live="polite" className="rounded-lg border border-line bg-canvas/50 p-2.5 text-[11.5px] leading-5 text-ink-muted">{t(message)}</p> : null}
                 {scenario ? <div className="flex flex-wrap gap-2"><Button variant="ghost" size="sm" onClick={exportScenario}>Export scenario JSON</Button><Button variant="ghost" size="sm" onClick={() => void duplicateScenario()}>Duplicate</Button><Button variant="ghost" size="sm" onClick={() => void removeScenario()}>Delete scenario</Button></div> : null}
                 <div className="border-t border-line pt-3"><div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>Import scenario JSON</Button><Button variant="ghost" size="sm" onClick={startFresh}>New snapshot</Button><input ref={fileRef} type="file" accept="application/json,.json" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importScenario(file) }} /></div></div>
               </div>

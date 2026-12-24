@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Select } from '@/components/ui/Select'
-import { PLAYER_DUTY_OPTIONS, PLAYER_INSTRUCTION_TAGS, PLAYER_INSTRUCTION_TAG_LABELS, TEAM_MENTALITY_OPTIONS, TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS, TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS } from '@/domain'
+import { PLAYER_DUTY_OPTIONS, PLAYER_INSTRUCTION_TAGS, PLAYER_INSTRUCTION_TAG_LABELS, TEAM_MENTALITY_OPTIONS, TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS, TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, createDefaultPlayerInstruction } from '@/domain'
+import { togglePlayerInstructionTag } from '@/domain/tactics'
 import type { LineupSlot, PlayerInstruction, TeamSide, TeamTactics } from '@/domain'
 import { useStudioStore } from '@/store'
 import { InstructionHelp } from './instructionHelp'
@@ -49,16 +50,34 @@ function PlayerInstructions({ slot, side }: { slot: LineupSlot; side: TeamSide }
   const [draft, setDraft] = useState<PlayerInstruction>(slot.instruction)
   const apply = useStudioStore((state) => state.setPlayerInstruction)
   return <form className="space-y-3" data-player-instructions={JSON.stringify(slot.instruction)} onSubmit={(event) => { event.preventDefault(); apply(side, slot.id, draft) }}>
-    <h2 className="text-[12px] font-semibold text-ink">{t('Player instructions')} · {slot.label}</h2>
+    <div className="flex items-start justify-between gap-2">
+      <h2 className="text-[12px] font-semibold text-ink">{t('Player instructions')} · {slot.label}</h2>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="shrink-0"
+        data-reset-player-instructions={slot.id}
+        title={t('Reset player instructions')}
+        onClick={() => {
+          const defaults = createDefaultPlayerInstruction()
+          setDraft(defaults)
+          apply(side, slot.id, defaults)
+        }}
+      >{t('Reset')}</Button>
+    </div>
     <fieldset><legend className="mb-2 text-[11px] text-ink-muted">{t('Player duty')}</legend><div className="grid grid-cols-3 gap-1.5">
       {PLAYER_DUTY_OPTIONS.map(({ value, label }) => <label key={value} className="flex min-w-0 items-center gap-0.5 rounded-lg border border-line px-1.5 text-[10.5px] text-ink-muted"><input type="radio" name={`duty-${slot.id}`} checked={draft.duty === value} onChange={() => setDraft({ ...draft, duty: value })} />{t(label)}<InstructionHelp instruction={value} /></label>)}
     </div></fieldset>
     <fieldset><legend className="mb-2 text-[11px] text-ink-muted">{t('Instruction tags')}</legend><div className="grid grid-cols-2 gap-2">
       {PLAYER_INSTRUCTION_TAGS.map((tag) => <label key={tag} className="flex min-w-0 items-start gap-1 text-[10.5px] text-ink-muted">
-        <input className="mt-0.5" type="checkbox" checked={draft.tags.includes(tag)} onChange={(event) => setDraft({ ...draft, tags: event.target.checked ? [...draft.tags, tag] : draft.tags.filter((item) => item !== tag) })} />
+        <input className="mt-0.5" type="checkbox" checked={draft.tags.includes(tag)} onChange={(event) => setDraft({ ...draft, tags: togglePlayerInstructionTag(draft.tags, tag, event.target.checked) })} />
         <span className="min-w-0 flex-1">{t(PLAYER_INSTRUCTION_TAG_LABELS[tag])}</span><InstructionHelp instruction={tag} />
       </label>)}
     </div></fieldset>
+    <p data-conflict-note="" className="text-[10.5px] leading-4 text-ink-subtle">{t('Conflicting instructions turn each other off automatically.')}</p>
+    <p data-keyframe-note="" className="rounded-lg border border-line/70 bg-canvas/40 p-2 text-[10.5px] leading-4 text-ink-subtle">{t('Changes apply to Auto Match Simulation runs. Saved Studio keyframes are not overwritten.')}</p>
+    <p data-format-note="" className="text-[10.5px] leading-4 text-ink-subtle">{t('Bilingual, format-aware instructions: 11-a-side, 7-a-side and 5-a-side futsal.')}</p>
     <label className="block text-[11px] text-ink-muted">{t('Player note')}<textarea aria-label={t('Player note')} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} maxLength={2000} className={TEXTAREA} /></label>
     <Button type="submit" data-apply-player-instructions="">{t('Apply player instructions')}</Button>
   </form>

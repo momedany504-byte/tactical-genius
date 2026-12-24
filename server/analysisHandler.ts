@@ -34,6 +34,8 @@ const FORMAT_TO_MATCH_FORMAT: Record<MatchFormatId, AnalysisMatchFormat> = {
   '5-a-side': '5v5-futsal',
 }
 const DUTIES = ['defend', 'support', 'attack'] as const
+/** Mirrors PLAYER_INSTRUCTION_TAGS (35 tags) so every tag reaches the analyst prompt. */
+const MAX_INSTRUCTION_TAGS = 35
 const FACT_UNITS = ['players', 'metres', 'degrees', 'count', 'ratio'] as const
 const EVIDENCE_KINDS = ['player', 'slot', 'drawing', 'fact', 'workspace'] as const
 
@@ -99,7 +101,7 @@ function validPlayer(value: unknown): boolean {
   if (!DUTIES.includes(value.duty as (typeof DUTIES)[number])) return false
   if (!unitNumber(value.x) || !unitNumber(value.y)) return false
   if (value.instructionTags !== undefined) {
-    if (!Array.isArray(value.instructionTags) || value.instructionTags.length > 16
+    if (!Array.isArray(value.instructionTags) || value.instructionTags.length > MAX_INSTRUCTION_TAGS
       || !value.instructionTags.every((tag) => textWithin(tag, 80))) return false
   }
   return optionalText(value.note, 2000)

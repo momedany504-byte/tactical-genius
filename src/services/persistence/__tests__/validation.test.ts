@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createInitialStudioState, activateFormat } from '@/store/studioState'
-import { migrateProject, parseProjectJson, validateProject } from '../validation'
+import { migrateProject, parseProjectJson, sanitizeLegacyScenarioInstructionTags, validateProject } from '../validation'
 import type { ProjectEnvelope } from '../project'
 import { IndexedDbAdapter } from '../indexedDb'
 import { storageErrorMessage } from '../project'
@@ -126,6 +126,40 @@ describe('project persistence boundary', () => {
     }))
     expect(() => validateProject(tooMany)).toThrow()
   })
+  it('sanitizes legacy, unknown and conflicting instruction tags when loading a project', () => {
+    const project = fixture()
+    const workspace = project.data.sessions[0]!.workspaces['11-a-side']!
+    workspace.home.lineup = Array.from({ length: 11 }, (_, index) => ({
+      id: `slot_${index}`, key: `gk_${index}`, label: index === 0 ? 'GK' : 'CM', position: index === 0 ? 'GK' : 'CM', x: 0.05, y: 0.5, playerId: null,
+      instruction: index === 0
+        ? { duty: 'defend', tags: ['removed-legacy-tag', 'stay-narrow', 'stay-wide', 'stay-wide', 'come-short'] as never, note: 'Keep shape' }
+        : { duty: 'support', tags: [], note: '' },
+    }))
+    expect(() => validateProject(structuredClone(project))).toThrow()
+    const loaded = migrateProject(structuredClone(project))
+    const slot = loaded.data.sessions[0]!.workspaces['11-a-side']!.home.lineup[0]!
+    expect(slot.instruction.tags).toEqual(['stay-wide', 'come-short'])
+    expect(slot.instruction.duty).toBe('defend')
+    expect(slot.instruction.note).toBe('Keep shape')
+    // The raw input passed by the caller is never mutated.
+    expect(workspace.home.lineup[0]!.instruction.tags).toContain('removed-legacy-tag')
+  })
+
+  it('sanitizes legacy, unknown and conflicting instruction tags in saved scenarios', () => {
+    const raw = {
+      workspace: {
+        home: { lineup: [{ instruction: { duty: 'support', tags: ['legacy-tag', 'press-aggressively', 'delay-press'], note: '' } }] },
+        away: { lineup: [{ instruction: { duty: 'attack', tags: ['come-short', 'shoot-more-often', 'shoot-more-often'], note: '' } }] },
+      },
+      participants: [{ instruction: { duty: 'support', tags: ['legacy-tag', 'delay-press', 'press-aggressively'], note: '' } }],
+    }
+    const sanitized = sanitizeLegacyScenarioInstructionTags(raw)
+    expect(sanitized.workspace.home.lineup[0]!.instruction.tags).toEqual(['press-aggressively'])
+    expect(sanitized.workspace.away.lineup[0]!.instruction.tags).toEqual(['come-short', 'shoot-more-often'])
+    expect(sanitized.participants[0]!.instruction.tags).toEqual(['press-aggressively'])
+    expect(raw.workspace.home.lineup[0]!.instruction.tags).toEqual(['legacy-tag', 'press-aggressively', 'delay-press'])
+  })
+
   it('fails clearly without IndexedDB and explains quota errors', async () => {
     await expect(new IndexedDbAdapter('tactical-genius-projects:test').load()).rejects.toThrow(/IndexedDB is unavailable/)
     expect(storageErrorMessage(new DOMException('Full', 'QuotaExceededError'))).toMatch(/storage is full/i)

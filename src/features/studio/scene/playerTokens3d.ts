@@ -27,6 +27,8 @@ import type {
  * tokens and turning a ground-plane drag back into slot coordinates.
  */
 
+/** World half-width of the figure silhouette (shoulders and head) in metres. */
+export const TOKEN_FIGURE_RADIUS = 0.45
 /** Height of the figure geometry above the surface in metres. */
 export const TOKEN_FIGURE_HEIGHT = 2.05
 /** World height of the floating DOM label chip anchor. */

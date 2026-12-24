@@ -178,6 +178,8 @@ export function PlayerTokens({
   const handleHoverEnd = (slotId: EntityId) =>
     setHoveredSlotId((current) => (current === slotId ? null : current))
 
+  const compactLabels = format === '11-a-side'
+
   return (
     <group>
       {team.lineup.map((slot) => {
@@ -196,7 +198,7 @@ export function PlayerTokens({
                   toneMapped={false}
                 />
               </mesh>
-              <EmptySlotLabel slot={slot} side={side} dimensions={dimensions} />
+              <EmptySlotLabel slot={slot} side={side} dimensions={dimensions} compact={compactLabels} />
             </group>
           )
         }
@@ -219,6 +221,7 @@ export function PlayerTokens({
             materials={materials}
             shadows={shadows}
             hitScale={hitScale}
+            compact={compactLabels}
             onPointerDown={handlePointerDown}
             onHoverStart={handleHoverStart}
               onHoverEnd={handleHoverEnd}
@@ -245,6 +248,7 @@ interface PlayerTokenProps {
   materials: TokenMaterials
   shadows: boolean
   hitScale: number
+  compact: boolean
   onPointerDown: (event: ThreeEvent<PointerEvent>, slotId: EntityId) => void
   onHoverStart: (slotId: EntityId) => void
   onHoverEnd: (slotId: EntityId) => void
@@ -266,6 +270,7 @@ function PlayerToken({
   materials,
   shadows,
   hitScale,
+  compact,
   onPointerDown,
   onHoverStart,
   onHoverEnd,
@@ -330,6 +335,7 @@ function PlayerToken({
         isCaptain={isCaptain}
         dimensions={dimensions}
         simulationPosition={simulationPosition}
+        compact={compact}
       />
     </>
   )

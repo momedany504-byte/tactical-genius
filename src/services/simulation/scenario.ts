@@ -1,7 +1,7 @@
 import { formationPointToGlobal, validatePitchConfiguration } from '@/domain'
 import type { SessionWorkspace, Squad } from '@/domain'
 import type { SimulationScenario, SimulationParameters } from '@/domain/simulation'
-import { validateScenarioShape } from '@/services/persistence/validation'
+import { sanitizeLegacyScenarioInstructionTags, validateScenarioShape } from '@/services/persistence/validation'
 
 export const DEFAULT_SIMULATION_PARAMETERS: SimulationParameters = { playerSpeed: 5.2, ballSpeed: 14, passInterval: 3, tackleRadius: 1.2 }
 type ScenarioOptions = Pick<SimulationScenario, 'id' | 'name' | 'createdAt' | 'ballStart' | 'possession' | 'duration' | 'tickSeconds' | 'seed'> & { parameters?: SimulationParameters }
@@ -57,8 +57,11 @@ export function validateSimulationScenario(scenario: SimulationScenario): void {
 }
 
 export function parseSimulationScenario(raw: unknown): SimulationScenario {
-  validateScenarioShape(raw)
-  const scenario = raw as SimulationScenario
+  // Saved scenarios from older builds may contain unknown or legacy tags;
+  // ignore those (and resolve stale conflicting pairs) before strict validation.
+  const sanitized = sanitizeLegacyScenarioInstructionTags(raw)
+  validateScenarioShape(sanitized)
+  const scenario = sanitized as SimulationScenario
   validateSimulationScenario(scenario)
   return structuredClone(scenario)
 }

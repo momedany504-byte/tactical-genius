@@ -1,4 +1,5 @@
 import type { PlayerLabelMode } from '@/domain'
+import { labelRectFromAnchor } from '@/lib/tokenLabelLayout'
 
 export type VideoLabelDirection = 'ltr' | 'rtl'
 
@@ -61,6 +62,14 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number):
   return '…'
 }
 
+/** Re-applies the live bottom-centre anchor inside exported frame pixels. */
+export function anchorVideoLabelRect(
+  rect: { left: number; top: number; width: number; height: number },
+  anchor: { x: number; y: number } | null,
+): { left: number; top: number; width: number; height: number } {
+  return anchor ? labelRectFromAnchor(anchor, { width: rect.width, height: rect.height }) : rect
+}
+
 /**
  * Reads the active DOM chips rendered over the WebGL canvas. This keeps the
  * export in sync with the workspace's Name / Number display setting and with
@@ -84,10 +93,23 @@ export function collectPlayerLabelSnapshots(
     if (host && host.style.visibility === 'hidden') continue
     const rect = element.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) continue
-    const left = (rect.left - canvasRect.left) * scaleX
-    const top = (rect.top - canvasRect.top) * scaleY
-    const width = rect.width * scaleX
-    const height = rect.height * scaleY
+    // The live overlay anchors the chip bottom-centre above the projected 3D
+    // token silhouette. Re-apply that exact anchor in the export snapshot so
+    // recorded video labels keep the same clearance from the player model.
+    let box = { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+    const anchorX = Number.parseFloat(host?.dataset.anchorX ?? '')
+    const anchorY = Number.parseFloat(host?.dataset.anchorY ?? '')
+    const origin = host?.offsetParent instanceof Element ? host.offsetParent.getBoundingClientRect() : null
+    if (host && Number.isFinite(anchorX) && Number.isFinite(anchorY) && origin) {
+      box = anchorVideoLabelRect(
+        { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        { x: origin.left + anchorX, y: origin.top + anchorY },
+      )
+    }
+    const left = (box.left - canvasRect.left) * scaleX
+    const top = (box.top - canvasRect.top) * scaleY
+    const width = box.width * scaleX
+    const height = box.height * scaleY
     if (left + width <= 0 || top + height <= 0 || left >= canvas.width || top >= canvas.height) continue
 
     const style = window.getComputedStyle(element)
@@ -100,7 +122,13 @@ export function collectPlayerLabelSnapshots(
     const number = shirtNumber ? `#${shirtNumber}` : mode === 'number' ? labelText : ''
     const badge = element.querySelector<HTMLElement>('[data-shirt-badge]')
     const badgeStyle = badge ? window.getComputedStyle(badge) : null
-    const computedFontSize = Number.parseFloat(style.fontSize) * scaleY
+    const declaredScale = Number.parseFloat(host?.dataset.labelScale ?? '')
+    const visualScale = Number.isFinite(declaredScale) && declaredScale > 0
+      ? declaredScale
+      : element.offsetWidth > 0
+        ? Math.min(1.5, Math.max(0.5, rect.width / element.offsetWidth))
+        : 1
+    const computedFontSize = Number.parseFloat(style.fontSize) * visualScale * scaleY
 
     snapshots.push({
       left,

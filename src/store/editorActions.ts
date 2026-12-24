@@ -5,10 +5,11 @@ import {
   EQUIPMENT_TYPES,
   MAX_EQUIPMENT,
   normalizeRotation,
-  PLAYER_DUTY_OPTIONS, PLAYER_INSTRUCTION_TAGS, TEAM_MENTALITY_OPTIONS, TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS, TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, getActiveWorkspace,
+  PLAYER_DUTY_OPTIONS, TEAM_MENTALITY_OPTIONS, TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS, TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, getActiveWorkspace,
 } from '@/domain'
 import type { EntityId, EquipmentType, NormalizedPoint, PlayerInstruction, SessionWorkspace, TeamSide, TeamTactics, TacticalDrawing, TrainingEquipmentItem } from '@/domain'
 import { defaultDrawingStyle, MAX_DRAWINGS, validDrawing } from '@/domain/drawing'
+import { resolvePlayerInstructionTags } from '@/domain/tactics'
 import type { DrawingInput, EditorTool } from '@/domain/drawing'
 import { createId, nowIso } from '@/lib/id'
 import { replaceActiveWorkspace } from './studioState'
@@ -199,13 +200,14 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
       set({ selectedEquipmentId: null })
     },
     setPlayerInstruction: (side, slotId, instruction) => {
-      if (!PLAYER_DUTY_OPTIONS.some((option) => option.value === instruction.duty) || instruction.note.length > 2000
-        || instruction.tags.some((tag) => !PLAYER_INSTRUCTION_TAGS.includes(tag))) return
+      if (!PLAYER_DUTY_OPTIONS.some((option) => option.value === instruction.duty) || instruction.note.length > 2000) return
+      // Unknown/legacy tags are ignored, duplicates collapse and conflicting pairs resolve deterministically.
+      const tags = resolvePlayerInstructionTags(Array.isArray(instruction.tags) ? instruction.tags : [])
       set((state) => {
         const workspace = getActiveWorkspace(state.session)
         const team = workspace[side]
         if (!team.lineup.some((slot) => slot.id === slotId && slot.playerId)) return state
-        const lineup = team.lineup.map((slot) => slot.id === slotId ? { ...slot, instruction: { ...instruction, tags: [...new Set(instruction.tags)] } } : slot)
+        const lineup = team.lineup.map((slot) => slot.id === slotId ? { ...slot, instruction: { ...instruction, tags } } : slot)
         return replaceActiveWorkspace(state, { ...workspace, [side]: { ...team, lineup } })
       })
     },
