@@ -16,10 +16,10 @@ try {
   await context.route('**/test-jitsi.js', (route) => route.fulfill({ contentType: 'application/javascript', body: `
     window.__jitsiSmoke = { created: 0, disposed: 0, options: null };
     window.JitsiMeetExternalAPI = class {
-      constructor(domain, options) { window.__jitsiSmoke.created++; window.__jitsiSmoke.options = { domain, options }; this.listeners = {}; setTimeout(() => this.listeners.videoConferenceJoined?.({}), 0); }
+      constructor(domain, options) { window.__jitsiSmoke.created++; window.__jitsiSmoke.options = { domain, options }; window.__jitsiSmoke.instance = this; this.listeners = {}; setTimeout(() => this.listeners.videoConferenceJoined?.({}), 0); }
       on(event, listener) { this.listeners[event] = listener; }
       off(event) { delete this.listeners[event]; }
-      executeCommand(command) { window.__jitsiSmoke.lastCommand = command; }
+      executeCommand(command, ...args) { window.__jitsiSmoke.lastCommand = command; (window.__jitsiSmoke.commands ||= []).push({ command, args }); }
       dispose() { window.__jitsiSmoke.disposed++; }
     };
   ` }))
@@ -43,13 +43,52 @@ try {
 
   await pages[0].getByRole('link', { name: 'Dashboard', exact: true }).click()
   await pages[0].getByRole('button', { name: 'Return to lecture', exact: true }).waitFor()
-  check(await pages[0].evaluate(() => window.__jitsiSmoke.created === 1 && window.__jitsiSmoke.disposed === 0), 'navigating away keeps the same Jitsi iframe mounted')
+  check(await pages[0].getByRole('button', { name: 'Leave', exact: true }).count() === 1, 'docked mini-player exposes a single Leave action')
+  check(await pages[0].getByRole('button', { name: 'Minimize', exact: true }).count() === 1, 'docked mini-player can minimize to a pill')
+  check(await pages[0].getByText('Room code', { exact: false }).count() === 0, 'docked mini-player hides room metadata')
+  const miniBox = await pages[0].locator('[data-live-lecture-mode="mini"]').boundingBox()
+  check(Boolean(miniBox) && miniBox.width <= 320 && miniBox.height <= 220, 'docked mini-player is compact (<= 320x220)')
+  await pages[0].getByRole('button', { name: 'Minimize', exact: true }).click()
+  check(await pages[0].locator('[data-live-lecture-mode="pill"]').count() === 1, 'Minimize collapses the docked player to a pill')
+  check(await pages[0].getByRole('button', { name: 'Expand', exact: true }).isVisible(), 'pill offers Expand')
+  check(await pages[0].getByRole('button', { name: 'Return to lecture', exact: true }).isVisible(), 'pill offers Return to lecture')
+  check(await pages[0].evaluate(() => window.__jitsiSmoke.created === 1 && window.__jitsiSmoke.disposed === 0), 'minimizing keeps the same Jitsi iframe mounted')
+  await pages[0].getByRole('button', { name: 'Expand', exact: true }).click()
   await pages[0].getByRole('button', { name: 'Return to lecture', exact: true }).click()
   await pages[0].waitForURL(/\/live-lecture\?live=/)
   await pages[0].getByRole('button', { name: 'Return to lecture', exact: true }).waitFor({ state: 'detached' })
-  await pages[0].getByRole('button', { name: 'Leave lecture', exact: true }).last().waitFor()
+  check(await pages[0].getByRole('button', { name: 'Leave', exact: true }).count() === 1, 'full Live Lecture exposes one Leave action')
+  check(await pages[0].getByRole('button', { name: 'Leave lecture', exact: true }).count() === 0, 'duplicate Leave lecture button is removed')
+  check(await pages[0].getByText('1 participant', { exact: false }).count() >= 1, 'participant count uses singular grammar')
   check(await pages[0].evaluate(() => window.__jitsiSmoke.created === 1 && window.__jitsiSmoke.disposed === 0), 'returning to Live Lecture preserves the same Jitsi iframe')
-  await pages[0].getByRole('button', { name: 'Leave lecture', exact: true }).click()
+  await pages[0].getByRole('button', { name: 'Focus Screen', exact: true }).click()
+  await pages[0].locator('[data-focus-screen="true"]').waitFor()
+  check(await pages[0].locator('[data-focus-screen="true"]').count() === 1, 'Focus Screen expands the stage')
+  check(await pages[0].evaluate(() => window.__jitsiSmoke.created === 1), 'Focus Screen keeps the same Jitsi iframe mounted')
+  check(await pages[0].getByRole('button', { name: 'Exit Fullscreen', exact: true }).isVisible(), 'Focus Screen offers a floating Exit Fullscreen control')
+  check(await pages[0].getByRole('button', { name: 'Leave', exact: true }).count() === 0, 'Focus Screen hides non-essential controls')
+  const focusBox = await pages[0].locator('[data-focus-screen="true"]').boundingBox()
+  const viewport = pages[0].viewportSize()
+  check(Boolean(focusBox) && Boolean(viewport) && focusBox.width === viewport.width && focusBox.height === viewport.height, 'focused stage fills 100vw x 100dvh')
+  check(await pages[0].evaluate(() => document.body.style.overflow === 'hidden'), 'Focus Screen locks page scrolling')
+  check(await pages[0].evaluate(() => (window.__jitsiSmoke.commands ?? []).some((entry) => entry.command === 'overwriteConfig' && entry.args?.[0]?.filmstrip?.disabled === true)), 'Focus Screen hides the Jitsi filmstrip')
+  await pages[0].getByRole('button', { name: 'Exit Fullscreen', exact: true }).click()
+  await pages[0].locator('[data-live-lecture-mode="page"]').waitFor()
+  check(await pages[0].evaluate(() => document.body.style.overflow !== 'hidden'), 'exiting Focus Screen restores page scrolling')
+  check(await pages[0].evaluate(() => (window.__jitsiSmoke.commands ?? []).some((entry) => entry.command === 'overwriteConfig' && entry.args?.[0]?.filmstrip?.disabled === false)), 'exiting Focus Screen restores the filmstrip')
+  const sharing = await pages[0].evaluate(() => {
+    const list = window.__jitsiSmoke.commands
+    const overwrites = () => list.filter((entry) => entry.command === 'overwriteConfig').length
+    const before = overwrites()
+    window.__jitsiSmoke.instance.listeners.contentSharingParticipantsChanged?.({ data: ['mock-sharer'] })
+    const hidden = overwrites() > before && list[list.length - 1]?.args?.[0]?.filmstrip?.disabled === true
+    window.__jitsiSmoke.instance.listeners.contentSharingParticipantsChanged?.({ data: [] })
+    const restored = list[list.length - 1]?.args?.[0]?.filmstrip?.disabled === false
+    return { hidden, restored }
+  })
+  check(sharing.hidden, 'an active screen share hides the filmstrip by default')
+  check(sharing.restored, 'the filmstrip returns when screen sharing ends')
+  await pages[0].getByRole('button', { name: 'Leave', exact: true }).click()
   await pages[0].getByRole('status').filter({ hasText: 'Lecture ended' }).waitFor()
   check(await pages[0].evaluate(() => window.__jitsiSmoke.disposed) === 1, 'explicit leave disposes the meeting once')
   await pages[1].close()

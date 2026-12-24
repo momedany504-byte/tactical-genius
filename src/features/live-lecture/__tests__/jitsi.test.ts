@@ -5,10 +5,13 @@ import {
   bindJitsiEvents,
   createJitsiOptions,
   DEFAULT_JITSI_DOMAIN,
+  filmstripOverwriteConfig,
   getOrCreateViewerId,
   jitsiRejoinUrl,
   jitsiRoomName,
   jitsiRoomUrl,
+  JITSI_EVENTS,
+  JITSI_FILMSTRIP_CONFIG,
   JITSI_TOOLBAR_BUTTONS,
   JITSI_VIEWER_ID_KEY,
   loadJitsiExternalApi,
@@ -125,9 +128,17 @@ describe('Jitsi IFrame configuration and events', () => {
     expect(options.height).toBe('100%')
     expect(options.configOverwrite.toolbarButtons).toEqual(JITSI_TOOLBAR_BUTTONS)
     expect(options.configOverwrite.toolbarButtons).not.toContain('chat')
+    expect(options.configOverwrite.toolbarButtons).not.toContain('tileview')
     expect(options.configOverwrite.enableAutomaticReconnect).toBe(true)
     expect(options.configOverwrite.prejoinConfig.enabled).toBe(false)
+    expect(options.configOverwrite.disableTileView).toBe(true)
+    expect(options.configOverwrite.tileView.disabled).toBe(true)
+    expect(options.configOverwrite.filmstrip).toEqual(JITSI_FILMSTRIP_CONFIG)
+    expect(options.configOverwrite.filmstrip.disableStageFilmstrip).toBe(true)
     expect(options.interfaceConfigOverwrite.SHOW_JITSI_WATERMARK).toBe(false)
+    expect(options.interfaceConfigOverwrite.SHOW_CHROME_EXTENSION_BANNER).toBe(false)
+    expect(options.interfaceConfigOverwrite.filmStripOnly).toBe(false)
+    expect(options.interfaceConfigOverwrite.AUTO_PIN_LATEST_SCREEN_SHARE).toBe('remote-only')
     const listeners = new Map<string, (payload?: JitsiEvent) => void>()
     const on = vi.fn((event: string, handler: (payload?: JitsiEvent) => void) => listeners.set(event, handler))
     const off = vi.fn((event: string) => listeners.delete(event))
@@ -139,6 +150,15 @@ describe('Jitsi IFrame configuration and events', () => {
     expect(handler).toHaveBeenCalledWith('videoConferenceJoined', {})
     cleanup(); cleanup()
     expect(off).toHaveBeenCalledTimes(registered) // all documented handlers are removed once
+    expect(JITSI_EVENTS).toContain('contentSharingParticipantsChanged')
+    expect(JITSI_EVENTS).toContain('screenSharingStatusChanged')
+  })
+
+  it('builds a reversible filmstrip overwrite for Focus and screen-share suppression', () => {
+    expect(filmstripOverwriteConfig(true)).toEqual({ filmstrip: { ...JITSI_FILMSTRIP_CONFIG, disabled: true } })
+    expect(filmstripOverwriteConfig(false)).toEqual({ filmstrip: { ...JITSI_FILMSTRIP_CONFIG, disabled: false } })
+    expect(filmstripOverwriteConfig(true).filmstrip.disableStageFilmstrip).toBe(true)
+    expect(filmstripOverwriteConfig(false).filmstrip.disabled).toBe(false)
   })
 })
 

@@ -92,4 +92,11 @@ describe('localization for Training Equipment and the Tactical Operations Room',
       'Public Jitsi rooms are open to anyone with the invite link.',
     ]) expectArabic(key)
   })
+
+  it('localizes the compact Live Lecture header, mini-player and Focus Screen controls', () => {
+    for (const key of [
+      'Focus Screen', 'Fullscreen', 'Exit Fullscreen', 'Lecture details', 'Leave',
+      'Minimize', 'Minimize to pill', 'Expand', 'Return', 'participant', 'Live',
+    ]) expectArabic(key)
+  })
 })

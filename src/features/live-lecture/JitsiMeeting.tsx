@@ -30,5 +30,5 @@ export function JitsiMeeting({ config, displayName, language, onApi, onEvent, on
     }).catch(() => { if (!cancelled) callbacks.current.onLoadError() })
     return () => { cancelled = true; dispose() }
   }, [config, displayName, language])
-  return <div ref={parent} className="h-full min-h-0 w-full touch-pan-y rounded-2xl bg-black [padding-bottom:env(safe-area-inset-bottom)]" data-testid="jitsi-meeting" />
+  return <div ref={parent} className="h-full min-h-0 w-full touch-pan-y bg-black" data-testid="jitsi-meeting" />
 }

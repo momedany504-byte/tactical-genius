@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Copy, ExternalLink, Radio } from 'lucide-react'
+import { ArrowUpRight, Copy, ExternalLink, LogOut, Maximize2, Minimize2, Radio, SlidersHorizontal } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { readCloudSession } from '@/services/cloud/client'
@@ -19,9 +19,12 @@ import {
 } from './protocol'
 import { JitsiMeeting } from './JitsiMeeting'
 import type { JitsiMeetingConfig, JitsiApi, JitsiEvent, JitsiEventName } from './jitsi'
-import { getOrCreateViewerId, jitsiRoomUrl, publicJitsiConfig, safeJitsiError } from './jitsi'
+import { filmstripOverwriteConfig, getOrCreateViewerId, jitsiRoomUrl, publicJitsiConfig, safeJitsiError } from './jitsi'
 
 const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-40'
+const barButton = 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface-raised/50 px-2 text-[11.5px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-surface-raised disabled:opacity-40'
+const ghostButton = 'inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-ink-muted transition-colors hover:bg-surface-raised hover:text-ink'
+
 type Status = 'connecting' | 'joined' | 'reconnecting' | 'failed' | 'ended'
 type TokenResponse = {
   provider: 'jaas' | 'self-hosted' | 'public'
@@ -30,6 +33,52 @@ type TokenResponse = {
   roomName: string
   token?: string
   endConferenceSupported?: boolean
+}
+type WebkitFullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => void }
+type WebkitFullscreenDocument = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void }
+type LockableOrientation = { lock?: (orientation: 'landscape') => Promise<void>; unlock?: () => void }
+
+/** Best-effort landscape lock for mobile browsers; desktop browsers reject it silently. */
+function lockLandscape() {
+  try {
+    const result = (window.screen?.orientation as LockableOrientation | undefined)?.lock?.('landscape')
+    if (result && typeof result.catch === 'function') void result.catch(() => { /* Unsupported by this browser. */ })
+  } catch { /* Unsupported browser: the CSS-fixed overlay still fills the viewport. */ }
+}
+
+function unlockLandscape() {
+  try { (window.screen?.orientation as LockableOrientation | undefined)?.unlock?.() } catch { /* Best effort only. */ }
+}
+
+function nativeFullscreenElement(): Element | null {
+  const doc = document as WebkitFullscreenDocument
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null
+}
+
+function exitNativeFullscreen() {
+  const doc = document as WebkitFullscreenDocument
+  try {
+    if (doc.fullscreenElement) {
+      const result = doc.exitFullscreen()
+      if (result && typeof result.catch === 'function') void result.catch(() => { /* Ignore: focus mode may use the CSS fallback. */ })
+    } else if (doc.webkitFullscreenElement) {
+      doc.webkitExitFullscreen?.()
+    }
+  } catch { /* Ignore: focus mode may be using the CSS fallback. */ }
+}
+
+/** Requests native fullscreen on the stage and leaves the CSS-fixed overlay in place on failure. */
+function requestStageFullscreen(element: HTMLElement | null) {
+  if (!element) return
+  const target = element as WebkitFullscreenElement
+  try {
+    if (typeof target.requestFullscreen === 'function') {
+      void target.requestFullscreen().then(() => lockLandscape()).catch(() => { /* CSS-fixed fallback stays active. */ })
+    } else if (typeof target.webkitRequestFullscreen === 'function') {
+      target.webkitRequestFullscreen()
+      lockLandscape()
+    }
+  } catch { /* CSS-fixed fallback stays active. */ }
 }
 
 function inviteLinkFor(roomId: string): string {
@@ -109,11 +158,20 @@ export function LiveLecturePage() {
   const [participantCount, setParticipantCount] = useState(1)
   const [endSupported, setEndSupported] = useState(false)
   const [meetingAttempt, setMeetingAttempt] = useState(0)
+  const [focusMode, setFocusMode] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [minimized, setMinimized] = useState(false)
   const abort = useRef<AbortController | null>(null)
   const lifecycle = useRef(0)
   const leavingRef = useRef(false)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const apiRef = useRef<JitsiApi | null>(null)
+  const screenShareCountRef = useRef(0)
+  const localScreenShareRef = useRef(false)
+  const filmstripHiddenRef = useRef(false)
   const lectureRoute = location.pathname === '/live-lecture'
   const validRoom = validRoomId(room)
+  const focusScreen = focusMode && lectureRoute && joined
 
   useEffect(() => () => { abort.current?.abort(); lifecycle.current += 1 }, [])
 
@@ -156,6 +214,61 @@ export function LiveLecturePage() {
     }
   }, [joined, room, host, name, meetingAttempt])
 
+  const applyFilmstripVisibility = useCallback((hide: boolean) => {
+    const current = apiRef.current
+    if (!current || filmstripHiddenRef.current === hide) return
+    filmstripHiddenRef.current = hide
+    try {
+      current.executeCommand('overwriteConfig', filmstripOverwriteConfig(hide))
+    } catch { /* An older Jitsi build may ignore this; the focused layout still fills the screen. */ }
+  }, [])
+
+  const exitFocusMode = useCallback(() => {
+    setFocusMode(false)
+    unlockLandscape()
+    exitNativeFullscreen()
+  }, [])
+
+  // Focus mode: hide page scroll, allow Escape to leave, and follow native fullscreen exits.
+  useEffect(() => {
+    if (!focusMode) return
+    const previousBodyOverflow = document.body.style.overflow
+    const previousRootOverflow = document.documentElement.style.overflow
+    document.body.style.overflow = 'hidden'
+    // iOS Safari needs the root locked as well for the CSS-fixed Fullscreen fallback.
+    document.documentElement.style.overflow = 'hidden'
+    const handleKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') exitFocusMode() }
+    const handleFullscreenChange = () => { if (!nativeFullscreenElement()) exitFocusMode() }
+    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
+      document.body.style.overflow = previousBodyOverflow
+      document.documentElement.style.overflow = previousRootOverflow
+      unlockLandscape()
+      exitNativeFullscreen()
+    }
+  }, [focusMode, exitFocusMode])
+
+  // Focus mode and the docked mini-player both hide the filmstrip; so does an active share.
+  useEffect(() => {
+    if (!api) return
+    applyFilmstripVisibility(!lectureRoute || focusScreen || screenShareCountRef.current > 0 || localScreenShareRef.current)
+  }, [api, lectureRoute, focusScreen, applyFilmstripVisibility])
+
+  function handleApi(next: JitsiApi | null) {
+    apiRef.current = next
+    if (!next) {
+      filmstripHiddenRef.current = false
+      screenShareCountRef.current = 0
+      localScreenShareRef.current = false
+    }
+    setApi(next)
+  }
+
   function startRoom() {
     const session = readCloudSession()
     if (!session) { setError('Sign in to host a live lecture.'); return }
@@ -180,6 +293,7 @@ export function LiveLecturePage() {
     setError('')
     setParticipants(new Map())
     setParticipantCount(1)
+    handleApi(null)
     setMeetingAttempt((value) => value + 1)
   }
 
@@ -203,6 +317,7 @@ export function LiveLecturePage() {
     setError('')
     setParticipants(new Map())
     setParticipantCount(1)
+    handleApi(null)
     setMeetingAttempt((value) => value + 1)
   }
 
@@ -213,24 +328,26 @@ export function LiveLecturePage() {
     setError('')
     setStatus('connecting')
     setConfig(null)
-    setApi(null)
+    handleApi(null)
     setMeetingAttempt((value) => value + 1)
   }
 
   function leave() {
     if (host && endSupported && !window.confirm(t('End this lecture for everyone?'))) return
     leavingRef.current = true
+    exitFocusMode()
     if (host && endSupported) {
       forgetPersistentRoomId(room.split('.')[0]!)
-      try { api?.executeCommand('endConference') } catch { /* local cleanup still proceeds */ }
+      try { (apiRef.current ?? api)?.executeCommand('endConference') } catch { /* local cleanup still proceeds */ }
     } else {
-      try { api?.executeCommand('hangup') } catch { /* local cleanup still proceeds */ }
+      try { (apiRef.current ?? api)?.executeCommand('hangup') } catch { /* local cleanup still proceeds */ }
     }
     setStatus('ended')
     setJoined(false)
-    setApi(null)
+    handleApi(null)
     setConfig(null)
     setError('')
+    setDetailsOpen(false)
   }
 
   async function copyInviteLink() {
@@ -251,12 +368,26 @@ export function LiveLecturePage() {
     }
   }
 
+  function returnToLecture() {
+    setMinimized(false)
+    navigate(`/live-lecture?live=${encodeURIComponent(room)}`)
+  }
+
+  function enterFocusMode() {
+    if (!lectureRoute || !joined || !config) return
+    setDetailsOpen(false)
+    setFocusMode(true)
+    lockLandscape()
+    requestStageFullscreen(stageRef.current)
+  }
+
   function handleEvent(event: JitsiEventName, payload?: JitsiEvent) {
     if (event === 'videoConferenceJoined') {
       leavingRef.current = false
       setStatus('joined')
       setError('')
     } else if (event === 'videoConferenceLeft' || event === 'readyToClose') {
+      exitFocusMode()
       if (leavingRef.current) {
         setStatus('ended')
         setJoined(false)
@@ -293,20 +424,115 @@ export function LiveLecturePage() {
         if (event === 'raiseHandUpdated' && typeof payload?.handRaised === 'boolean') next.set(id, { ...previous, handRaised: payload.handRaised })
         return next
       })
+    } else if (event === 'screenSharingStatusChanged') {
+      localScreenShareRef.current = payload?.on === true
+      applyFilmstripVisibility(!lectureRoute || focusScreen || screenShareCountRef.current > 0 || localScreenShareRef.current)
+    } else if (event === 'contentSharingParticipantsChanged') {
+      screenShareCountRef.current = Array.isArray(payload?.data) ? payload.data.length : 0
+      applyFilmstripVisibility(!lectureRoute || focusScreen || screenShareCountRef.current > 0 || localScreenShareRef.current)
     }
   }
 
+  // Navigating away or ending the call must never strand the fixed focus overlay.
+  // Adjust state during render (the supported React pattern) and let the focus
+  // effect cleanup above release native fullscreen, orientation lock and scroll.
+  if (focusMode && (!lectureRoute || !joined)) setFocusMode(false)
   if (!joined && !lectureRoute) return null
-  const shellClass = lectureRoute
-    ? 'relative z-auto min-w-0 bg-canvas pb-[env(safe-area-inset-bottom)] pt-3 touch-pan-y sm:pt-5'
-    : 'fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] end-3 z-[120] flex h-[min(78dvh,680px)] min-h-[380px] w-[min(94vw,520px)] flex-col rounded-2xl border border-line bg-canvas p-2 shadow-2xl touch-pan-y sm:end-5 sm:bottom-5 sm:p-3'
-  const meetingHeight = lectureRoute ? 'calc(100dvh - 220px)' : 'calc(min(78dvh, 680px) - 156px)'
-  const showRejoin = joined && (status === 'failed' || status === 'reconnecting')
 
-  return <section dir={language === 'ar' ? 'rtl' : 'ltr'} className={shellClass} aria-label={t('Live Lecture')}>
-    {!lectureRoute && <div className="mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"><strong>{t('Live Lecture')}</strong><div className="flex gap-2"><button className={button} onClick={() => navigate(`/live-lecture?live=${encodeURIComponent(room)}`)}>{t('Return to lecture')}</button><button className={`${button} text-red-200`} onClick={leave}>{t(host && endSupported ? 'End lecture' : 'Leave lecture')}</button></div></div>}
-    <main dir={language === 'ar' ? 'rtl' : 'ltr'} className={`space-y-3 touch-pan-y ${lectureRoute ? 'p-1 sm:p-2' : 'min-h-0 flex-1 overflow-y-auto p-1'}`}>
-      {lectureRoute && <PageHeader eyebrow="WORKSPACE · LIVE" title="Live Lecture" description="Share your tactical board with a live class." icon={Radio} meta={joined && status === 'joined' ? <span className="rounded-full border border-turf-400/30 px-3 py-1 text-xs font-bold text-turf-200">{t('LIVE · مباشر')}</span> : undefined}/>}
+  const miniMode = joined && !lectureRoute
+  const minimizedMini = miniMode && minimized
+  const statusLabel = t(status === 'joined' ? 'Connected' : status === 'reconnecting' ? 'Reconnecting…' : status === 'ended' ? 'Lecture ended' : status === 'failed' ? 'Connection failed' : 'Connecting…')
+  const statusDotClass = status === 'joined'
+    ? 'bg-turf-400 shadow-[0_0_0_3px_rgba(63,200,132,0.16)]'
+    : status === 'reconnecting'
+      ? 'bg-gold-300'
+      : status === 'failed' || status === 'ended'
+        ? 'bg-red-400'
+        : 'bg-ink-subtle'
+  const participantWord = t(participantCount === 1 ? 'participant' : 'participants')
+  const leaveLabel = host && endSupported ? t('End lecture') : t('Leave')
+  const showRejoin = joined && (status === 'failed' || status === 'reconnecting')
+  const shellClass = minimizedMini
+    ? 'fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] end-3 z-[120] touch-pan-y sm:bottom-5 sm:end-5'
+    : miniMode
+      ? 'fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] end-3 z-[120] w-[min(19rem,calc(100vw-1.5rem))] touch-pan-y rounded-2xl border border-line bg-canvas/95 p-1.5 shadow-2xl backdrop-blur-xl sm:bottom-5 sm:end-5'
+      : focusScreen
+        ? 'relative z-auto min-w-0 bg-canvas touch-pan-y'
+        : 'relative z-auto min-w-0 overflow-x-clip bg-canvas pb-[env(safe-area-inset-bottom)] touch-pan-y'
+  const mainClass = focusScreen
+    ? 'touch-pan-y p-0'
+    : lectureRoute
+      ? 'mx-auto w-full max-w-[1440px] space-y-2.5 touch-pan-y px-2 pb-4 pt-2 sm:space-y-3 sm:px-4 sm:pt-3 lg:px-6'
+      : 'flex min-h-0 flex-1 flex-col touch-pan-y p-0'
+  const stageClass = focusScreen
+    ? 'fixed inset-0 z-[200] flex h-[100dvh] w-screen min-h-0 flex-col overflow-hidden bg-black'
+    : lectureRoute
+      ? 'relative h-[calc(100dvh-12rem)] min-h-[300px] w-full touch-pan-y overflow-hidden rounded-2xl border border-line bg-black lg:h-[calc(100dvh-19rem)] lg:min-h-[420px]'
+      : 'relative mt-1.5 hidden h-40 w-full shrink-0 touch-pan-y overflow-hidden rounded-xl border border-line bg-black sm:block'
+
+  return <section
+    dir={language === 'ar' ? 'rtl' : 'ltr'}
+    className={shellClass}
+    aria-label={t('Live Lecture')}
+    data-live-lecture-mode={focusScreen ? 'focus' : miniMode ? (minimized ? 'pill' : 'mini') : 'page'}
+  >
+    {miniMode && minimized && (
+      <div className="flex items-center gap-2 rounded-full border border-line bg-canvas/95 py-1.5 ps-3 pe-1.5 shadow-2xl backdrop-blur-xl" data-live-pill="">
+        <span aria-hidden="true" className={`inline-block size-2 shrink-0 rounded-full ${statusDotClass}`} />
+        <span className="sr-only" role="status" aria-live="polite">{statusLabel}</span>
+        <span className="whitespace-nowrap text-[11.5px] font-semibold leading-none text-ink">
+          {t('Live')} <span className="text-turf-300" aria-hidden="true">•</span> {participantCount}
+        </span>
+        <button type="button" onClick={() => setMinimized(false)} aria-label={t('Expand')} className="inline-flex h-6 shrink-0 items-center rounded-full border border-line px-2 text-[11px] font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink">{t('Expand')}</button>
+        <button type="button" onClick={returnToLecture} aria-label={t('Return to lecture')} className="inline-flex h-6 shrink-0 items-center rounded-full border border-line px-2 text-[11px] font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink">{t('Return')}</button>
+      </div>
+    )}
+
+    {miniMode && !minimized && (
+      <div className="flex h-9 items-center gap-1.5" data-live-mini-header="">
+        <span aria-hidden="true" className={`inline-block size-2 shrink-0 rounded-full ${statusDotClass}`} />
+        <span className="sr-only" role="status" aria-live="polite">{statusLabel}</span>
+        <span className="inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap text-[11.5px] leading-none text-ink">
+          <strong className="font-semibold">{t('Live')}</strong>
+          <span className="text-ink-muted" aria-label={`${participantCount} ${participantWord}`}>· {participantCount}</span>
+        </span>
+        <span className="ms-auto flex shrink-0 items-center gap-0.5">
+          <button type="button" onClick={returnToLecture} aria-label={t('Return to lecture')} title={t('Return to lecture')} className={ghostButton}>
+            <ArrowUpRight className="size-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+            <span className="hidden text-[11px] font-medium sm:inline">{t('Return to lecture')}</span>
+          </button>
+          <button type="button" onClick={() => setMinimized(true)} aria-label={t('Minimize')} title={t('Minimize to pill')} className={ghostButton}>
+            <Minimize2 className="size-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+          </button>
+          <button type="button" onClick={leave} aria-label={t('Leave')} title={leaveLabel} className={`${ghostButton} text-red-200 hover:bg-red-400/10`}>
+            <LogOut className="size-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+            <span className="text-[11px] font-medium">{t('Leave')}</span>
+          </button>
+        </span>
+      </div>
+    )}
+
+    <main dir={language === 'ar' ? 'rtl' : 'ltr'} className={minimizedMini ? 'hidden' : mainClass}>
+      {lectureRoute && !focusScreen && (
+        <>
+          <PageHeader
+            className="hidden lg:block"
+            eyebrow="WORKSPACE · LIVE"
+            title="Live Lecture"
+            description="Share your tactical board with a live class."
+            icon={Radio}
+            meta={joined && status === 'joined' ? <span className="rounded-full border border-turf-400/30 px-3 py-1 text-xs font-bold text-turf-200">{t('LIVE · مباشر')}</span> : undefined}
+          />
+          <div className="flex min-w-0 items-center gap-2 lg:hidden">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface/80 text-turf-300">
+              <Radio className="size-4" strokeWidth={1.8} aria-hidden="true" />
+            </span>
+            <h1 className="truncate text-lg font-semibold leading-tight tracking-[-0.02em] text-ink">{t('Live Lecture')}</h1>
+            {joined && status === 'joined' && <span className="shrink-0 rounded-full border border-turf-400/30 px-2 py-0.5 text-[10px] font-bold text-turf-200">{t('LIVE · مباشر')}</span>}
+          </div>
+        </>
+      )}
+
       {!joined ? <Card className="mx-auto max-w-xl p-6">
         {status === 'ended' && <p role="status">{t('Lecture ended')}</p>}
         {!validRoom ? <>
@@ -338,50 +564,114 @@ export function LiveLecturePage() {
           </div>
         </>}
       </Card> : <>
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/60 p-3 text-sm">
-          <span aria-live="polite">{t(status === 'joined' ? 'Connected' : status === 'reconnecting' ? 'Reconnecting…' : status === 'ended' ? 'Lecture ended' : status === 'failed' ? 'Connection failed' : 'Connecting…')}</span>
-          <span className="text-ink-muted">· {participantCount} {t('participants')}</span>
-          {host && <span className="max-w-full truncate rounded-lg bg-canvas/50 px-2 py-1 font-mono text-[10px] text-ink-muted" title={t('Room code')}>{t('Room code')}: <bdi>{room}</bdi></span>}
-          {host && <button className={button} onClick={() => void copyInviteLink()}><Copy size={15} className="me-2 inline"/>{t('Copy Invite Link')}</button>}
-          {host && <button className={button} onClick={() => void copyRoomCode()}><Copy size={15} className="me-2 inline"/>{t('Copy Room Code')}</button>}
-          {host && <button className={button} aria-pressed={studioVisible} onClick={() => setStudioVisible((value) => !value)}>{t(studioVisible ? 'Hide Tactical Studio' : 'Show Tactical Studio')}</button>}
-          {showRejoin && <button className={`${button} border-turf-400/40 bg-turf-400/10 text-turf-100`} onClick={rejoinMeeting}>{t('Rejoin')}</button>}
-          <button className={`${button} ms-auto text-red-200`} onClick={leave}>{t(host && endSupported ? 'End lecture' : 'Leave lecture')}</button>
-        </div>
-        {config && <div className="relative min-h-[420px] w-full touch-pan-y" style={{ height: meetingHeight }}>
-          <a
-            href={jitsiRoomUrl(config)}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t('Open in New Tab')}
-            title={t('Open in New Tab')}
-            data-open-jitsi-new-tab=""
-            className="absolute end-2 top-2 z-20 inline-flex size-8 items-center justify-center rounded-lg border border-white/15 bg-canvas/80 text-ink-muted shadow-lg backdrop-blur-sm transition-colors hover:text-ink"
-          >
-            <ExternalLink className="size-4" strokeWidth={1.9} aria-hidden="true" />
-          </a>
-          <JitsiMeeting
-            key={`${room}:${meetingAttempt}`}
-            config={config}
-            displayName={host ? (sanitizeDisplayName(name) || 'Coach') : sanitizeDisplayName(name)}
-            language={language}
-            onApi={setApi}
-            onEvent={handleEvent}
-            onLoadError={() => { setStatus('failed'); setError('Jitsi API script failed to load. Check the configured provider and content security policy.') }}
-          />
-        </div>}
-        {status !== 'joined' && status !== 'ended' && <p role="status">{t(status === 'failed' ? 'Connection failed' : status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…')}</p>}
-        {config?.publicMode && <p className="text-xs text-amber-300">{t('Public Jitsi rooms are open to anyone with the invite link.')}</p>}
-        {host && <p className="text-xs text-ink-muted">{t('Live edits are temporary. Your saved workspace is restored when you leave.')}</p>}
-        {host && <div className={studioVisible && lectureRoute ? '' : 'sr-only'} aria-hidden={!studioVisible || !lectureRoute}><StudioPage embedded/></div>}
-        <section className="rounded-2xl border border-line bg-surface/70">
-          <p className="p-3 text-sm font-semibold">{t('Participants')} ({participantCount})</p>
-          <div className="flex flex-wrap gap-2 border-t border-line p-3">
-            {host && <span className="rounded-lg bg-surface-raised px-3 py-2 text-xs">{t('Coach')}</span>}
-            {[...participants].map(([id, person]) => <span key={id} className="rounded-lg bg-surface-raised px-3 py-2 text-xs"><bdi>{person.name}</bdi>{(person.microphoneMuted !== undefined || person.cameraMuted !== undefined || person.handRaised) && <span className="ms-2 text-ink-muted">{person.microphoneMuted ? t('Microphone off') : person.microphoneMuted === false ? t('Microphone on') : ''}{person.cameraMuted ? ` · ${t('Camera off')}` : person.cameraMuted === false ? ` · ${t('Camera on')}` : ''}{person.handRaised ? ` · ${t('Hand raised')}` : ''}</span>}</span>)}
+        {lectureRoute && !focusScreen && (
+          <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2 py-1 sm:gap-2 sm:px-3" data-live-action-bar="">
+            <span aria-hidden="true" className={`inline-block size-2 shrink-0 rounded-full ${statusDotClass}`} />
+            <span role="status" aria-live="polite" className="min-w-0 truncate text-[11.5px] font-medium text-ink-muted max-sm:sr-only">{statusLabel}</span>
+            <span className="shrink-0 whitespace-nowrap text-[11.5px] text-ink-muted">· {participantCount} {participantWord}</span>
+            {showRejoin && <button type="button" className={barButton} onClick={rejoinMeeting}>{t('Rejoin')}</button>}
+            <span className="ms-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+              {host && (
+                <button
+                  type="button"
+                  className={barButton}
+                  aria-expanded={detailsOpen}
+                  aria-controls="live-lecture-details"
+                  onClick={() => setDetailsOpen((value) => !value)}
+                  title={t('Lecture details')}
+                >
+                  <SlidersHorizontal className="size-3.5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+                  <span className="sr-only sm:not-sr-only">{t('Lecture details')}</span>
+                </button>
+              )}
+              <button type="button" className={barButton} onClick={enterFocusMode} disabled={!config} aria-label={t('Focus Screen')}>
+                <Maximize2 className="size-3.5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+                <span className="hidden min-[390px]:inline">{t('Focus Screen')}</span>
+              </button>
+              <button type="button" className={`${barButton} border-red-400/25 text-red-200 hover:border-red-400/50 hover:bg-red-400/10`} onClick={leave}>
+                <LogOut className="size-3.5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+                <span>{leaveLabel}</span>
+              </button>
+            </span>
           </div>
-        </section>
+        )}
+
+        {lectureRoute && host && !focusScreen && detailsOpen && (
+          <div id="live-lecture-details" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface/60 p-2">
+            <span className="max-w-full truncate rounded-lg bg-canvas/60 px-2 py-1 font-mono text-[10px] text-ink-muted" title={t('Room code')}>{t('Room code')}: <bdi>{room}</bdi></span>
+            <button type="button" className={barButton} onClick={() => void copyInviteLink()}><Copy className="size-3.5 shrink-0" strokeWidth={1.9} aria-hidden="true"/>{t('Copy Invite Link')}</button>
+            <button type="button" className={barButton} onClick={() => void copyRoomCode()}><Copy className="size-3.5 shrink-0" strokeWidth={1.9} aria-hidden="true"/>{t('Copy Room Code')}</button>
+            <button type="button" className={barButton} aria-pressed={studioVisible} onClick={() => setStudioVisible((value) => !value)}>{t(studioVisible ? 'Hide Tactical Studio' : 'Show Tactical Studio')}</button>
+          </div>
+        )}
+
+        {lectureRoute && !config && (
+          <div className="flex h-[calc(100dvh-12rem)] min-h-[300px] w-full items-center justify-center rounded-2xl border border-line bg-surface/40 text-sm text-ink-muted lg:h-[calc(100dvh-19rem)] lg:min-h-[420px]">
+            {t(status === 'failed' ? 'Connection failed' : status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…')}
+          </div>
+        )}
+
+        {config && (
+          <div
+            key="live-stage"
+            ref={stageRef}
+            data-live-stage=""
+            data-focus-screen={focusScreen ? 'true' : undefined}
+            className={stageClass}
+          >
+            {!focusScreen && (
+              <a
+                href={jitsiRoomUrl(config)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t('Open in New Tab')}
+                title={t('Open in New Tab')}
+                data-open-jitsi-new-tab=""
+                className="absolute end-2 top-2 z-20 inline-flex size-8 items-center justify-center rounded-lg border border-white/15 bg-canvas/80 text-ink-muted shadow-lg backdrop-blur-sm transition-colors hover:text-ink"
+              >
+                <ExternalLink className="size-4" strokeWidth={1.9} aria-hidden="true" />
+              </a>
+            )}
+            <JitsiMeeting
+              key={`${room}:${meetingAttempt}`}
+              config={config}
+              displayName={host ? (sanitizeDisplayName(name) || 'Coach') : sanitizeDisplayName(name)}
+              language={language}
+              onApi={handleApi}
+              onEvent={handleEvent}
+              onLoadError={() => { setStatus('failed'); setError('Jitsi API script failed to load. Check the configured provider and content security policy.') }}
+            />
+            {focusScreen && (
+              <button
+                type="button"
+                onClick={exitFocusMode}
+                className="absolute z-30 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-canvas/85 px-3 py-2 text-xs font-semibold text-ink shadow-2xl backdrop-blur-md transition-colors hover:bg-canvas"
+                style={{ top: 'max(0.75rem, env(safe-area-inset-top))', insetInlineEnd: 'max(0.75rem, env(safe-area-inset-right))' }}
+              >
+                <Minimize2 className="size-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+                {t('Exit Fullscreen')}
+              </button>
+            )}
+          </div>
+        )}
+
+        {lectureRoute && (
+          <div className={focusScreen ? 'hidden' : 'space-y-2.5 sm:space-y-3'}>
+            {status !== 'joined' && status !== 'ended' && <p className="text-xs text-ink-muted" role="status">{t(status === 'failed' ? 'Connection failed' : status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…')}</p>}
+            {config?.publicMode && <p className="text-xs text-amber-300">{t('Public Jitsi rooms are open to anyone with the invite link.')}</p>}
+            {host && <p className="text-xs text-ink-muted">{t('Live edits are temporary. Your saved workspace is restored when you leave.')}</p>}
+            {host && <div className={studioVisible ? '' : 'sr-only'} aria-hidden={!studioVisible}><StudioPage embedded/></div>}
+            <section className="rounded-2xl border border-line bg-surface/70">
+              <p className="p-3 text-sm font-semibold">{t('Participants')} ({participantCount})</p>
+              <div className="flex flex-wrap gap-2 border-t border-line p-3">
+                {host && <span className="rounded-lg bg-surface-raised px-3 py-2 text-xs">{t('Coach')}</span>}
+                {[...participants].map(([id, person]) => <span key={id} className="rounded-lg bg-surface-raised px-3 py-2 text-xs"><bdi>{person.name}</bdi>{(person.microphoneMuted !== undefined || person.cameraMuted !== undefined || person.handRaised) && <span className="ms-2 text-ink-muted">{person.microphoneMuted ? t('Microphone off') : person.microphoneMuted === false ? t('Microphone on') : ''}{person.cameraMuted ? ` · ${t('Camera off')}` : person.cameraMuted === false ? ` · ${t('Camera on')}` : ''}{person.handRaised ? ` · ${t('Hand raised')}` : ''}</span>}</span>)}
+              </div>
+            </section>
+          </div>
+        )}
       </>}
+
       {error && <p role="alert" className="text-sm text-amber-300">{t(error)}</p>}
     </main>
   </section>

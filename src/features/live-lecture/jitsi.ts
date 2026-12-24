@@ -19,6 +19,12 @@ export interface JitsiExternalApiOptions {
 }
 export type JitsiExternalApiConstructor = new (domain: string, options: JitsiExternalApiOptions) => JitsiApi
 
+export interface JitsiFilmstripConfig {
+  disabled?: boolean
+  disableStageFilmstrip?: boolean
+  disableTopPanel?: boolean
+}
+
 export interface JitsiConfigOverwrite {
   prejoinConfig: { enabled: boolean }
   startWithAudioMuted: boolean
@@ -31,6 +37,10 @@ export interface JitsiConfigOverwrite {
   hideConferenceTimer: boolean
   hideParticipantsStats: boolean
   disableInviteFunctions: boolean
+  /** Keep the stage layout by default instead of tile view. */
+  disableTileView: boolean
+  tileView: { disabled: boolean }
+  filmstrip: JitsiFilmstripConfig
 }
 
 export interface JitsiClientEnvironment {
@@ -152,6 +162,18 @@ export function jitsiRoomUrl(config: Pick<JitsiMeetingConfig, 'domain' | 'roomNa
 
 export const jitsiRejoinUrl = jitsiRoomUrl
 
+/**
+ * Filmstrip defaults shared with the runtime "hide filmstrip" command: the stage
+ * layout keeps one large tile, and no extra stage filmstrip/top panel competes
+ * with a screen share.
+ */
+export const JITSI_FILMSTRIP_CONFIG: JitsiFilmstripConfig = { disabled: false, disableStageFilmstrip: true, disableTopPanel: true }
+
+/** Partial config for Jitsi's `overwriteConfig` command, used for Focus/mini filmstrip suppression. */
+export function filmstripOverwriteConfig(hidden: boolean): { filmstrip: JitsiConfigOverwrite['filmstrip'] } {
+  return { filmstrip: { ...JITSI_FILMSTRIP_CONFIG, disabled: hidden } }
+}
+
 export function createJitsiOptions(input: { roomName: string; parentNode: HTMLElement; token?: string; displayName: string; language: 'ar' | 'en'; onload: () => void }): JitsiExternalApiOptions {
   return {
     roomName: input.roomName, parentNode: input.parentNode, width: '100%', height: '100%', ...(input.token ? { jwt: input.token } : {}), lang: input.language,
@@ -168,6 +190,11 @@ export function createJitsiOptions(input: { roomName: string; parentNode: HTMLEl
       hideConferenceTimer: true,
       hideParticipantsStats: true,
       disableInviteFunctions: true,
+      // Viewers default to the stage/focus layout: tile view never auto-enables and
+      // the filmstrip leaves no empty stage strip when a screen share is active.
+      disableTileView: true,
+      tileView: { disabled: true },
+      filmstrip: JITSI_FILMSTRIP_CONFIG,
     },
     interfaceConfigOverwrite: {
       SHOW_JITSI_WATERMARK: false,
@@ -177,13 +204,16 @@ export function createJitsiOptions(input: { roomName: string; parentNode: HTMLEl
       HIDE_INVITE_MORE_HEADER: true,
       TOOLBAR_ALWAYS_VISIBLE: false,
       MOBILE_APP_PROMO: false,
-      DEFAULT_BACKGROUND: '#07100c',
+      SHOW_CHROME_EXTENSION_BANNER: false,
+      filmStripOnly: false,
+      AUTO_PIN_LATEST_SCREEN_SHARE: 'remote-only',
+      DEFAULT_BACKGROUND: '#000000',
     },
     onload: input.onload,
   }
 }
 
-export const JITSI_EVENTS = ['videoConferenceJoined', 'videoConferenceLeft', 'readyToClose', 'videoConferenceFailed', 'errorOccurred', 'connectionInterrupted', 'connectionRestored', 'participantJoined', 'participantLeft', 'participantRoleChanged', 'raiseHandUpdated', 'audioMuteStatusChanged', 'videoMuteStatusChanged', 'screenSharingStatusChanged'] as const
+export const JITSI_EVENTS = ['videoConferenceJoined', 'videoConferenceLeft', 'readyToClose', 'videoConferenceFailed', 'errorOccurred', 'connectionInterrupted', 'connectionRestored', 'participantJoined', 'participantLeft', 'participantRoleChanged', 'raiseHandUpdated', 'audioMuteStatusChanged', 'videoMuteStatusChanged', 'screenSharingStatusChanged', 'contentSharingParticipantsChanged', 'filmstripDisplayChanged', 'tileViewChanged'] as const
 export type JitsiEventName = typeof JITSI_EVENTS[number]
 export function bindJitsiEvents(api: JitsiApi, onEvent: (event: JitsiEventName, payload?: JitsiEvent) => void): () => void {
   const handlers = JITSI_EVENTS.map((event) => {

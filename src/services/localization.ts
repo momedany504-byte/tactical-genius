@@ -499,3 +499,18 @@ Object.assign(messages, {
   'Too many requests for now. Please wait a moment and try again.': 'طلبات كثيرة جداً حالياً. يُرجى الانتظار قليلاً ثم المحاولة مرة أخرى.',
   'The analysis response could not be read. Please try again.': 'تعذّرت قراءة نتيجة التحليل. يُرجى المحاولة مرة أخرى.',
 })
+
+Object.assign(messages, {
+  // Live Lecture compact header, docked mini-player and Focus Screen mode.
+  'Focus Screen': 'تركيز الشاشة',
+  'Fullscreen': 'ملء الشاشة',
+  'Exit Fullscreen': 'الخروج من ملء الشاشة',
+  'Lecture details': 'تفاصيل المحاضرة',
+  'Leave': 'مغادرة',
+  'Minimize': 'تصغير',
+  'Minimize to pill': 'التصغير إلى شارة عائمة',
+  'Expand': 'توسيع',
+  'Return': 'عودة',
+  'participant': 'مشارك',
+  'Live': 'مباشر',
+})
