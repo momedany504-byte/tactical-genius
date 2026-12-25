@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_ANALYSIS_TEXT,
   TACTICAL_ANALYSIS_SCHEMA_VERSION,
   isAnalysisJobStatus,
   validateTacticalAnalysisOutput,
@@ -41,7 +42,7 @@ describe('tactical analysis output schema (v2)', () => {
     expect(() => validateTacticalAnalysisOutput(blank)).toThrow(/executive_summary/)
   })
 
-  it('requires every Principles of Play field across the three phases', () => {
+  it('fills missing or empty Principles of Play fields with safe defaults', () => {
     const expected: Record<string, string[]> = {
       in_possession: ['width', 'depth', 'support_and_triangles', 'penetration', 'gk_build_up_role'],
       out_of_possession: ['compactness', 'cover_and_balance', 'pressing_traps', 'rest_defense'],
@@ -52,27 +53,64 @@ describe('tactical analysis output schema (v2)', () => {
         const raw = clone()
         const principles = raw.principles_of_play as Record<string, Record<string, unknown>>
         delete principles[phase]![key]
-        expect(() => validateTacticalAnalysisOutput(raw), `missing ${phase}.${key}`).toThrow()
+        const missing = validateTacticalAnalysisOutput(raw).principles_of_play as unknown as Record<string, Record<string, unknown>>
+        expect(missing[phase]![key], `missing ${phase}.${key}`).toBe(DEFAULT_ANALYSIS_TEXT)
+
         const empty = clone()
         const emptyPrinciples = empty.principles_of_play as Record<string, Record<string, unknown>>
         emptyPrinciples[phase]![key] = ''
-        expect(() => validateTacticalAnalysisOutput(empty), `empty ${phase}.${key}`).toThrow()
+        const blank = validateTacticalAnalysisOutput(empty).principles_of_play as unknown as Record<string, Record<string, unknown>>
+        expect(blank[phase]![key], `empty ${phase}.${key}`).toBe(DEFAULT_ANALYSIS_TEXT)
       }
+    }
+
+    // A wholly missing phase is also normalized field by field.
+    for (const phase of Object.keys(expected)) {
+      const raw = clone()
+      const principles = raw.principles_of_play as Record<string, unknown>
+      delete principles[phase]
+      const validated = validateTacticalAnalysisOutput(raw).principles_of_play as unknown as Record<string, Record<string, string>>
+      for (const key of expected[phase]!) expect(validated[phase]![key]).toBe(DEFAULT_ANALYSIS_TEXT)
     }
   })
 
-  it('rejects lists with missing or empty item fields', () => {
+  it('fills missing or empty list-item text fields instead of rejecting the analysis', () => {
     const raw = clone()
     raw.strengths = [{ title: 'Only a title', detail: 'detail', exploitable_zone: '' }]
-    expect(() => validateTacticalAnalysisOutput(raw)).toThrow(/exploitable_zone/)
+    const validatedStrength = validateTacticalAnalysisOutput(raw)
+    expect(validatedStrength.strengths[0]?.exploitable_zone).toBe(DEFAULT_ANALYSIS_TEXT)
+    expect(validatedStrength.strengths[0]?.title).toBe('Only a title')
 
+    const missingField = clone()
+    missingField.weaknesses_and_gaps = [{ title: 'Missing detail and zone' }]
+    const validatedWeakness = validateTacticalAnalysisOutput(missingField)
+    expect(validatedWeakness.weaknesses_and_gaps[0]).toEqual({
+      title: 'Missing detail and zone',
+      detail: DEFAULT_ANALYSIS_TEXT,
+      vulnerability_zone: DEFAULT_ANALYSIS_TEXT,
+    })
+
+    const badSolution = clone()
+    badSolution.actionable_tactical_solutions = [{ problem: 'p', solution: 's', expected_outcome: 5 }]
+    expect(validateTacticalAnalysisOutput(badSolution).actionable_tactical_solutions[0]).toEqual({
+      problem: 'p',
+      solution: 's',
+      expected_outcome: DEFAULT_ANALYSIS_TEXT,
+    })
+  })
+
+  it('rejects malformed required list containers', () => {
     const notArray = clone()
     notArray.weaknesses_and_gaps = { title: 'x' }
     expect(() => validateTacticalAnalysisOutput(notArray)).toThrow(/array/)
 
-    const badSolution = clone()
-    badSolution.actionable_tactical_solutions = [{ problem: 'p', solution: 's', expected_outcome: 5 }]
-    expect(() => validateTacticalAnalysisOutput(badSolution)).toThrow(/expected_outcome/)
+    const nonObjectItem = clone()
+    nonObjectItem.strengths = ['not an object']
+    expect(() => validateTacticalAnalysisOutput(nonObjectItem)).toThrow(/must be an object/)
+
+    const badMovementContainer = clone()
+    badMovementContainer.player_by_player_movements = 'not an array'
+    expect(() => validateTacticalAnalysisOutput(badMovementContainer)).toThrow(/player_by_player_movements must be an array/)
   })
 
   it('filters malformed player_by_player_movements entries while keeping valid ones', () => {

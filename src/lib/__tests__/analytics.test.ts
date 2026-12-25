@@ -43,7 +43,7 @@ function fakeBrowser() {
 }
 
 function dataLayerOf(window: AnalyticsWindow): unknown[][] {
-  return (window.dataLayer ?? []) as unknown[][]
+  return (window.dataLayer ?? []).map((entry) => Array.from(entry as ArrayLike<unknown>))
 }
 
 function lastEvent(window: AnalyticsWindow): unknown[] {
@@ -104,6 +104,22 @@ describe('Google Analytics 4 configuration', () => {
 })
 
 describe('Google Analytics 4 runtime', () => {
+  it('queues classic Arguments objects so gtag.js processes config and event commands', () => {
+    const { window, document } = fakeBrowser()
+    const analytics = createAnalytics({ measurementId: 'G-ABC123DEF4', window, document, origin: 'https://app.test' })
+    analytics.initialize()
+    analytics.trackEvent('open_studio', { source: 'landing_hero' })
+
+    const layer = window.dataLayer ?? []
+    expect(layer).toHaveLength(3)
+    for (const entry of layer) {
+      expect(Array.isArray(entry)).toBe(false)
+      expect(Object.prototype.toString.call(entry)).toBe('[object Arguments]')
+    }
+    expect(window.gtag?.toString()).not.toContain('=>')
+    expect(dataLayerOf(window).map((entry) => entry[0])).toEqual(['js', 'config', 'event'])
+  })
+
   it('loads gtag.js asynchronously once with privacy-safe config', () => {
     const { window, document, appended } = fakeBrowser()
     const analytics = createAnalytics({ measurementId: 'G-ABC123DEF4', window, document, origin: 'https://app.tacticalgenius.test' })

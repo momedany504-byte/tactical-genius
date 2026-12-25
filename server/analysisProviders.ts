@@ -216,45 +216,242 @@ function isRecordValue(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Groq's on-demand `gpt-oss-120b` tier rejects oversized requests with HTTP
+ * 413. Keep the serialized user payload comfortably below that ceiling; the
+ * system prompt and the provider's completion budget are accounted for
+ * separately by the model's token-per-minute limit.
+ */
+export const GROQ_MAX_PAYLOAD_CHARS = 24_000
+/** Raw keyframes are huge and duplicate the compact `simulationSummary`. Sample them for Groq. */
+export const GROQ_MAX_SIMULATION_FRAMES = 8
+
+function serializedLength(value: unknown): number {
+  try {
+    return JSON.stringify(value)?.length ?? 0
+  } catch {
+    return 0
+  }
+}
+
+function simulationContainers(payload: Record<string, unknown>): Record<string, unknown>[] {
+  const containers: Record<string, unknown>[] = []
+  if (isRecordValue(payload.workspace) && isRecordValue(payload.workspace.simulation)) {
+    containers.push(payload.workspace.simulation)
+  }
+  if (isRecordValue(payload.simulation)) containers.push(payload.simulation)
+  return containers
+}
+
+function maxSimulationFrameCount(payload: Record<string, unknown>): number {
+  let count = 0
+  for (const container of simulationContainers(payload)) {
+    if (Array.isArray(container.frames)) count = Math.max(count, container.frames.length)
+  }
+  return count
+}
+
+function evenlySpacedFrames(frames: readonly unknown[], maxFrames: number): unknown[] {
+  if (maxFrames <= 1) return [frames[0]]
+  const sampled: unknown[] = []
+  for (let index = 0; index < maxFrames; index += 1) {
+    const sourceIndex = Math.round((index * (frames.length - 1)) / (maxFrames - 1))
+    sampled.push(frames[sourceIndex])
+  }
+  return sampled
+}
+
+/** Downsamples every simulation timeline in place and records the reduction for the model. */
+function downsampleSimulation(
+  payload: Record<string, unknown>,
+  maxFrames: number,
+): { before: number; after: number } {
+  let before = 0
+  let after = 0
+  for (const container of simulationContainers(payload)) {
+    if (!Array.isArray(container.frames) || container.frames.length <= maxFrames) continue
+    const original = container.frames.length
+    const sampled = evenlySpacedFrames(container.frames, maxFrames)
+    container.frames = sampled
+    container.downsampledFromFrameCount = original
+    before = Math.max(before, original)
+    after = Math.max(after, sampled.length)
+  }
+  return { before, after }
+}
+
+/** Drops raw keyframes when even a one-frame sample would not fit. */
+function removeSimulationFrames(payload: Record<string, unknown>): boolean {
+  let removed = false
+  const removeFrom = (owner: Record<string, unknown>): void => {
+    if (!isRecordValue(owner.simulation)) return
+    if ('frames' in owner.simulation) {
+      delete owner.simulation.frames
+      removed = true
+    }
+    if (!Object.keys(owner.simulation).length) delete owner.simulation
+  }
+  if (isRecordValue(payload.workspace)) removeFrom(payload.workspace)
+  removeFrom(payload)
+  return removed
+}
+
+/** Removes duplicated evidence objects from facts; the fact id, label and metric stay intact. */
+function stripFactEvidence(payload: Record<string, unknown>): boolean {
+  if (!Array.isArray(payload.facts)) return false
+  let changed = false
+  payload.facts = payload.facts.map((item) => {
+    if (!isRecordValue(item) || !('evidence' in item)) return item
+    const { evidence: _evidence, ...fact } = item
+    changed = true
+    return fact
+  })
+  return changed
+}
+
+/** Keeps only the tactical geometry and labels of drawings, dropping presentational metadata. */
+function simplifyWorkspaceDrawings(payload: Record<string, unknown>): boolean {
+  if (!isRecordValue(payload.workspace) || !Array.isArray(payload.workspace.drawings)) return false
+  let changed = false
+  payload.workspace.drawings = payload.workspace.drawings.map((item) => {
+    if (!isRecordValue(item)) return item
+    const simplified: Record<string, unknown> = {}
+    for (const key of ['id', 'kind', 'points', 'label', 'team']) {
+      if (item[key] !== undefined) simplified[key] = item[key]
+    }
+    if (Object.keys(simplified).length !== Object.keys(item).length) changed = true
+    return simplified
+  })
+  return changed
+}
+
+function clipLongStrings(value: unknown, maxLength: number): boolean {
+  let changed = false
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (let index = 0; index < node.length; index += 1) {
+        const item: unknown = node[index]
+        if (typeof item === 'string' && item.length > maxLength) {
+          node[index] = `${item.slice(0, maxLength)}…`
+          changed = true
+        } else if (item && typeof item === 'object') {
+          visit(item)
+        }
+      }
+      return
+    }
+    if (!isRecordValue(node)) return
+    for (const [key, item] of Object.entries(node)) {
+      if (typeof item === 'string' && item.length > maxLength) {
+        node[key] = `${item.slice(0, maxLength)}…`
+        changed = true
+      } else if (item && typeof item === 'object') {
+        visit(item)
+      }
+    }
+  }
+  visit(value)
+  return changed
+}
+
+/**
  * Groq's on-demand gpt-oss-120b tier has a tight tokens-per-minute ceiling.
  * The analysis payload repeats the same coaching facts several times: the
  * full team setups in `workspace` duplicate the derived `teams` block, and
  * `workspace.equipment` duplicates `equipment`. Remove only that redundancy
  * and presentational metadata; every player, formation, instruction, team
- * tactic, drawing and fact stays in the message.
+ * tactic, drawing and fact stays in the message. When the serialized payload
+ * is still over Groq's request-size limit, raw simulation keyframes are
+ * evenly downsampled (and, as a last resort, further optional data is
+ * reduced) until the message fits.
  */
 export function compactAnalysisPayload(value: unknown): unknown {
-  if (!isRecordValue(value) || !isRecordValue(value.workspace) || !isRecordValue(value.teams)) return value
+  if (!isRecordValue(value)) return value
+  const hasWorkspace = isRecordValue(value.workspace)
+  const hasTeams = isRecordValue(value.teams)
+  if (!hasWorkspace && !hasTeams) return value
   const compact = structuredClone(value)
-  const workspace = compact.workspace as Record<string, unknown>
-  const teams = compact.teams as Record<string, unknown>
+  const notes: string[] = []
   delete compact.sessionId
   delete compact.organizationId
   delete compact.liveBroadcast
   delete compact.vip
-  delete workspace.display
-  delete workspace.ball
-  delete workspace.equipment // duplicated by the top-level equipment list
-  if (isRecordValue(workspace.pitch)) {
-    const pitch = workspace.pitch
-    delete pitch.markings // the prompt asks for dimensions, which remain
-    delete pitch.standard
-  }
-  for (const side of ['home', 'away'] as const) {
-    const team = workspace[side]
-    if (isRecordValue(team) && isRecordValue(teams[side])) {
-      const summary = teams[side] as Record<string, unknown>
-      // `teams` already carries every assigned player with their exact
-      // coordinates, role, duty and instructions. Keep the team-level tactics
-      // and captain/bench facts alongside it before dropping the duplicate
-      // workspace team object (which also repeats the whole lineup).
-      if (summary.tactics === undefined && team.tactics !== undefined) summary.tactics = team.tactics
-      if (summary.captainId === undefined && team.captainId !== undefined) summary.captainId = team.captainId
-      if (summary.benchPlayerIds === undefined && team.benchPlayerIds !== undefined) summary.benchPlayerIds = team.benchPlayerIds
+
+  if (hasWorkspace && hasTeams) {
+    const workspace = compact.workspace as Record<string, unknown>
+    const teams = compact.teams as Record<string, unknown>
+    delete workspace.display
+    delete workspace.ball
+    delete workspace.equipment // duplicated by the top-level equipment list
+    if (isRecordValue(workspace.pitch)) {
+      const pitch = workspace.pitch
+      delete pitch.markings // the prompt asks for dimensions, which remain
+      delete pitch.standard
     }
-    delete workspace[side]
+    for (const side of ['home', 'away'] as const) {
+      const team = workspace[side]
+      if (isRecordValue(team) && isRecordValue(teams[side])) {
+        const summary = teams[side] as Record<string, unknown>
+        // `teams` already carries every assigned player with their exact
+        // coordinates, role, duty and instructions. Keep the team-level tactics
+        // and captain/bench facts alongside it before dropping the duplicate
+        // workspace team object (which also repeats the whole lineup).
+        if (summary.tactics === undefined && team.tactics !== undefined) summary.tactics = team.tactics
+        if (summary.captainId === undefined && team.captainId !== undefined) summary.captainId = team.captainId
+        if (summary.benchPlayerIds === undefined && team.benchPlayerIds !== undefined) summary.benchPlayerIds = team.benchPlayerIds
+      }
+      delete workspace[side]
+    }
+    notes.push('Team lineups, formations and tactics are in teams.home and teams.away (including tactics, captainId and benchPlayerIds). workspace keeps the format, pitch dimensions and drawings.')
   }
-  compact.compactPayloadNote = 'Team lineups, formations and tactics are in teams.home and teams.away (including tactics, captainId and benchPlayerIds). workspace keeps the format, pitch dimensions and drawings.'
+
+  // Raw keyframes duplicate the smaller simulationSummary. Always cap them for
+  // Groq, then keep reducing only while the serialized message is over budget.
+  const originalFrames = maxSimulationFrameCount(compact)
+  if (originalFrames > GROQ_MAX_SIMULATION_FRAMES) {
+    const sampled = downsampleSimulation(compact, GROQ_MAX_SIMULATION_FRAMES)
+    notes.push(`Simulation keyframes were downsampled from ${sampled.before} to ${sampled.after} evenly spaced frames.`)
+  }
+
+  if (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS && stripFactEvidence(compact)) {
+    notes.push('Fact evidence arrays were omitted to reduce size; every fact id, label and value is retained.')
+  }
+
+  while (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS) {
+    const currentFrames = maxSimulationFrameCount(compact)
+    if (currentFrames <= 1) break
+    const nextFrames = Math.max(1, Math.floor(currentFrames / 2))
+    const sampled = downsampleSimulation(compact, nextFrames)
+    notes.push(`Simulation keyframes were further downsampled from ${sampled.before} to ${sampled.after} frames to fit Groq's request-size limit.`)
+  }
+  if (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS && removeSimulationFrames(compact)) {
+    notes.push('Raw simulation keyframes were omitted to fit Groq\'s request-size limit; simulationSummary is retained.')
+  }
+  if (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS && simplifyWorkspaceDrawings(compact)) {
+    notes.push('Drawing colour/creation metadata was omitted to reduce size; drawing geometry and labels are retained.')
+  }
+  if (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS && clipLongStrings(compact, 600)) {
+    notes.push('Very long text fields were clipped at 600 characters to fit Groq\'s request-size limit.')
+  }
+  if (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS && Array.isArray(compact.facts)) {
+    const facts = compact.facts
+    let trimmed = 0
+    while (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS && facts.length > 0) {
+      facts.pop()
+      trimmed += 1
+    }
+    if (trimmed > 0) notes.push(`${trimmed} lower-priority facts were omitted to fit Groq's request-size limit; core team and player facts are retained.`)
+  }
+
+  if (notes.length) {
+    compact.compactPayloadNote = notes.join(' ')
+    // The explanatory note is itself part of the message: if it pushed the
+    // payload over budget, trim lower-priority facts once more or omit it.
+    if (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS && Array.isArray(compact.facts)) {
+      const facts = compact.facts
+      while (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS && facts.length > 0) facts.pop()
+    }
+    if (serializedLength(compact) > GROQ_MAX_PAYLOAD_CHARS) delete compact.compactPayloadNote
+  }
   return compact
 }
 
@@ -357,10 +554,97 @@ function stripTrailingCommas(text: string): string {
   return output
 }
 
+/** Escapes literal newlines/tabs/control characters inside JSON string literals. */
+function escapeRawControlCharacters(text: string): string {
+  let output = ''
+  let inString = false
+  let escaped = false
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!
+    const code = char.charCodeAt(0)
+    if (!inString) {
+      if (char === '"') inString = true
+      output += char
+      continue
+    }
+    if (escaped) {
+      output += char
+      escaped = false
+      continue
+    }
+    if (char === '\\') {
+      output += char
+      escaped = true
+      continue
+    }
+    if (char === '"') {
+      inString = false
+      output += char
+      continue
+    }
+    if (code < 0x20) {
+      if (char === '\n') output += '\\n'
+      else if (char === '\r') output += '\\r'
+      else if (char === '\t') output += '\\t'
+      else output += `\\u${code.toString(16).padStart(4, '0')}`
+      continue
+    }
+    output += char
+  }
+  return output
+}
+
+/** Removes JavaScript-style comments that some model outputs add to JSON. */
+function stripJsonComments(text: string): string {
+  let output = ''
+  let inString = false
+  let escaped = false
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!
+    if (inString) {
+      output += char
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') {
+      inString = true
+      output += char
+      continue
+    }
+    if (char === '/' && text[index + 1] === '/') {
+      index += 2
+      while (index < text.length && text[index] !== '\n' && text[index] !== '\r') index += 1
+      if (index < text.length) output += text[index]
+      continue
+    }
+    if (char === '/' && text[index + 1] === '*') {
+      index += 2
+      while (index < text.length && !(text[index] === '*' && text[index + 1] === '/')) index += 1
+      index += 1
+      output += ' '
+      continue
+    }
+    output += char
+  }
+  return output
+}
+
 function parseJsonObjectCandidate(candidate: string): Record<string, unknown> | undefined {
   const trimmed = candidate.trim()
   if (!trimmed) return undefined
-  for (const variant of [trimmed, stripTrailingCommas(trimmed)]) {
+  const withoutComments = stripJsonComments(trimmed)
+  const bases = withoutComments === trimmed ? [trimmed] : [trimmed, withoutComments]
+  const variants = new Set<string>()
+  for (const base of bases) {
+    const withoutTrailingCommas = stripTrailingCommas(base)
+    for (const form of [base, withoutTrailingCommas]) {
+      variants.add(form)
+      variants.add(escapeRawControlCharacters(form))
+    }
+  }
+  for (const variant of variants) {
     try {
       let parsed: unknown = JSON.parse(variant)
       if (typeof parsed === 'string') {
@@ -411,30 +695,47 @@ function jsonObjectCandidates(text: string): string[] {
   return [...candidates]
 }
 
-function parseJsonObjectFromText(text: string): Record<string, unknown> | undefined {
+function parseJsonObjectsFromText(text: string): Record<string, unknown>[] {
+  const objects: Record<string, unknown>[] = []
+  const seen = new Set<string>()
   for (const candidate of jsonObjectCandidates(text)) {
     const parsed = parseJsonObjectCandidate(candidate)
-    if (parsed) return parsed
+    if (!parsed) continue
+    const key = JSON.stringify(parsed)
+    if (seen.has(key)) continue
+    seen.add(key)
+    objects.push(parsed)
   }
-  return undefined
+  return objects
 }
 
 /**
  * Parses the JSON object from a provider message, tolerating reasoning blocks
  * (including an unclosed ` thinking`), markdown fences (closed or unclosed),
- * surrounding prose, BOMs, trailing commas and prose braces before the real
- * outermost `{...}` object.
+ * surrounding prose, BOMs, trailing commas, JavaScript comments, literal
+ * control characters in strings and prose braces before the real outermost
+ * `{...}` object.
  */
-export function extractJsonObject(text: string): unknown {
+export function extractJsonObjects(text: string): unknown[] {
   const stripped = text.replace(/^\uFEFF/, '')
   const { cleaned, unclosedReasoning } = stripReasoningBlocks(stripped)
-  const parsed = parseJsonObjectFromText(cleaned)
-  if (parsed) return parsed
+  const objects = parseJsonObjectsFromText(cleaned)
+  const seen = new Set(objects.map((object) => JSON.stringify(object)))
   if (unclosedReasoning !== null) {
-    const recovered = parseJsonObjectFromText(unclosedReasoning)
-    if (recovered) return recovered
+    for (const recovered of parseJsonObjectsFromText(unclosedReasoning)) {
+      const key = JSON.stringify(recovered)
+      if (seen.has(key)) continue
+      seen.add(key)
+      objects.push(recovered)
+    }
   }
+  if (objects.length) return objects
   throw new Error('The provider response did not contain a JSON object.')
+}
+
+/** Returns the first JSON object found in a provider message. */
+export function extractJsonObject(text: string): unknown {
+  return extractJsonObjects(text)[0]
 }
 
 function messageContent(payload: unknown): string {
@@ -739,6 +1040,23 @@ function finishReason(payload: unknown): string {
   return isRecordValue(first) && typeof first.finish_reason === 'string' ? first.finish_reason : ''
 }
 
+/**
+ * Tries every JSON object recovered from a model message, not just the first
+ * brace pair: surrounding prose can contain its own valid (but irrelevant)
+ * object before the real analysis payload.
+ */
+function validatedAnalysisFromContent(content: string): TacticalAnalysisOutput {
+  let lastError: unknown
+  for (const candidate of extractJsonObjects(content)) {
+    try {
+      return validateTacticalAnalysisOutput(coerceArrayFields(candidate))
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError ?? new Error('The provider response did not contain a JSON object.')
+}
+
 /** Honour a short Retry-After, but never stall a retry for more than two seconds. */
 function geminiRetryDelayMs(headers: Headers): number {
   const raw = headers.get('retry-after')
@@ -835,18 +1153,36 @@ export async function requestProviderAnalysis(
       throw new ProviderRequestError(provider.name, 'Provider returned a non-JSON response.')
     }
   }
+  if (typeof payload === 'string') {
+    try {
+      payload = extractJsonObject(payload)
+    } catch {
+      logInvalidProviderOutput(provider, 'JSON', rawBody)
+      throw new ProviderRequestError(provider.name, 'Provider returned a non-JSON response.')
+    }
+  }
   const stopReason = finishReason(payload)
 
   let content: string
   try {
     content = messageContent(payload)
   } catch (error) {
-    logInvalidProviderOutput(provider, 'message', rawBody, error)
-    throw new ProviderRequestError(provider.name, error instanceof Error ? error.message : 'Provider returned an unexpected response shape.')
+    // Some OpenAI-compatible gateways occasionally return the analysis object
+    // directly (possibly fenced) instead of wrapping it in `choices`. Treat a
+    // payload that already looks like the analysis as its own message content.
+    if (
+      isRecordValue(payload) &&
+      ('executive_summary' in payload || 'principles_of_play' in payload || 'strengths' in payload)
+    ) {
+      content = rawBody
+    } else {
+      logInvalidProviderOutput(provider, 'message', rawBody, error)
+      throw new ProviderRequestError(provider.name, error instanceof Error ? error.message : 'Provider returned an unexpected response shape.')
+    }
   }
 
   try {
-    return validateTacticalAnalysisOutput(coerceArrayFields(extractJsonObject(content)))
+    return validatedAnalysisFromContent(content)
   } catch (error) {
     if (stopReason === 'length') {
       logInvalidProviderOutput(provider, 'truncated', content, error)

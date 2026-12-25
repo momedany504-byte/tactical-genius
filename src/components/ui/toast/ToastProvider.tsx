@@ -33,11 +33,11 @@ const TONE_ICON_STYLES: Record<ToastTone, string> = {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastRecord[]>([])
+  const toastsRef = useRef<ToastRecord[]>([])
   const nextIdRef = useRef(0)
   const timersRef = useRef(new Map<number, number>())
 
-  const dismiss = useCallback((id: number) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id))
+  const clearToastTimer = useCallback((id: number) => {
     const timer = timersRef.current.get(id)
     if (timer !== undefined) {
       window.clearTimeout(timer)
@@ -45,21 +45,44 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const dismiss = useCallback((id: number) => {
+    const current = toastsRef.current
+    const next = current.filter((toast) => toast.id !== id)
+    if (next.length !== current.length) {
+      toastsRef.current = next
+      setToasts(next)
+    }
+    clearToastTimer(id)
+  }, [clearToastTimer])
+
   const notify = useCallback(
     (input: ToastOptions | string) => {
       const options: ToastOptions = typeof input === 'string' ? { message: input } : input
+      const tone = options.tone ?? 'success'
+      const durationMs = options.durationMs ?? DEFAULT_DURATION_MS
+      const current = toastsRef.current
+      const duplicate = current.find((toast) => toast.message === options.message && toast.tone === tone)
+      if (duplicate) {
+        // Refresh the active notification instead of stacking an identical one.
+        clearToastTimer(duplicate.id)
+        timersRef.current.set(duplicate.id, window.setTimeout(() => dismiss(duplicate.id), durationMs))
+        return
+      }
+
       nextIdRef.current += 1
       const id = nextIdRef.current
       const record: ToastRecord = {
         id,
         message: options.message,
-        tone: options.tone ?? 'success',
+        tone,
       }
-      setToasts((current) => [...current.slice(-1), record])
-      const timer = window.setTimeout(() => dismiss(id), options.durationMs ?? DEFAULT_DURATION_MS)
-      timersRef.current.set(id, timer)
+      for (const dropped of current.slice(0, -1)) clearToastTimer(dropped.id)
+      const next = [...current.slice(-1), record]
+      toastsRef.current = next
+      setToasts(next)
+      timersRef.current.set(id, window.setTimeout(() => dismiss(id), durationMs))
     },
-    [dismiss],
+    [clearToastTimer, dismiss],
   )
 
   useEffect(() => {
@@ -67,6 +90,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     return () => {
       timers.forEach((timer) => window.clearTimeout(timer))
       timers.clear()
+      toastsRef.current = []
     }
   }, [])
 

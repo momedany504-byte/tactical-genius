@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeQueuedResult, makeTacticalOutput } from '@/test/analysisFixture'
+import { DEFAULT_ANALYSIS_TEXT } from '@/domain/analysisQueue'
 import { validateQueuedAnalysisResult } from '../validation'
 
 describe('queued analysis result validation', () => {
@@ -16,10 +17,18 @@ describe('queued analysis result validation', () => {
     expect(() => validateQueuedAnalysisResult({ ...makeQueuedResult(), createdAt: 'not-a-date' })).toThrow(/creation date/)
   })
 
-  it('validates the nested tactical result strictly', () => {
+  it('normalizes a blank subordinate transition field in the nested tactical result', () => {
     const broken = makeTacticalOutput()
     broken.strengths = []
     ;(broken.principles_of_play.transitions as { defense_to_attack: string }).defense_to_attack = ''
-    expect(() => validateQueuedAnalysisResult({ ...makeQueuedResult(), result: broken })).toThrow(/defense_to_attack/)
+    const validated = validateQueuedAnalysisResult({ ...makeQueuedResult(), result: broken })
+    expect(validated.result.principles_of_play.transitions.defense_to_attack).toBe(DEFAULT_ANALYSIS_TEXT)
+    expect(validated.result.strengths).toEqual([])
+  })
+
+  it('still rejects a nested result missing a required top-level section', () => {
+    const broken = makeTacticalOutput()
+    delete (broken as unknown as Record<string, unknown>).principles_of_play
+    expect(() => validateQueuedAnalysisResult({ ...makeQueuedResult(), result: broken })).toThrow(/principles_of_play/)
   })
 })

@@ -23,10 +23,9 @@ import { setLanguage, useLanguage } from '@/services/localization'
 
 /**
  * The hero headline and primary CTA are intentionally bilingual pairs instead
- * of catalog keys: the secondary language line is always shown, so it must
- * stay in its own language while the Arabic UI is active. Do not add these
- * exact strings to the localization catalog — `LocalizedContent` would then
- * translate the alternate line into a duplicate.
+ * of catalog keys: only the active language's pair is rendered, so the hero
+ * shows a single language at a time. Do not add these exact strings to the
+ * localization catalog — `LocalizedContent` would translate them.
  */
 const HERO_COPY = {
   en: { headline: 'See the game before it happens.', cta: 'Open Studio' },
@@ -243,8 +242,6 @@ export function LandingPage() {
   useDocumentTitle()
 
   const copy = HERO_COPY[language]
-  const alternateLanguage = language === 'en' ? 'ar' : 'en'
-  const alternate = HERO_COPY[alternateLanguage]
 
   const toggleLanguage = () => {
     const next = language === 'en' ? 'ar' : 'en'
@@ -340,13 +337,6 @@ export function LandingPage() {
               >
                 {copy.headline}
               </h1>
-              <p
-                lang={alternateLanguage}
-                dir={alternateLanguage === 'ar' ? 'rtl' : 'ltr'}
-                className="mt-3 max-w-[22ch] text-balance text-[1.35rem] font-semibold leading-snug tracking-[-0.02em] text-turf-200/80 sm:text-[1.65rem]"
-              >
-                {alternate.headline}
-              </p>
 
               <p className="mt-5 max-w-xl text-pretty text-[14px] leading-7 text-ink-muted sm:text-[15px]">
                 {t('Turn your tactical idea into a living 3D plan. Build it, rehearse it frame by frame, and present it live — all from one coaching workspace.')}

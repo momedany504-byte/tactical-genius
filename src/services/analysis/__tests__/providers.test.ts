@@ -3,12 +3,15 @@ import {
   ANALYSIS_TEMPERATURE,
   CLOUDFLARE_MAX_TOKENS,
   FINAL_FALLBACK_PROVIDER,
+  GROQ_MAX_PAYLOAD_CHARS,
+  GROQ_MAX_SIMULATION_FRAMES,
   PRIMARY_PROVIDER_ORDER,
   PROVIDER_TIMEOUT_MS,
   ProviderRequestError,
   buildProviderRegistry,
   compactAnalysisPayload,
   extractJsonObject,
+  extractJsonObjects,
   orderProvidersForRequest,
   orderedProviderRegistry,
   providerRotationIndex,
@@ -17,6 +20,7 @@ import {
 } from '../../../../server/analysisProviders'
 import type { ProviderDefinition, ProviderEnvironment } from '../../../../server/analysisProviders'
 import { makeTacticalOutput } from '@/test/analysisFixture'
+import { DEFAULT_ANALYSIS_TEXT } from '@/domain/analysisQueue'
 
 const FULL_ENV: ProviderEnvironment = {
   GEMINI_API_KEY: 'gemini-key',
@@ -365,6 +369,153 @@ describe('provider HTTP adapter', () => {
     ], geminiFetcher as unknown as typeof fetch)
     const geminiBody = JSON.parse(String((geminiFetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { messages: Array<{ content: string }> }
     expect(geminiBody.messages[1]!.content).toBe(before)
+  })
+
+  it('downsamples a 61-frame simulation for Groq so the request stays under its size limit', async () => {
+    const frames = Array.from({ length: 61 }, (_, frameIndex) => ({
+      id: `frame-${frameIndex}`,
+      players: Array.from({ length: 22 }, (_, playerIndex) => ({
+        id: `player-${playerIndex}`,
+        x: Math.round((0.1 + playerIndex * 0.03) * 100) / 100,
+        y: Math.round((0.2 + (playerIndex % 7) * 0.08) * 100) / 100,
+      })),
+      ball: { x: frameIndex / 100, y: frameIndex / 100 },
+    }))
+    const payload = {
+      schemaVersion: 1,
+      sessionId: 'session-internal',
+      organizationId: 'org-internal',
+      language: 'en',
+      mode: 'match-tactic',
+      format: '11-a-side',
+      matchFormat: '11v11',
+      workspace: {
+        format: '11-a-side',
+        pitch: { standard: 'official', dimensions: { length: 105, width: 68 }, markings: { lineWidth: 0.12 } },
+        display: { playerLabelMode: 'name-and-number' },
+        ball: { x: 0.5, y: 0.5 },
+        simulation: { frames },
+        drawings: [{ id: 'zone-1', kind: 'pressing-zone', points: [{ x: 0.4, y: 0.4 }], style: { color: '#ff0000' }, createdAt: '2026-01-01T00:00:00.000Z' }],
+        home: { name: 'Home FC', formationName: '4-4-2', tactics: { mentality: 'positive', notes: 'Press high' }, captainId: 'player-1', benchPlayerIds: ['player-2'], lineup: [] },
+        away: { name: 'Away FC', formationName: '4-3-3', tactics: { mentality: 'cautious' }, lineup: [] },
+        equipment: [{ id: 'cone-1', type: 'cone', x: 0.2, y: 0.2 }],
+      },
+      teams: {
+        home: {
+          name: 'Home FC',
+          formation: '4-4-2',
+          players: Array.from({ length: 11 }, (_, index) => ({
+            id: `player-${index}`, name: `Home Player ${index}`, number: index + 1, role: 'Midfielder', position: 'CM', slot: 'CM', duty: 'support', x: 0.5, y: 0.5,
+          })),
+        },
+        away: {
+          name: 'Away FC',
+          formation: '4-3-3',
+          players: Array.from({ length: 11 }, (_, index) => ({
+            id: `away-${index}`, name: `Away Player ${index}`, number: index + 1, role: 'Defender', position: 'CB', slot: 'CB', duty: 'defend', x: 0.4, y: 0.4,
+          })),
+        },
+      },
+      facts: [{ id: 'fact-1', label: 'Home width', value: 52, unit: 'metres', evidence: [{ kind: 'player', id: 'player-1', label: 'Home Player 0' }] }],
+      equipment: [{ id: 'cone-1', type: 'cone', x: 0.2, y: 0.2 }],
+    }
+    const before = JSON.stringify(payload)
+    expect(before.length).toBeGreaterThan(GROQ_MAX_PAYLOAD_CHARS)
+
+    const compact = compactAnalysisPayload(structuredClone(payload)) as typeof payload
+    const compactedJson = JSON.stringify(compact)
+    expect(compactedJson.length).toBeLessThanOrEqual(GROQ_MAX_PAYLOAD_CHARS)
+    expect(compactedJson.length).toBeLessThan(before.length)
+    const simulation = compact.workspace.simulation as { frames: unknown[]; downsampledFromFrameCount?: number }
+    expect(simulation.frames.length).toBeGreaterThan(0)
+    expect(simulation.frames.length).toBeLessThanOrEqual(GROQ_MAX_SIMULATION_FRAMES)
+    expect(simulation.downsampledFromFrameCount).toBe(61)
+    // The sample always keeps the opening and closing keyframes.
+    expect(simulation.frames[0]).toEqual(frames[0])
+    expect(simulation.frames.at(-1)).toEqual(frames[60])
+    // Player and fact facts remain; only the oversized frame blob is reduced.
+    expect(compact.teams.home.players).toEqual(payload.teams.home.players)
+    expect(compact.teams.away.players).toEqual(payload.teams.away.players)
+    expect(compact.facts).toEqual(payload.facts)
+    expect(compactedJson).toContain('downsampled')
+
+    const fetcher = vi.fn(async () => chatResponse(JSON.stringify(makeTacticalOutput())))
+    await requestProviderAnalysis(provider({ name: 'groq' }), [
+      { role: 'system', content: 'system prompt' },
+      { role: 'user', content: before },
+    ], fetcher as unknown as typeof fetch)
+    const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as { messages: Array<{ content: string }> }
+    expect(body.messages[1]!.content.length).toBeLessThanOrEqual(GROQ_MAX_PAYLOAD_CHARS)
+
+    // Other providers still receive the complete payload.
+    expect(before).toContain('"frames"')
+  })
+
+  it('still fits Groq by removing duplicated fact evidence when there is no simulation to sample', () => {
+    const payload = {
+      workspace: { format: '11-a-side', pitch: { dimensions: { length: 105, width: 68 } }, drawings: [] },
+      teams: { home: { name: 'Home', formation: '4-4-2', players: [] }, away: { name: 'Away', formation: '4-3-3', players: [] } },
+      facts: Array.from({ length: 180 }, (_, index) => ({
+        id: `fact-${index}`,
+        label: `Measurement ${index}`,
+        value: index,
+        unit: 'metres',
+        evidence: Array.from({ length: 12 }, (_, evidenceIndex) => ({
+          kind: 'player', id: `player-${evidenceIndex}`, label: `Home Player ${evidenceIndex} with a descriptive evidence label`,
+        })),
+      })),
+      equipment: [],
+    }
+    expect(JSON.stringify(payload).length).toBeGreaterThan(GROQ_MAX_PAYLOAD_CHARS)
+    const compact = compactAnalysisPayload(structuredClone(payload)) as typeof payload
+    expect(JSON.stringify(compact).length).toBeLessThanOrEqual(GROQ_MAX_PAYLOAD_CHARS)
+    expect(compact.facts).toHaveLength(payload.facts.length)
+    expect(compact.facts.every((fact) => !('evidence' in fact))).toBe(true)
+    expect(compact.facts[0]).toMatchObject({ id: 'fact-0', label: 'Measurement 0', value: 0, unit: 'metres' })
+  })
+
+  it('accepts a complete Gemini output whose transition subfield is empty by filling a safe default', async () => {
+    const output = makeTacticalOutput()
+    output.principles_of_play.transitions.defense_to_attack = '   '
+    delete (output.principles_of_play.transitions as unknown as Record<string, unknown>).attack_to_defense
+    const fetcher = vi.fn(async () => chatResponse(JSON.stringify(output)))
+    const validated = await requestProviderAnalysis(provider({ name: 'gemini' }), MESSAGES, fetcher as unknown as typeof fetch)
+    expect(validated.principles_of_play.transitions).toEqual({
+      attack_to_defense: DEFAULT_ANALYSIS_TEXT,
+      defense_to_attack: DEFAULT_ANALYSIS_TEXT,
+    })
+    expect(validated.executive_summary).toBe(output.executive_summary)
+    expect(validated.strengths).toHaveLength(output.strengths.length)
+  })
+
+  it('repairs fenced OpenRouter output with prose, comments, trailing commas and literal newlines', async () => {
+    const output = makeTacticalOutput()
+    output.executive_summary = 'First line\nSecond line keeps the analysis readable.'
+    const brokenJson = JSON.stringify(output).replace('\\n', '\n')
+    const content = [
+      'Sure, here is a note with {"unrelated": true} before the real answer.',
+      '```json',
+      brokenJson.slice(0, -1) + ', // trailing comment from the model',
+      '}',
+      '```',
+      'Hope this helps!',
+    ].join('\n')
+    expect(() => JSON.parse(content)).toThrow()
+
+    const fetcher = vi.fn(async () => chatResponse(content))
+    const validated = await requestProviderAnalysis(provider({ name: 'openrouter' }), MESSAGES, fetcher as unknown as typeof fetch)
+    expect(validated).toEqual(output)
+
+    // The extractor exposes every candidate so a prose object cannot hide the analysis.
+    const candidates = extractJsonObjects(content)
+    expect(candidates.length).toBeGreaterThan(1)
+    expect(candidates).toContainEqual(output)
+  })
+
+  it('repairs a JSON response body with a BOM, fence and surrounding prose', async () => {
+    const raw = JSON.stringify(makeTacticalOutput())
+    const fetcher = vi.fn(async () => new Response('```json\n' + raw + '\n```', { status: 200 }))
+    await expect(requestProviderAnalysis(provider({ name: 'openrouter' }), MESSAGES, fetcher as unknown as typeof fetch)).resolves.toEqual(makeTacticalOutput())
   })
 
   it('handles a truncated Cloudflare response with a clear error instead of a misleading schema failure', async () => {

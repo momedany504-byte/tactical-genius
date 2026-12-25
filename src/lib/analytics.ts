@@ -177,8 +177,10 @@ export function createAnalytics(options: CreateAnalyticsOptions = {}): Analytics
     if (initialized) return true
     win.dataLayer = win.dataLayer ?? []
     if (typeof win.gtag !== 'function') {
-      win.gtag = (...args: unknown[]) => {
-        win.dataLayer?.push(args)
+      // gtag.js only processes Arguments objects from the dataLayer queue.
+      // A rest-parameter wrapper pushes plain Arrays, which gtag silently ignores.
+      win.gtag = function gtag() {
+        win.dataLayer?.push(arguments)
       }
     }
     const gtag = win.gtag

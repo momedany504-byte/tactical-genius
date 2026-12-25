@@ -95,20 +95,41 @@ const MAX_SUMMARY = 8000
 const MAX_FIELD = 2000
 const MAX_LIST = 60
 
+/**
+ * Neutral filler for a missing or blank subordinate text field. Providers
+ * occasionally omit one principle or one list-item field; a safe placeholder
+ * keeps that single field from rejecting an otherwise complete analysis.
+ */
+export const DEFAULT_ANALYSIS_TEXT = 'Not specified.'
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
-function readText(record: Record<string, unknown>, key: string, path: string, max = MAX_FIELD): string {
+function readText(
+  record: Record<string, unknown>,
+  key: string,
+  path: string,
+  max = MAX_FIELD,
+  fallback?: string,
+): string {
   const value = record[key]
-  if (typeof value !== 'string' || value.trim().length === 0) throw new Error(`${path}.${key} must be a non-empty string.`)
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    if (fallback !== undefined) return fallback
+    throw new Error(`${path}.${key} must be a non-empty string.`)
+  }
   if (value.length > max) throw new Error(`${path}.${key} is too long.`)
   return value.trim()
 }
 
-function readTextObject<T>(value: unknown, keys: readonly string[], path: string): T {
-  if (!isRecord(value)) throw new Error(`${path} must be an object.`)
+/**
+ * Reads a group of subordinate text fields. The section itself may be missing
+ * or malformed without discarding the analysis: every field falls back to
+ * {@link DEFAULT_ANALYSIS_TEXT} so the renderer still has usable strings.
+ */
+function readSoftTextObject<T>(value: unknown, keys: readonly string[], path: string): T {
+  const record = isRecord(value) ? value : {}
   const output: Record<string, string> = {}
-  for (const key of keys) output[key] = readText(value, key, path)
+  for (const key of keys) output[key] = readText(record, key, path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT)
   return output as T
 }
 
@@ -119,7 +140,7 @@ function readList<T>(value: unknown, path: string, keys: readonly string[], map:
     const itemPath = `${path}[${index}]`
     if (!isRecord(item)) throw new Error(`${itemPath} must be an object.`)
     const mapped: Record<string, string> = {}
-    for (const key of keys) mapped[key] = readText(item, key, itemPath)
+    for (const key of keys) mapped[key] = readText(item, key, itemPath, MAX_FIELD, DEFAULT_ANALYSIS_TEXT)
     return map(mapped, itemPath)
   })
 }
@@ -160,11 +181,13 @@ function readPlayerMovements(value: unknown): AnalysisPlayerMovement[] {
 }
 
 /**
- * Strictly validates the provider's structured JSON, keeping only the fields
- * defined by the analysis contract. Throws on missing or malformed sections so
- * the worker can fail over to another provider; malformed individual
- * `player_by_player_movements` entries are filtered instead of rejecting the
- * whole analysis.
+ * Validates the provider's structured JSON, keeping only the fields defined by
+ * the analysis contract. The top-level sections, summary and list containers
+ * are required so the worker can fail over on an unusable response. Individual
+ * text fields inside `principles_of_play` and the list items are subordinate:
+ * blank or missing values are normalized to a safe placeholder instead of
+ * rejecting the entire analysis. Malformed individual
+ * `player_by_player_movements` entries are still filtered.
  */
 export function validateTacticalAnalysisOutput(value: unknown): TacticalAnalysisOutput {
   if (!isRecord(value)) throw new Error('The analysis response must be a JSON object.')
@@ -175,9 +198,9 @@ export function validateTacticalAnalysisOutput(value: unknown): TacticalAnalysis
   const outOfPossessionKeys = ['compactness', 'cover_and_balance', 'pressing_traps', 'rest_defense'] as const
   const transitionKeys = ['attack_to_defense', 'defense_to_attack'] as const
   const principles_of_play: AnalysisPrinciplesOfPlay = {
-    in_possession: readTextObject<AnalysisPrinciplesInPossession>(principles.in_possession, inPossessionKeys, 'principles_of_play.in_possession'),
-    out_of_possession: readTextObject<AnalysisPrinciplesOutOfPossession>(principles.out_of_possession, outOfPossessionKeys, 'principles_of_play.out_of_possession'),
-    transitions: readTextObject<AnalysisPrinciplesTransitions>(principles.transitions, transitionKeys, 'principles_of_play.transitions'),
+    in_possession: readSoftTextObject<AnalysisPrinciplesInPossession>(principles.in_possession, inPossessionKeys, 'principles_of_play.in_possession'),
+    out_of_possession: readSoftTextObject<AnalysisPrinciplesOutOfPossession>(principles.out_of_possession, outOfPossessionKeys, 'principles_of_play.out_of_possession'),
+    transitions: readSoftTextObject<AnalysisPrinciplesTransitions>(principles.transitions, transitionKeys, 'principles_of_play.transitions'),
   }
   const strengths = readList<AnalysisStrength>(value.strengths, 'strengths', ['title', 'detail', 'exploitable_zone'], (item) => ({
     title: item.title ?? '', detail: item.detail ?? '', exploitable_zone: item.exploitable_zone ?? '',

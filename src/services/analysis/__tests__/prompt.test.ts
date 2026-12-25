@@ -109,6 +109,14 @@ describe('shared tactical analysis prompt', () => {
     expect(arabic).not.toContain('Write every human-readable string in clear, professional English')
   })
 
+  it('explicitly requires non-empty strings for every transitions field', () => {
+    const prompt = buildTacticalAnalysisSystemPrompt('en')
+    expect(prompt).toContain('principles_of_play.transitions.attack_to_defense')
+    expect(prompt).toContain('principles_of_play.transitions.defense_to_attack')
+    expect(prompt).toMatch(/TRANSITIONS RULE:[^\n]*non-empty strings/)
+    expect(prompt).toMatch(/Never omit either field and never return "" for it/)
+  })
+
   it('sends the system prompt plus the exact payload JSON for the selected language', () => {
     const payload = { schemaVersion: 1, language: 'ar', matchFormat: '7v7', teams: { home: { players: [] }, away: { players: [] } } } as unknown as AnalysisPayload
     const messages = buildTacticalAnalysisMessages(payload)
