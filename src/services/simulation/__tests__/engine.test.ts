@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_AWAY_COLORS, DEFAULT_HOME_COLORS, getDefaultFormation, MATCH_FORMAT_IDS } from '@/domain'
-import type { MatchFormatId, SimulationKeyframe, Squad } from '@/domain'
+import type { MatchFormatId, PlayerDuty, PlayerInstructionTag, SimulationKeyframe, Squad } from '@/domain'
 import { createInitialStudioState } from '@/store/studioState'
 import { createTeamSetupForSquad } from '@/store/studioTeamSetup'
 import { createSimulationScenario, parseSimulationScenario, validateSimulationScenario } from '../scenario'
@@ -114,6 +114,44 @@ describe('deterministic tactical rehearsal', () => {
       if (!index) continue
       const previous = run.frames[index - 1]!
       for (const player of frame.players) expect(distance(player, previous.players.find((p) => p.id === player.id)!)).toBeLessThanOrEqual(scenario.parameters.playerSpeed * (frame.time - previous.time) + 1e-8)
+    }
+  })
+
+  it.each(MATCH_FORMAT_IDS)('moves Attack duty and high-impact attacking tags clearly forward in %s without leaving the pitch', (format) => {
+    const scenario = fixture(format)
+    scenario.duration = 10
+    // A controlled possession phase isolates instruction movement from turnover noise.
+    scenario.parameters = { ...scenario.parameters, passInterval: 10, tackleRadius: 0.2 }
+    const { length, width } = scenario.workspace.pitch.dimensions
+    const attacker = scenario.participants
+      .filter((participant) => participant.side === 'home' && !participant.goalkeeper)
+      .sort((a, b) => b.start.x - a.start.x || a.id.localeCompare(b.id))[0]!
+    const attackerSlot = scenario.workspace.home.lineup.find((slot) => slot.id === attacker.slotId)!
+    const meanDepthWith = (duty: PlayerDuty, tags: readonly PlayerInstructionTag[]): number => {
+      attacker.instruction = { ...attacker.instruction, duty, tags: [...tags] }
+      attackerSlot.instruction = structuredClone(attacker.instruction)
+      const run = simulateScenario(scenario)
+      for (const frame of run.frames) {
+        for (const position of [...frame.players, frame.ball]) {
+          expect(position.x).toBeGreaterThanOrEqual(0)
+          expect(position.y).toBeGreaterThanOrEqual(0)
+          expect(position.x).toBeLessThanOrEqual(length)
+          expect(position.y).toBeLessThanOrEqual(width)
+        }
+      }
+      return run.frames.reduce((sum, frame) => sum + frame.players.find((player) => player.id === attacker.id)!.x / length, 0) / run.frames.length
+    }
+
+    const support = meanDepthWith('support', [])
+    const defend = meanDepthWith('defend', [])
+    const attack = meanDepthWith('attack', [])
+    expect(attack - support).toBeGreaterThan(0.04)
+    expect(support - defend).toBeGreaterThan(0.04)
+
+    for (const tag of ['push-higher', 'run-in-behind', 'stay-forward'] as const) {
+      const advanced = meanDepthWith('attack', [tag])
+      expect(advanced - support, tag).toBeGreaterThan(0.04)
+      expect(advanced - defend, tag).toBeGreaterThan(0.04)
     }
   })
 

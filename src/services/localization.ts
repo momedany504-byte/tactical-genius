@@ -575,3 +575,11 @@ Object.assign(messages, {
   'Live Lecture is temporarily unavailable. Please try again.': 'المحاضرة المباشرة غير متاحة مؤقتاً. يُرجى المحاولة مرة أخرى.',
   'Live Lecture sign-in could not be verified. Please try again.': 'تعذّر التحقق من تسجيل الدخول للمحاضرة المباشرة. يُرجى المحاولة مرة أخرى.',
 })
+
+Object.assign(messages, {
+  // Player instruction tag categories (the 'Goalkeeper' label already exists above).
+  'Movement & Positioning': 'الحركة والتمركز',
+  'Attacking Runs': 'التحركات الهجومية',
+  'On the Ball & Passing': 'اللعب بالكرة والتمرير',
+  'Pressing & Defending': 'الضغط والدفاع',
+})

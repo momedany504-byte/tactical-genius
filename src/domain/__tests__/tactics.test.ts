@@ -7,6 +7,7 @@ import {
   GOALKEEPER_ONLY_INSTRUCTION_TAGS,
   PLAYER_INSTRUCTION_CONFLICTS,
   PLAYER_INSTRUCTION_TAGS,
+  PLAYER_INSTRUCTION_TAG_GROUPS,
   PLAYER_INSTRUCTION_TAG_LABELS,
   conflictingInstructionTags,
   isGoalkeeperOnlyInstructionTag,
@@ -56,6 +57,26 @@ describe('instructions and player enums', () => {
     for (const tag of PLAYER_INSTRUCTION_TAGS) {
       expect(PLAYER_INSTRUCTION_TAG_LABELS[tag].length).toBeGreaterThan(0)
     }
+  })
+
+  it('organizes all 35 instruction tags into five exclusive coach-facing categories', () => {
+    expect(PLAYER_INSTRUCTION_TAG_GROUPS).toHaveLength(5)
+    expect(PLAYER_INSTRUCTION_TAG_GROUPS.map((group) => group.id)).toEqual([
+      'movement-positioning', 'attacking-runs', 'on-the-ball-passing', 'pressing-defending', 'goalkeeper',
+    ])
+    expect(PLAYER_INSTRUCTION_TAG_GROUPS.map((group) => group.label)).toEqual([
+      'Movement & Positioning', 'Attacking Runs', 'On the Ball & Passing', 'Pressing & Defending', 'Goalkeeper',
+    ])
+    const grouped = PLAYER_INSTRUCTION_TAG_GROUPS.flatMap((group) => [...group.tags])
+    expect(grouped).toHaveLength(PLAYER_INSTRUCTION_TAGS.length)
+    expect(new Set(grouped).size).toBe(PLAYER_INSTRUCTION_TAGS.length)
+    expect([...grouped].sort()).toEqual([...PLAYER_INSTRUCTION_TAGS].sort())
+    for (const tag of PLAYER_INSTRUCTION_TAGS) {
+      expect(grouped.filter((item) => item === tag), tag).toHaveLength(1)
+    }
+    for (const group of PLAYER_INSTRUCTION_TAG_GROUPS) expect(group.tags.length).toBeGreaterThan(0)
+    // The category metadata is presentation only: canonical tag order is unchanged.
+    expect(PLAYER_INSTRUCTION_TAGS).toHaveLength(35)
   })
 
   it('marks only goalkeeper-specific tags as goalkeeper-only', () => {

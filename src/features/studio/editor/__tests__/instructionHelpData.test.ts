@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PLAYER_DUTY_OPTIONS, PLAYER_INSTRUCTION_TAGS, PLAYER_INSTRUCTION_TAG_LABELS } from '@/domain'
+import { PLAYER_DUTY_OPTIONS, PLAYER_INSTRUCTION_TAGS, PLAYER_INSTRUCTION_TAG_GROUPS, PLAYER_INSTRUCTION_TAG_LABELS } from '@/domain'
 import { translate } from '@/services/localization'
 import { PLAYER_INSTRUCTION_HELP } from '../instructionHelpData'
 
@@ -17,6 +17,15 @@ describe('player instruction help and localization', () => {
     }
     for (const tag of PLAYER_INSTRUCTION_TAGS) {
       expect(PLAYER_INSTRUCTION_HELP[tag].label).toBe(PLAYER_INSTRUCTION_TAG_LABELS[tag])
+    }
+  })
+
+  it('localizes every instruction category header into Arabic', () => {
+    for (const label of PLAYER_INSTRUCTION_TAG_GROUPS.map((group) => group.label)) {
+      const value = translate(label, 'ar')
+      expect(value, `missing Arabic for "${label}"`).not.toBe(label)
+      expect(value, `"${label}" has no Arabic script`).toMatch(ARABIC)
+      expect(translate(label, 'en')).toBe(label)
     }
   })
 

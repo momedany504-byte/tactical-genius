@@ -192,6 +192,45 @@ export const PLAYER_INSTRUCTION_TAG_LABELS: Record<PlayerInstructionTag, string>
   'distribute-quickly': 'Distribute quickly',
 }
 
+export interface PlayerInstructionTagGroup {
+  id: string
+  label: string
+  tags: readonly PlayerInstructionTag[]
+}
+
+/**
+ * Coach-facing organization of the instruction catalogue. The groups are a
+ * presentation layer only: the canonical PLAYER_INSTRUCTION_TAGS order, IDs,
+ * conflict rules and legacy sanitization stay unchanged.
+ */
+export const PLAYER_INSTRUCTION_TAG_GROUPS = [
+  {
+    id: 'movement-positioning',
+    label: 'Movement & Positioning',
+    tags: ['stay-wide', 'stay-narrow', 'cut-inside', 'overlap', 'underlap', 'hold-position', 'stay-central', 'drift-wide', 'drop-deeper', 'push-higher', 'drop-between-defenders', 'come-short'],
+  },
+  {
+    id: 'attacking-runs',
+    label: 'Attacking Runs',
+    tags: ['run-in-behind', 'stay-forward', 'get-into-box', 'late-arrival-in-box', 'stay-back-while-attacking'],
+  },
+  {
+    id: 'on-the-ball-passing',
+    label: 'On the Ball & Passing',
+    tags: ['show-for-ball', 'shorter-passing', 'direct-passing', 'take-risks', 'hold-up-ball', 'dribble-more', 'shoot-more-often'],
+  },
+  {
+    id: 'pressing-defending',
+    label: 'Pressing & Defending',
+    tags: ['press-aggressively', 'delay-press', 'man-mark', 'cover-space', 'cut-passing-lanes', 'tackle-harder', 'come-back-on-defence', 'mark-posts'],
+  },
+  {
+    id: 'goalkeeper',
+    label: 'Goalkeeper',
+    tags: ['sweeper-keeper', 'fly-keeper-join-build-up', 'distribute-quickly'],
+  },
+] as const satisfies readonly PlayerInstructionTagGroup[]
+
 /**
  * Tags that only make sense for a goalkeeper. The simulator applies them only
  * to goalkeepers and safely ignores them when carried by an outfielder.

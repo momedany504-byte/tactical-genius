@@ -49,9 +49,15 @@ const MENTALITY_DEPTH_RATIO: Record<string, number> = {
 }
 const PRESSING_RATIO: Record<string, number> = { high: 18 / 105, mid: 10 / 105, low: 5 / 105 }
 const ZONE_PRESS_RATIO = 10 / 105
-const AGGRESSIVE_PRESS_RATIO = 5 / 105
-const DELAY_PRESS_RATIO = 3 / 105
+const AGGRESSIVE_PRESS_RATIO = 6 / 105
+const DELAY_PRESS_RATIO = 4 / 105
 const DEFENSIVE_LINE_RATIO = 8 / 105
+/** Tag-driven depth biases, all expressed as ratios of pitch length. */
+const PUSH_HIGHER_RATIO = 0.1
+const DROP_DEEPER_RATIO = 0.07
+const RUN_IN_BEHIND_RATIO = 0.06
+const STAY_FORWARD_ATTACK_RATIO = 0.06
+const COME_BACK_ON_DEFENCE_RATIO = 0.09
 
 function isDefensiveRole(role: PlayerPosition | null): boolean {
   return role === 'GK' || role === 'LB' || role === 'LCB' || role === 'CB' || role === 'RCB' || role === 'RB' || role === 'LWB' || role === 'RWB'
@@ -269,12 +275,21 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
         }
 
         // C/B. Position and run instructions.
-        if (tags.includes('drop-deeper')) target.x -= direction * 0.06 * length
-        if (tags.includes('push-higher')) target.x += direction * 0.09 * length
+        if (tags.includes('drop-deeper')) target.x -= direction * DROP_DEEPER_RATIO * length
+        if (tags.includes('push-higher')) target.x += direction * PUSH_HIGHER_RATIO * length
+        if (attacking && tags.includes('stay-forward')) {
+          // Stay-forward is an attacking instruction too: hold a high line and
+          // attack the space in front rather than only declining to track back.
+          target.x += direction * STAY_FORWARD_ATTACK_RATIO * length
+          speedMultiplier *= 1.04
+        }
 
         if (attacking && tags.includes('run-in-behind')) {
           const lineX = lastOpponentLineX(player.side)
-          target.x = lineX + direction * 0.055 * length
+          const behindX = lineX + direction * RUN_IN_BEHIND_RATIO * length
+          // Attack the space behind the line, but never pull a runner who is
+          // already beyond it back toward the ball.
+          target.x = direction > 0 ? Math.max(target.x, behindX) : Math.min(target.x, behindX)
           target.y = width / 2 + (target.y - width / 2) * 0.82
           speedMultiplier *= 1.08 * profile.transitionSpeed
         }
@@ -328,19 +343,22 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
           target = { x: cbX - direction * 0.015 * length, y: cbY }
         }
 
-        if (attacking && ballInFinalThird) {
+        // Box runners can start their run once the team is past its own third;
+        // gating this on the final third hid the instruction entirely in
+        // smaller formats where the ball often never travels that far.
+        if (attacking && ballInFinalTwoThirds) {
           const runnerIndex = boxRunnerIndex.get(player.id)
-          if (tags.includes('get-into-box') && runnerIndex !== undefined) {
+          if (runnerIndex !== undefined && tags.includes('get-into-box')) {
             const spots = [-0.12, 0.12, -0.2, 0.2, 0, -0.06, 0.06]
             const spot = spots[runnerIndex % spots.length]!
             target = { x: oppGoalX - direction * (0.075 + (runnerIndex % 2) * 0.025) * length, y: width / 2 + spot * width }
             speedMultiplier *= 1.05 * profile.transitionSpeed
-          } else if (tags.includes('late-arrival-in-box') && runnerIndex !== undefined) {
+          } else if (runnerIndex !== undefined && tags.includes('late-arrival-in-box')) {
             const spots = [-0.16, 0.16, -0.26, 0.26, 0, -0.08, 0.08]
             const spot = spots[runnerIndex % spots.length]!
             target = { x: oppGoalX - direction * (0.13 + (runnerIndex % 2) * 0.02) * length, y: width / 2 + spot * width }
             speedMultiplier *= 1.04 * profile.transitionSpeed
-          } else if (tags.includes('shoot-more-often') || tags.includes('get-into-box') || tags.includes('late-arrival-in-box')) {
+          } else if (ballInFinalThird && (tags.includes('shoot-more-often') || tags.includes('get-into-box') || tags.includes('late-arrival-in-box'))) {
             const pocket = { x: oppGoalX - direction * 0.075 * length, y: width / 2 + sideSign * 0.1 * width }
             target = pocket
             speedMultiplier *= 1.04
@@ -425,7 +443,7 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
         }
 
         if (!attacking && tags.includes('come-back-on-defence') && !markingPosts) {
-          target.x -= direction * 0.08 * length
+          target.x -= direction * COME_BACK_ON_DEFENCE_RATIO * length
           target.y += (width / 2 - target.y) * 0.2
         }
 
@@ -442,11 +460,25 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
           // Shield the ball and wait for runners instead of immediately progressing it.
           target = { ...player.position }
         } else {
+          const duty = player.instruction.duty
+          const instructedCarryRatio = tags.includes('run-in-behind')
+            ? 0.05
+            : tags.includes('push-higher') || tags.includes('get-into-box')
+              ? 0.035
+              : tags.includes('stay-forward')
+                ? 0.03
+                : tags.includes('late-arrival-in-box')
+                  ? 0.03
+                  : duty === 'attack'
+                    ? 0.03
+                    : duty === 'defend'
+                      ? 0.012
+                      : 0.02
           const carryRatio = tags.includes('dribble-more')
             ? 0.05
             : tags.includes('shoot-more-often') && attacking && (direction > 0 ? ball.x >= (length * 2) / 3 : ball.x <= length / 3)
               ? 0.045
-              : 0.02
+              : instructedCarryRatio
           target = { x: player.position.x + direction * length * carryRatio, y: player.position.y }
           if (tags.includes('dribble-more')) speedMultiplier *= 1.12
           if (tags.includes('shoot-more-often') && attacking && (direction > 0 ? ball.x >= (length * 2) / 3 : ball.x <= length / 3)) speedMultiplier *= 1.08
