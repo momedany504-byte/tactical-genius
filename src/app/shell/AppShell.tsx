@@ -112,11 +112,9 @@ export function AppShell() {
 
         <footer className="border-t border-line/70 px-5 py-5 sm:px-8 lg:px-10">
           <div className="mx-auto flex max-w-[1240px] flex-col gap-1.5 text-[11px] text-ink-subtle sm:flex-row sm:items-center sm:justify-between">
-            <span>
-              © 2026 {BRAND.name} · {BRAND.phase} — {BRAND.phaseLabel}
-            </span>
+            <span>© 2026 {BRAND.name}</span>
             <span className="font-mono text-[10px] uppercase tracking-[0.12em]">
-              v{BRAND.version} · Planned modules stay labelled until functional
+              v{BRAND.version}
             </span>
           </div>
         </footer>

@@ -55,7 +55,6 @@ export function EmbeddedPerformancePlayer({ run, scenario, squads, camera, onCam
       onClearSlotSelection={() => {}}
       onSelectPreset={onCameraChange}
       onResetCamera={() => onCameraChange(DEFAULT_CAMERA_PRESET)}
-      onMetrics={() => {}}
       simulationFrame={frame}
       ballScale={scenario.ballScale ?? DEFAULT_BALL_SCALE}
       equipmentOverride={equipment}

@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowLeft, Compass, Route } from 'lucide-react'
+import { ArrowLeft, Compass } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Card } from '@/components/ui/Card'
 import { getButtonClassName } from '@/components/ui/buttonStyles'
@@ -36,10 +36,6 @@ export function NotFoundPage() {
           <Link to="/" className={getButtonClassName({ variant: 'primary', size: 'md' })}>
             <ArrowLeft className="size-4" strokeWidth={2} aria-hidden="true" />
             Back to dashboard
-          </Link>
-          <Link to="/#roadmap" className={getButtonClassName({ variant: 'secondary', size: 'md' })}>
-            <Route className="size-4" strokeWidth={1.8} aria-hidden="true" />
-            View roadmap
           </Link>
         </div>
 

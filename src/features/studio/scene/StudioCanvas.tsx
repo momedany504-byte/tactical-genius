@@ -18,7 +18,7 @@ import type {
 import { CAMERA_FOV_DEG } from './cameraPoses'
 import { PitchScene } from './PitchScene'
 import { SceneErrorBoundary } from './SceneErrorBoundary'
-import type { CameraTelemetry, RenderMetrics } from './sceneTelemetry'
+import type { CameraTelemetry } from './sceneTelemetry'
 import type { SimulationFrame } from '@/domain/simulation'
 import { detectWebGLSupport } from './webgl'
 import { detectRenderDeviceProfile, getSceneRenderBudget } from './renderBudget'
@@ -38,7 +38,6 @@ export interface StudioCanvasProps {
   onSelectSlot: (side: TeamSide, slotId: EntityId) => void
   onMoveSlot: (side: TeamSide, slotId: EntityId, point: NormalizedPoint) => void
   onClearSlotSelection: () => void
-  onMetrics?: (metrics: RenderMetrics) => void
   simulationFrame?: SimulationFrame | null
   ballScale?: number
   ballPreview?: NormalizedPoint | null
@@ -123,7 +122,6 @@ export default function StudioCanvas({
   onSelectSlot,
   onMoveSlot,
   onClearSlotSelection,
-  onMetrics,
   simulationFrame,
   ballScale,
   ballPreview,
@@ -212,7 +210,6 @@ export default function StudioCanvas({
               selectedSlot={selectedSlot}
               onSelectSlot={onSelectSlot}
               onMoveSlot={onMoveSlot}
-              onMetrics={onMetrics}
               onCameraChange={setCamera}
               simulationFrame={simulationFrame}
               ballScale={ballScale}

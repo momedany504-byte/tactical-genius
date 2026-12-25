@@ -13,15 +13,16 @@ export function DrawingInspector() {
   const selectedId = useStudioStore((state) => state.selectedDrawingId)
   const select = useStudioStore((state) => state.selectDrawing)
   const selected = drawings.find((drawing) => drawing.id === selectedId)
+  // The card is only useful once the coach has placed a drawing.
+  if (drawings.length === 0) return null
   return <Card className="p-4" data-drawing-inspector="">
     <h2 className="text-[12px] font-semibold text-ink">{t('Tactical drawings')}</h2>
-    {!drawings.length ? <p className="mt-2 text-[11.5px] leading-5 text-ink-subtle">{t('Choose a drawing tool above the pitch to add your first annotation.')}</p> :
-      <div className="mt-2 grid max-h-40 gap-1 overflow-y-auto" aria-label={t('Drawings')}>
+    <div className="mt-2 grid max-h-40 gap-1 overflow-y-auto" aria-label={t('Drawings')}>
         {drawings.map((drawing, index) => <button key={drawing.id} type="button" data-drawing-item={drawing.id} onClick={() => select(drawing.id)} aria-pressed={selectedId === drawing.id}
           className="rounded-md border border-line px-2 py-1.5 text-left text-[11px] text-ink-muted aria-pressed:border-gold-300/50 aria-pressed:text-gold-200">
           {index + 1}. {t(DRAWING_KIND_INFO[drawing.kind].label)}{drawing.label ? ` · ${drawing.label}` : ''}
         </button>)}
-      </div>}
+    </div>
     {selected ? <DrawingStyleForm key={`${selected.id}:${JSON.stringify(selected.style)}:${selected.label}`} drawing={selected} /> : null}
   </Card>
 }

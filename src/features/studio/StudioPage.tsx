@@ -1,4 +1,3 @@
-import { useCallback, useState } from 'react'
 import { Check } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Card } from '@/components/ui/Card'
@@ -11,7 +10,6 @@ import {
   selectActiveWorkspace,
   useStudioStore,
 } from '@/store'
-import type { RenderMetrics } from './scene/sceneTelemetry'
 import { StudioHeader } from './StudioHeader'
 import { StudioInspector } from './StudioInspector'
 import { StudioViewport } from './StudioViewport'
@@ -43,8 +41,6 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
   const selectSlot = useStudioStore((state) => state.selectSlot)
   const moveLineupSlot = useStudioStore((state) => state.moveLineupSlot)
   const clearSlotSelection = useStudioStore((state) => state.clearSlotSelection)
-  const [metrics, setMetrics] = useState<RenderMetrics | null>(null)
-  const handleMetrics = useCallback((next: RenderMetrics) => setMetrics(next), [])
   const simulation = useStudioSimulation(workspace)
   const displayWorkspace = simulation.displayWorkspace
 
@@ -85,7 +81,6 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
             onClearSlotSelection={clearSlotSelection}
             onSelectPreset={setCameraPreset}
             onResetCamera={resetActiveCamera}
-            onMetrics={handleMetrics}
             simulationFrame={simulationFrame}
             ball={displayWorkspace.ball}
             equipmentOverride={displayWorkspace.equipment}
@@ -95,7 +90,7 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
           />
           {simulation.simulationMode ? <SimulationTimelineBar simulation={simulation} workspace={workspace} /> : null}
           </div>
-          <StudioInspector format={format} workspace={displayWorkspace} quality={quality} metrics={metrics} />
+          <StudioInspector format={format} workspace={displayWorkspace} quality={quality} />
         </div>
 
         {!embedded && <section

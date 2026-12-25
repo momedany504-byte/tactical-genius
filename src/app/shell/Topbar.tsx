@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
-import { ChevronDown, FolderKanban, Info, Menu, Route, Ruler } from 'lucide-react'
+import { ChevronDown, FolderKanban, Info, Menu } from 'lucide-react'
 import { DropdownMenu } from '@/components/ui/DropdownMenu'
 import type { DropdownMenuItem } from '@/components/ui/DropdownMenu'
 import { IconButton } from '@/components/ui/IconButton'
@@ -35,23 +35,9 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
     {
       id: 'about',
       label: 'About this build',
-      description: `v${BRAND.version} · ${BRAND.phase}`,
+      description: `v${BRAND.version}`,
       icon: Info,
       onSelect: () => setAboutOpen(true),
-    },
-    {
-      id: 'formats',
-      label: 'Format specifications',
-      description: 'Official dimensions and markings',
-      icon: Ruler,
-      to: '/studio#formats',
-    },
-    {
-      id: 'roadmap',
-      label: 'Delivery roadmap',
-      description: 'All nine reviewed phases',
-      icon: Route,
-      to: '/#roadmap',
     },
   ]
 

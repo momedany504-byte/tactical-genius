@@ -20,16 +20,18 @@ import { CornerFlags } from './CornerFlags'
 import { EquipmentLayer } from './EquipmentLayer'
 import { BallLayer } from './BallLayer'
 import { ballVisualGeometry } from './ballGeometry3d'
+import { FootballBall } from './FootballBall'
+import { createFootballTextureSet } from './footballTexture'
 import { Goals } from './Goals'
 import { Pitch } from './Pitch'
 import { PlayerTokens } from './PlayerTokens'
 import type { SelectedLineupSlot } from './PlayerTokens'
-import { SceneMetrics } from './SceneMetrics'
 import { TacticalDrawings } from './TacticalDrawings'
 import { SnapshotBridge } from './SnapshotBridge'
 import { Stadium } from './Stadium'
+import { StadiumAtmosphere } from './StadiumAtmosphere'
 import { getScenePalette } from './scenePalette'
-import type { CameraTelemetry, RenderMetrics } from './sceneTelemetry'
+import type { CameraTelemetry } from './sceneTelemetry'
 import type { SimulationFrame } from '@/domain/simulation'
 import type { SceneRenderBudget } from './renderBudget'
 
@@ -50,8 +52,13 @@ function SceneLights({ format, highQuality, shadowExtent, shadowMapSize }: Scene
       <ambientLight intensity={palette.ambientIntensity} />
       <directionalLight
         position={[shadowExtent * 0.55, shadowExtent * 0.48, -shadowExtent * 0.62]}
-        intensity={0.42}
+        intensity={palette.fillIntensity}
         color={palette.fillColor}
+      />
+      <directionalLight
+        position={[shadowExtent * 0.5, shadowExtent * 0.5, shadowExtent * 0.95]}
+        intensity={palette.rimIntensity}
+        color={palette.rimColor}
       />
       <directionalLight
         position={[-shadowExtent * 0.45, shadowExtent * 1.15, shadowExtent * 0.55]}
@@ -87,7 +94,6 @@ export interface PitchSceneProps {
   selectedSlot: SelectedLineupSlot | null
   onSelectSlot: (side: TeamSide, slotId: EntityId) => void
   onMoveSlot: (side: TeamSide, slotId: EntityId, point: NormalizedPoint) => void
-  onMetrics?: (metrics: RenderMetrics) => void
   onCameraChange?: (telemetry: CameraTelemetry) => void
   simulationFrame?: SimulationFrame | null
   /** Multiplier on the format's base simulation ball size. */
@@ -121,7 +127,6 @@ export function PitchScene({
   selectedSlot,
   onSelectSlot,
   onMoveSlot,
-  onMetrics,
   onCameraChange,
   simulationFrame,
   ballScale = 1,
@@ -137,10 +142,16 @@ export function PitchScene({
   const plan = useMemo(() => buildPitchPlan(format, pitch), [format, pitch])
   const gl = useThree((state) => state.gl)
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
+  const footballTextures = useMemo(
+    () => createFootballTextureSet({ anisotropy: renderBudget.textureAnisotropy }),
+    [renderBudget.textureAnisotropy],
+  )
 
   useEffect(() => {
     setToneMappingExposure(gl, palette.exposure)
   }, [gl, palette.exposure])
+
+  useEffect(() => () => footballTextures?.dispose(), [footballTextures])
 
   const venueMargin = plan.format === '5-a-side' ? 5 : 7
   const framingRunOff = plan.runOff + venueMargin
@@ -163,7 +174,7 @@ export function PitchScene({
   return (
     <>
       <color attach="background" args={[palette.background]} />
-      <fog attach="fog" args={[palette.fogColor, palette.fogNear, palette.fogFar]} />
+      <fogExp2 attach="fog" args={[palette.fogColor, palette.fogDensity]} />
       <SceneLights
         format={format}
         highQuality={renderBudget.shadows}
@@ -171,6 +182,7 @@ export function PitchScene({
         shadowExtent={shadowExtent}
       />
       <Pitch plan={plan} textureAnisotropy={renderBudget.textureAnisotropy} />
+      <StadiumAtmosphere plan={plan} />
       <Stadium plan={plan} shadows={renderBudget.shadows} />
       <Goals plan={plan} shadows={renderBudget.shadows} textureAnisotropy={renderBudget.textureAnisotropy} />
       <CornerFlags plan={plan} />
@@ -178,8 +190,8 @@ export function PitchScene({
       <EquipmentLayer format={format} dimensions={plan.dimensions} controlsRef={controlsRef} equipmentOverride={equipmentOverride} locked={locked} onMoveEquipment={onMoveEquipment} />
       <PlayerTokens {...tokenProps} side="home" team={homeTeam} squad={homeSquad} />
       <PlayerTokens {...tokenProps} side="away" team={awayTeam} squad={awaySquad} />
-      {simulationBallPosition ? <SimulationBall position={simulationBallPosition} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} format={format} ballScale={ballScale} /> : null}
-      {ball ? <BallLayer format={format} dimensions={plan.dimensions} ball={ball} homeTeam={homeTeam} awayTeam={awayTeam} controlsRef={controlsRef} locked={locked} ballScale={ballScale} /> : null}
+      {simulationBallPosition ? <SimulationBall position={simulationBallPosition} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} format={format} ballScale={ballScale} textures={footballTextures} /> : null}
+      {ball ? <BallLayer format={format} dimensions={plan.dimensions} ball={ball} homeTeam={homeTeam} awayTeam={awayTeam} controlsRef={controlsRef} locked={locked} ballScale={ballScale} textures={footballTextures} /> : null}
       <CameraRig
         preset={preset}
         resetNonce={resetNonce}
@@ -189,25 +201,38 @@ export function PitchScene({
         controlsRef={controlsRef}
         onCameraChange={onCameraChange}
       />
-      <SceneMetrics onMetrics={onMetrics} />
       <SnapshotBridge />
     </>
   )
 }
 
-function SimulationBall({ position, length, width, shadows, format, ballScale }: { position: { x: number; y: number }; length: number; width: number; shadows: boolean; format: MatchFormatId; ballScale: number }) {
-  const { radius, centerY, groundY, ringInnerRadius, ringOuterRadius } = ballVisualGeometry(format, ballScale)
+function SimulationBall({
+  position,
+  length,
+  width,
+  shadows,
+  format,
+  ballScale,
+  textures,
+}: {
+  position: { x: number; y: number }
+  length: number
+  width: number
+  shadows: boolean
+  format: MatchFormatId
+  ballScale: number
+  textures: ReturnType<typeof createFootballTextureSet>
+}) {
+  const { radius, centerY, groundY } = ballVisualGeometry(format, ballScale)
   const x = position.x - length / 2
   const z = position.y - width / 2
-  return <>
-    <mesh position={[x, centerY, z]} castShadow={shadows}>
-      <sphereGeometry args={[radius, 18, 14]} />
-      <meshStandardMaterial color="#f8faf8" roughness={0.34} />
-    </mesh>
-    {/* Subtle ground contact ring keeps the ball readable against grass stripes. */}
-    <mesh position={[x, groundY, z]} rotation={[-Math.PI / 2, 0, 0]}>
-      <ringGeometry args={[ringInnerRadius, ringOuterRadius, 32]} />
-      <meshBasicMaterial color="#08130f" transparent opacity={0.34} depthWrite={false} toneMapped={false} />
-    </mesh>
-  </>
+  return (
+    <FootballBall
+      radius={radius}
+      position={[x, centerY, z]}
+      groundY={groundY}
+      shadows={shadows}
+      textures={textures}
+    />
+  )
 }

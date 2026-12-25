@@ -114,6 +114,13 @@ export function Stadium({ plan, shadows }: StadiumProps) {
   const standLength = plan.dimensions.length + plan.runOff * 2 + 1
   const standWidth = plan.dimensions.width + plan.runOff * 2 + 1
   const indoor = palette.venue === 'indoor'
+  const bowlOffset = plan.runOff + 5.4
+  const bowlLength = plan.dimensions.length + plan.runOff * 2 + 11
+  const bowlWidth = plan.dimensions.width + plan.runOff * 2 + 11
+  const bowlHeight = indoor ? 7 : 9
+  const upperHeight = indoor ? 0 : 5.5
+  const mastOffsetX = halfLength + plan.runOff + 10.5
+  const mastOffsetZ = halfWidth + plan.runOff + 10.5
 
   return (
     <group name="stadium-atmosphere">
@@ -143,7 +150,95 @@ export function Stadium({ plan, shadows }: StadiumProps) {
         <meshStandardMaterial vertexColors color={palette.boundary} roughness={0.46} metalness={0.12} emissive={palette.boardGlow} emissiveIntensity={indoor ? 0.16 : 0.08} />
       </instancedMesh>
 
+      {/* Lower bowl silhouette, well beyond the seating and runoff. */}
+      <group name="stadium-bowl">
+        <mesh position={[0, bowlHeight / 2, -bowlOffset]} receiveShadow={shadows}>
+          <boxGeometry args={[bowlLength, bowlHeight, 2.2]} />
+          <meshStandardMaterial color={palette.standShadow} roughness={0.94} />
+        </mesh>
+        <mesh position={[0, bowlHeight / 2, bowlOffset]} receiveShadow={shadows}>
+          <boxGeometry args={[bowlLength, bowlHeight, 2.2]} />
+          <meshStandardMaterial color={palette.standShadow} roughness={0.94} />
+        </mesh>
+        <mesh position={[-bowlOffset, bowlHeight / 2, 0]} rotation-y={Math.PI / 2} receiveShadow={shadows}>
+          <boxGeometry args={[bowlWidth, bowlHeight, 2.2]} />
+          <meshStandardMaterial color={palette.standShadow} roughness={0.94} />
+        </mesh>
+        <mesh position={[bowlOffset, bowlHeight / 2, 0]} rotation-y={Math.PI / 2} receiveShadow={shadows}>
+          <boxGeometry args={[bowlWidth, bowlHeight, 2.2]} />
+          <meshStandardMaterial color={palette.standShadow} roughness={0.94} />
+        </mesh>
+
+        {!indoor ? (
+          <>
+            {/* Upper tier and a faint lit roof rim close the bowl against the sky. */}
+            <mesh position={[0, bowlHeight + upperHeight / 2, -bowlOffset - 2.8]}>
+              <boxGeometry args={[bowlLength + 6, upperHeight, 2.4]} />
+              <meshStandardMaterial color={palette.stand} roughness={0.9} />
+            </mesh>
+            <mesh position={[0, bowlHeight + upperHeight / 2, bowlOffset + 2.8]}>
+              <boxGeometry args={[bowlLength + 6, upperHeight, 2.4]} />
+              <meshStandardMaterial color={palette.stand} roughness={0.9} />
+            </mesh>
+            <mesh position={[-bowlOffset - 2.8, bowlHeight + upperHeight / 2, 0]} rotation-y={Math.PI / 2}>
+              <boxGeometry args={[bowlWidth + 6, upperHeight, 2.4]} />
+              <meshStandardMaterial color={palette.stand} roughness={0.9} />
+            </mesh>
+            <mesh position={[bowlOffset + 2.8, bowlHeight + upperHeight / 2, 0]} rotation-y={Math.PI / 2}>
+              <boxGeometry args={[bowlWidth + 6, upperHeight, 2.4]} />
+              <meshStandardMaterial color={palette.stand} roughness={0.9} />
+            </mesh>
+            <mesh position={[0, bowlHeight + upperHeight + 0.2, -bowlOffset - 2]}>
+              <boxGeometry args={[bowlLength + 8, 0.28, 0.34]} />
+              <meshBasicMaterial color={palette.roofGlow} transparent opacity={0.16} />
+            </mesh>
+            <mesh position={[0, bowlHeight + upperHeight + 0.2, bowlOffset + 2]}>
+              <boxGeometry args={[bowlLength + 8, 0.28, 0.34]} />
+              <meshBasicMaterial color={palette.roofGlow} transparent opacity={0.16} />
+            </mesh>
+          </>
+        ) : (
+          <>
+            {/* Low arena roof trusses for the futsal hall. */}
+            {[-0.28, 0.28].map((fraction) => (
+              <mesh key={`truss-x-${fraction}`} position={[0, bowlHeight + 8.4, fraction * plan.dimensions.width]}>
+                <boxGeometry args={[bowlLength + 6, 0.24, 0.42]} />
+                <meshStandardMaterial color={palette.standShadow} roughness={0.8} />
+              </mesh>
+            ))}
+            {[-0.3, 0.3].map((fraction) => (
+              <mesh key={`truss-z-${fraction}`} position={[fraction * plan.dimensions.length, bowlHeight + 9.1, 0]}>
+                <boxGeometry args={[0.42, 0.24, bowlWidth + 6]} />
+                <meshStandardMaterial color={palette.standShadow} roughness={0.8} />
+              </mesh>
+            ))}
+          </>
+        )}
+      </group>
+
+      {!indoor
+        ? [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([xSign, zSign], index) => (
+            <group
+              key={index}
+              name="floodlight-mast"
+              position={[xSign! * mastOffsetX, 0, zSign! * mastOffsetZ]}
+            >
+              <mesh position={[0, 11.5, 0]}>
+                <cylinderGeometry args={[0.26, 0.42, 23, 6]} />
+                <meshStandardMaterial color={palette.standShadow} roughness={0.72} metalness={0.35} />
+              </mesh>
+              <mesh position={[0, 23.3, 0]}>
+                <boxGeometry args={[5.2, 1.25, 0.38]} />
+                <meshStandardMaterial
+                  color={palette.floodlightWarm}
+                  emissive={palette.floodlightWarm}
+                  emissiveIntensity={1.15}
+                  roughness={0.4}
+                />
+              </mesh>
+            </group>
+          ))
+        : null}
     </group>
   )
 }
-

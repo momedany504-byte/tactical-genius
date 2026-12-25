@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, ClipboardList, FolderOpen, Users, WandSparkles } from 'lucide-react'
+import { ArrowRight, CirclePlay, ClipboardList, FolderOpen, Users, WandSparkles } from 'lucide-react'
 import { getButtonClassName } from '@/components/ui/buttonStyles'
 import { useLanguage } from '@/services/localization'
 
@@ -34,8 +34,9 @@ export function DashboardHero() {
               {t('Open Tactical Studio')}
               <ArrowRight className="size-4" strokeWidth={2} aria-hidden="true" />
             </Link>
-            <Link to="/#formats" className={getButtonClassName({ variant: 'secondary', size: 'md' })}>
-              {t('Explore format specs')}
+            <Link to="/simulator" className={getButtonClassName({ variant: 'secondary', size: 'md' })}>
+              <CirclePlay className="size-4" strokeWidth={2} aria-hidden="true" />
+              {t('Run a simulation')}
             </Link>
           </div>
 

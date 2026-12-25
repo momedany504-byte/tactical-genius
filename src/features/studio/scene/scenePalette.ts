@@ -11,17 +11,26 @@ import type { SurfaceBand } from './pitchGeometry3d'
  */
 export interface ScenePalette {
   venue: 'outdoor' | 'indoor'
+  /** Deep night sky above the stadium bowl. */
   background: string
+  skyZenith: string
+  skyHorizon: string
   fogColor: string
+  /** Linear fog falloffs kept for reference; the live scene uses exponential fog. */
   fogNear: number
   fogFar: number
+  /** Exponential fog density; tuned so the perimeter melts into the horizon. */
+  fogDensity: number
   /** Ground beyond the apron: stadium surround (outdoor) or arena floor (indoor). */
   ground: string
   apron: string
   stand: string
+  standShadow: string
   boundary: string
   boardGlow: string
   roofGlow: string
+  floodlightGlow: string
+  floodlightWarm: string
   boardColors: readonly [string, string]
   seatColors: readonly [string, string, string]
   fieldBands: readonly [string, string]
@@ -37,6 +46,9 @@ export interface ScenePalette {
   sunColor: string
   fillColor: string
   sunIntensity: number
+  fillIntensity: number
+  rimColor: string
+  rimIntensity: number
   ambientIntensity: number
   exposure: number
 }
@@ -44,16 +56,22 @@ export interface ScenePalette {
 export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
   '11-a-side': {
     venue: 'outdoor',
-    background: '#08130f',
-    fogColor: '#08130f',
+    background: '#060b0e',
+    skyZenith: '#03070a',
+    skyHorizon: '#0e1a20',
+    fogColor: '#0b1115',
     fogNear: 165,
     fogFar: 380,
+    fogDensity: 0.0034,
     ground: '#0a2017',
     apron: '#1a5e38',
     stand: '#263a31',
+    standShadow: '#0a1317',
     boundary: '#10241c',
     boardGlow: '#194b35',
     roofGlow: '#d7e9df',
+    floodlightGlow: '#a9c9e8',
+    floodlightWarm: '#f0d9ad',
     boardColors: ['#10251e', '#172c24'],
     seatColors: ['#244b3a', '#315b45', '#253f3a'],
     fieldBands: ['#1c7442', '#23854c'],
@@ -65,25 +83,34 @@ export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
     flagCloth: '#e8c468',
     hemisphereSky: '#cfe6ff',
     hemisphereGround: '#1f3a2a',
-    hemisphereIntensity: 0.55,
+    hemisphereIntensity: 0.62,
     sunColor: '#fff1d6',
     fillColor: '#a8d7ff',
-    sunIntensity: 2.2,
-    ambientIntensity: 0.22,
+    sunIntensity: 2.05,
+    fillIntensity: 0.4,
+    rimColor: '#82b6d8',
+    rimIntensity: 0.32,
+    ambientIntensity: 0.3,
     exposure: 1.05,
   },
   '7-a-side': {
     venue: 'outdoor',
-    background: '#0d1c15',
-    fogColor: '#0d1c15',
+    background: '#071016',
+    skyZenith: '#04090d',
+    skyHorizon: '#0f1d24',
+    fogColor: '#0b151b',
     fogNear: 110,
     fogFar: 260,
+    fogDensity: 0.0042,
     ground: '#123121',
     apron: '#2c7f47',
     stand: '#32433a',
+    standShadow: '#0b1518',
     boundary: '#15291d',
     boardGlow: '#275d35',
     roofGlow: '#e4f0df',
+    floodlightGlow: '#c3dbef',
+    floodlightWarm: '#f5dbad',
     boardColors: ['#13281d', '#1b3523'],
     seatColors: ['#315a3c', '#426447', '#354d42'],
     fieldBands: ['#3b9c56', '#48ad61'],
@@ -95,25 +122,34 @@ export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
     flagCloth: '#f3d68f',
     hemisphereSky: '#dcefff',
     hemisphereGround: '#2f4d2c',
-    hemisphereIntensity: 0.68,
+    hemisphereIntensity: 0.74,
     sunColor: '#fff3d2',
     fillColor: '#d5eeff',
-    sunIntensity: 2.35,
-    ambientIntensity: 0.28,
+    sunIntensity: 2.1,
+    fillIntensity: 0.44,
+    rimColor: '#9dc6dc',
+    rimIntensity: 0.34,
+    ambientIntensity: 0.34,
     exposure: 1.08,
   },
   '5-a-side': {
     venue: 'indoor',
-    background: '#061218',
-    fogColor: '#061218',
+    background: '#050b10',
+    skyZenith: '#020609',
+    skyHorizon: '#0a161c',
+    fogColor: '#08141a',
     fogNear: 75,
     fogFar: 210,
+    fogDensity: 0.0068,
     ground: '#081a20',
     apron: '#0e3b46',
     stand: '#1b3035',
+    standShadow: '#071015',
     boundary: '#0b2229',
     boardGlow: '#1b6973',
     roofGlow: '#c9edf2',
+    floodlightGlow: '#b7e7ef',
+    floodlightWarm: '#f5dcae',
     boardColors: ['#0b242c', '#12333b'],
     seatColors: ['#1d4650', '#285661', '#243c49'],
     fieldBands: ['#b47f45', '#bd8a50'],
@@ -125,11 +161,14 @@ export const SCENE_PALETTES: Record<MatchFormatId, ScenePalette> = {
     flagCloth: '#e8c468',
     hemisphereSky: '#e2f3ff',
     hemisphereGround: '#3a2a1c',
-    hemisphereIntensity: 0.8,
+    hemisphereIntensity: 0.84,
     sunColor: '#fff0d8',
     fillColor: '#95dce6',
-    sunIntensity: 1.95,
-    ambientIntensity: 0.32,
+    sunIntensity: 1.85,
+    fillIntensity: 0.36,
+    rimColor: '#9bdbe4',
+    rimIntensity: 0.36,
+    ambientIntensity: 0.38,
     exposure: 1.08,
   },
 }

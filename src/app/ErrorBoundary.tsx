@@ -87,7 +87,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </div>
 
           <p className="mt-6 border-t border-line/70 pt-4 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-subtle">
-            {BRAND.name} v{BRAND.version} - {BRAND.phase}
+            {BRAND.name} v{BRAND.version}
           </p>
         </div>
       </div>

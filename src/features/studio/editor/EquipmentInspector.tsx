@@ -19,6 +19,8 @@ export function EquipmentInspector({ equipment: equipmentOverride }: { equipment
   const selectEquipment = useStudioStore((state) => state.selectEquipment)
   const clearEquipment = useStudioStore((state) => state.clearEquipment)
   const selected = equipment.find((item) => item.id === selectedId)
+  // The card is only useful once the coach has placed equipment on the pitch.
+  if (equipment.length === 0) return null
 
   return <Card className="p-4" data-equipment-inspector="">
     <div className="flex items-center justify-between gap-2">
@@ -28,10 +30,7 @@ export function EquipmentInspector({ equipment: equipmentOverride }: { equipment
       </h2>
       <span className="font-mono text-[10px] text-ink-subtle">{equipment.length}/{MAX_EQUIPMENT}</span>
     </div>
-    {!equipment.length
-      ? <p className="mt-2 text-[11.5px] leading-5 text-ink-subtle">{t('Open Training Equipment above the pitch to drag cones, goals, mannequins and more onto the pitch.')}</p>
-      : <>
-        <div className="mt-2 grid max-h-40 gap-1 overflow-y-auto" aria-label={t('Placed equipment')}>
+    <div className="mt-2 grid max-h-40 gap-1 overflow-y-auto" aria-label={t('Placed equipment')}>
           {equipment.map((item) => {
             const Icon = EQUIPMENT_TYPE_ICONS[item.type]
             const active = item.id === selectedId
@@ -42,9 +41,8 @@ export function EquipmentInspector({ equipment: equipmentOverride }: { equipment
               <span className="size-2.5 shrink-0 rounded-full border border-white/25" style={{ backgroundColor: item.color }} aria-hidden="true" />
             </button>
           })}
-        </div>
-        {equipment.length > 0 ? <button type="button" data-clear-equipment="" onClick={clearEquipment} className="mt-2 text-[10.5px] font-semibold text-ink-subtle hover:text-red-200">{t('Clear equipment')}</button> : null}
-      </>}
+    </div>
+    <button type="button" data-clear-equipment="" onClick={clearEquipment} className="mt-2 text-[10.5px] font-semibold text-ink-subtle hover:text-red-200">{t('Clear equipment')}</button>
     {selected ? <EquipmentControls key={`${selected.id}:${selected.rotation}:${selected.color}`} item={selected} /> : null}
   </Card>
 }

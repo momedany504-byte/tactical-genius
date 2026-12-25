@@ -17,7 +17,6 @@ import type {
   TrainingEquipmentItem,
 } from '@/domain'
 import { cn } from '@/lib/cn'
-import type { RenderMetrics } from './scene/sceneTelemetry'
 import type { SimulationFrame } from '@/domain/simulation'
 
 const StudioCanvas = lazy(() => import('./scene/StudioCanvas'))
@@ -39,7 +38,6 @@ interface StudioViewportProps {
   onClearSlotSelection: () => void
   onSelectPreset: (preset: CameraPresetId) => void
   onResetCamera: () => void
-  onMetrics: (metrics: RenderMetrics) => void
   simulationFrame?: SimulationFrame | null
   ballScale?: number
   ballPreview?: NormalizedPoint | null
@@ -84,7 +82,6 @@ export function StudioViewport({
   onClearSlotSelection,
   onSelectPreset,
   onResetCamera,
-  onMetrics,
   simulationFrame,
   ballScale,
   ballPreview,
@@ -138,7 +135,6 @@ export function StudioViewport({
               onSelectSlot={onSelectSlot}
               onMoveSlot={onMoveSlot}
               onClearSlotSelection={onClearSlotSelection}
-              onMetrics={onMetrics}
               simulationFrame={simulationFrame}
               ballScale={ballScale}
               ballPreview={ballPreview}

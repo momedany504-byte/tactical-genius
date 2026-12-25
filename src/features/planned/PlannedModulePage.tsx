@@ -5,7 +5,6 @@ import {
   Clock,
   Construction,
   Lock,
-  Route,
   ShieldCheck,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
@@ -194,10 +193,6 @@ export function PlannedModulePage({ moduleId }: PlannedModulePageProps) {
         </nav>
 
         <div className="flex flex-wrap items-center gap-2.5 pt-1">
-          <Link to="/#roadmap" className={getButtonClassName({ variant: 'secondary', size: 'md' })}>
-            <Route className="size-4" strokeWidth={1.8} aria-hidden="true" />
-            View full roadmap
-          </Link>
           <Link to="/" className={getButtonClassName({ variant: 'ghost', size: 'md' })}>
             Back to dashboard
           </Link>

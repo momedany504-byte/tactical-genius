@@ -1,15 +1,11 @@
-import { Link } from 'react-router-dom'
-import { getButtonClassName } from '@/components/ui/buttonStyles'
 import { Card } from '@/components/ui/Card'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { FormatSpecExplorer } from '@/features/formats/FormatSpecExplorer'
 import { DashboardHero } from './DashboardHero'
 import { SessionLibraryCard } from './SessionLibraryCard'
-import { useLanguage } from '@/services/localization'
 
 export function DashboardPage() {
-  const { t } = useLanguage()
   useDocumentTitle()
 
   return (
@@ -36,12 +32,6 @@ export function DashboardPage() {
 
           <div className="grid gap-5">
             <SessionLibraryCard />
-            <section aria-label="Coach actions" className="grid gap-3 sm:grid-cols-2">
-              <Link to="/studio" className={getButtonClassName({ variant: 'primary' })}>{t('Create a tactical plan')}</Link>
-              <Link to="/squads" className={getButtonClassName({ variant: 'secondary' })}>{t('Add a squad')}</Link>
-              <Link to="/simulator" className={getButtonClassName({ variant: 'secondary' })}>{t('Open a saved simulation')}</Link>
-              <Link to="/workspace" className={getButtonClassName({ variant: 'ghost' })}>{t('Account and workspace')}</Link>
-            </section>
           </div>
         </div>
 
