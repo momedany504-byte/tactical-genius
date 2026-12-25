@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { BRAND } from '@/config/brand'
+import { useLanguage } from '@/services/localization'
 import { MobileNav } from './MobileNav'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
@@ -26,6 +27,7 @@ function prefersReducedMotion(): boolean {
 
 export function AppShell() {
   const location = useLocation()
+  const { t } = useLanguage()
   // The drawer remembers which pathname opened it, so any completed navigation
   // automatically dismisses it without an extra synchronisation effect.
   const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null)
@@ -112,9 +114,19 @@ export function AppShell() {
 
         <footer className="border-t border-line/70 px-5 py-5 sm:px-8 lg:px-10">
           <div className="mx-auto flex max-w-[1240px] flex-col gap-1.5 text-[11px] text-ink-subtle sm:flex-row sm:items-center sm:justify-between">
-            <span>© 2026 {BRAND.name}</span>
-            <span className="font-mono text-[10px] uppercase tracking-[0.12em]">
-              v{BRAND.version}
+            <span>
+              © 2026 <bdi>{BRAND.name}</bdi>
+            </span>
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <Link to="/privacy" className="transition-colors hover:text-ink">
+                {t('Privacy Policy')}
+              </Link>
+              <Link to="/terms" className="transition-colors hover:text-ink">
+                {t('Terms of Service')}
+              </Link>
+              <span className="font-mono text-[10px] uppercase tracking-[0.12em]">
+                v{BRAND.version}
+              </span>
             </span>
           </div>
         </footer>

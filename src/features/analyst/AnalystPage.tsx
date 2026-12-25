@@ -51,6 +51,7 @@ import { buildQueuedAnalysisResult } from '@/services/analysis/validation'
 import { readSimulationRunDraft } from '@/services/simulation/draftRun'
 import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
 import { useLanguage } from '@/services/localization'
+import { trackEvent } from '@/lib/analytics'
 import { selectActiveFormat, selectActiveWorkspace, useStudioStore } from '@/store'
 
 /** Localized progress stages. No queue position or job identifier is ever shown. */
@@ -256,6 +257,7 @@ export function AnalystPage() {
         setMessage({ key: 'Same setup found — loaded the saved analysis without a new request.' })
         return
       }
+      trackEvent('ai_analysis_requested', { language, source: 'analyst' })
       setActiveJob({ id: receipt.job_id, language, hash: payloadHash })
       setSubmitting(false)
     } catch (error) {

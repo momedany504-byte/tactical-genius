@@ -1,6 +1,6 @@
 # Tactical Genius
 
-> **Phase 8 in progress (v0.9.0).** Coach Workspace adds optional Supabase auth and project migration, an RLS schema, local recovery and deployment setup. Live cloud deployment and cross-user policy verification require operator credentials. See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) and [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
+> **v1.0.0 — identity landing, legal pages, installable PWA and analytics.** The brand-first landing page, bilingual `/privacy` and `/terms` pages, installable PWA with link capturing and the optional Google Analytics 4 helper land alongside the Phase 8 Coach Workspace (optional Supabase auth, RLS, local recovery). Live cloud deployment and cross-user policy verification still require operator credentials. See [DEVELOPMENT_PROGRESS.md](./DEVELOPMENT_PROGRESS.md) and [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
 
 **AI-Powered Football Intelligence Platform** — a professional tactical workspace for coaches, tactical analysts, and performance departments.
 
@@ -45,8 +45,10 @@ Future modules remain clearly labelled **Planned** until they are genuinely func
   - honest failure handling: WebGL capability check before mounting the canvas with an explanatory fallback panel, a scene error boundary, and a `webglcontextlost` overlay with **Reload 3D view** recovery;
   - the lower `#formats` reference section remains available on `/studio` for the Build-menu deep link.
 - **Application shell** — routed React app (`react-router-dom` 7) with skip link, collapsible desktop sidebar (preference remembered locally), mobile drawer, top bar with breadcrumb and Build menu, About-build dialog with copyable summary, footer, route titles, scroll/hash handling and focus management.
+- **Identity landing, legal pages & installable PWA (v1.0.0)** — a brand-first bilingual landing page at `/` for anonymous browser visitors, with smart bypass for signed-in users, installed (`standalone`) windows, deep/invite links and the legal routes. Standalone AR/EN `/privacy` and `/terms` pages include a Last Updated badge, collapsible/sticky Quick Jump table of contents, numbered sections and subtle anchor links. The PWA ships `manifest.webmanifest`, 192/512/maskable + Apple touch icons, a build-versioned service worker (network-first HTML, static-assets-only caching, never `/api/*`, Supabase or analytics), a localized Update Available prompt, and link capturing (`launch_handler` + `handle_links`) wired to an in-app Navigation API deep-link bridge. Optional GA4 uses a typed helper with manual SPA page views and allowlisted custom events. Social/contact URLs live in `src/config/socialLinks.ts`; empty entries stay hidden.
+- **Clean open 3D venue** — the dark stadium bowl, stand tiers, perimeter walls, seat blocks, advertising boards and futsal roof trusses were removed so every format (11v11, 7v7, 5v5 Futsal) shows the clean pitch, apron, goals, ball and tokens. Floodlight masts, the horizon fog and distant bokeh/glow atmosphere remain unchanged.
 - **Reusable UI primitives** (`src/components/ui/`) — Button, IconButton, Badge, Card, SectionHeader, PageHeader, Tabs, Dialog, Sheet, DropdownMenu, TextField, Select, EmptyState, Tooltip, Toast system, plus a shared focus-trap hook.
-- **Dashboard** (`/`) — working actions, format specifications for 11-a-side / 7-a-side / Futsal, recent local sessions, domain toolkit counts and a searchable/filterable nine-phase roadmap.
+- **Dashboard** (`/` for signed-in / installed users; anonymous browser visitors see the landing page) — working actions, format specifications for 11-a-side / 7-a-side / Futsal, recent local sessions and domain toolkit counts.
 - **Local projects** — `/sessions` manages sessions and JSON imports; `/library` manages shared squads and custom formations. Changes autosave in IndexedDB. Save errors retain work in memory and offer JSON export; corrupt data also offers raw backup. PNG export captures the Studio view and projected labels.
 - **Match Simulator** (`/simulator`) — deterministic metre-based rehearsal, saved and importable scenario snapshots, playback controls, derived event/movement results and equal-duration comparisons. Inputs are saved in a separate local IndexedDB database. Every result is labelled simulated.
 - **AI Tactical Analyst** (`/analyst`) computes spatial facts from active workspace data and validates evidence-linked server responses. Provider configuration remains server-side.
@@ -63,7 +65,7 @@ Future modules remain clearly labelled **Planned** until they are genuinely func
 
 | Path | Module | Status |
 | --- | --- | --- |
-| `/` | Dashboard | **Live** |
+| `/` | Identity landing page (anonymous browser) or Dashboard (signed-in, standalone, deep links) | **Live** |
 | `/studio` | Tactical Studio (live 3D studio + `#formats` reference section) | **Live** |
 | `/sessions` | Sessions | **Live — Phase 5 complete** |
 | `/squads` | Squads & Players | **Live — Phase 3 complete** |
@@ -74,6 +76,8 @@ Future modules remain clearly labelled **Planned** until they are genuinely func
 | `/performance` | Performance Analysis | **Live — saved runs and coach-entered data** |
 | `/performance-analysis` | Performance Analysis alias | **Live** |
 | `/workspace` | Coach Workspace | **Live — Phase 8 verification in progress** |
+| `/privacy` | Privacy Policy | **Live** |
+| `/terms` | Terms of Service | **Live** |
 | any other path | Not found (404) | Live |
 
 > **Hosting note:** routing uses HTML5 history. Production hosts must rewrite unknown paths to `index.html` (SPA fallback); Vite's dev server and `vite preview` already do this.

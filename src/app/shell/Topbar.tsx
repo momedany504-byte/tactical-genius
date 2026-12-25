@@ -11,6 +11,7 @@ import { useStudioStore } from '@/store'
 import { useProjectStore } from '@/store/projectStore'
 import { getCloudSyncSnapshot, subscribeCloudSync } from '@/services/cloud/sync'
 import { useLanguage } from '@/services/localization'
+import { trackEvent } from '@/lib/analytics'
 
 interface TopbarProps {
   onOpenNav: () => void
@@ -81,7 +82,11 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
           </span>
           <span className="sr-only" role="status" aria-live="polite">{cloudSync.message}</span>
 
-          <button type="button" onClick={() => setLanguage(language === 'en' ? 'ar' : 'en')}
+          <button type="button" onClick={() => {
+            const next = language === 'en' ? 'ar' : 'en'
+            setLanguage(next)
+            trackEvent('language_changed', { language: next })
+          }}
             aria-label={language === 'en' ? 'Switch language to Arabic' : 'Switch language to English'}
             className="inline-flex h-9 items-center rounded-lg border border-line bg-surface/70 px-2.5 text-[12px] font-semibold text-ink-muted hover:text-ink">
             {language === 'en' ? 'العربية' : 'English'}

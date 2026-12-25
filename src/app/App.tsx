@@ -4,6 +4,9 @@ import { AppRoutes } from './AppRoutes'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PersistenceBoundary } from '@/features/sessions/PersistenceBoundary'
 import { LocalizedContent } from '@/services/localization'
+import { AnalyticsTracker } from './AnalyticsTracker'
+import { DeepLinkHandler } from './DeepLinkHandler'
+import { PwaUpdatePrompt } from '@/components/pwa/PwaUpdatePrompt'
 
 /**
  * Application entry component.
@@ -16,7 +19,14 @@ export default function App() {
     <ErrorBoundary>
       <BrowserRouter>
         <ToastProvider>
-          <PersistenceBoundary><LocalizedContent><AppRoutes /></LocalizedContent></PersistenceBoundary>
+          <PersistenceBoundary>
+            <LocalizedContent>
+              <AnalyticsTracker />
+              <DeepLinkHandler />
+              <AppRoutes />
+              <PwaUpdatePrompt />
+            </LocalizedContent>
+          </PersistenceBoundary>
         </ToastProvider>
       </BrowserRouter>
     </ErrorBoundary>

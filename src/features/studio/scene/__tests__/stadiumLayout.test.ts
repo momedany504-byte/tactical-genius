@@ -2,15 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { MATCH_FORMAT_IDS, buildPitchPlan, createPitchConfiguration } from '@/domain'
 import type { MatchFormatId, PitchPlan } from '@/domain'
 import { getScenePalette } from '../scenePalette'
-import {
-  STADIUM_BOARD_SIZE,
-  STADIUM_SEAT_SIZE,
-  buildStadiumBoards,
-  buildStadiumSeats,
-  buildStadiumStructureLayout,
-  stadiumBoxBounds,
-} from '../stadiumLayout'
+import { buildStadiumStructureLayout, stadiumBoxBounds } from '../stadiumLayout'
 import type { StadiumBounds } from '../stadiumLayout'
+import * as stadiumLayout from '../stadiumLayout'
 
 const MARGIN = 0.5
 
@@ -28,33 +22,39 @@ function expectOutsidePitch(format: MatchFormatId, plan: PitchPlan, label: strin
   expect(outside, `${format} ${label} crosses the playing surface`).toBe(true)
 }
 
-describe('stadium silhouettes stay outside every pitch format', () => {
-  it.each(MATCH_FORMAT_IDS)('%s: stands, rails, bowl, roof and floodlights never cross the pitch', (format) => {
+describe('clean open stadium layout', () => {
+  it.each(MATCH_FORMAT_IDS)('%s: exposes floodlights only — no bowl, walls, stands, seats, boards or trusses', (format) => {
     const plan = planFor(format)
     const palette = getScenePalette(format)
-    const indoor = palette.venue === 'indoor'
-    const layout = buildStadiumStructureLayout(plan, indoor)
-    expect(layout.boxes.length).toBeGreaterThan(0)
-    for (const box of layout.boxes) expectOutsidePitch(format, plan, box.id, stadiumBoxBounds(box))
+    const layout = buildStadiumStructureLayout(plan, palette.venue === 'indoor')
 
-    const seats = buildStadiumSeats(plan, palette.seatColors)
-    const boards = buildStadiumBoards(plan, palette.boardColors)
-    expect(seats.length).toBeGreaterThan(0)
-    expect(boards.length).toBeGreaterThan(0)
-    for (const [index, seat] of seats.entries()) {
-      expectOutsidePitch(format, plan, `seat-${index}`, stadiumBoxBounds({
-        position: seat.position,
-        size: STADIUM_SEAT_SIZE,
-        rotationY: seat.rotation,
-      }))
+    // The layout object is deliberately reduced to the free-standing lights.
+    expect(Object.keys(layout)).toEqual(['floodlights'])
+    expect('boxes' in (layout as unknown as Record<string, unknown>)).toBe(false)
+    expect(layout.floodlights).toHaveLength(palette.venue === 'outdoor' ? 4 : 0)
+    for (const light of layout.floodlights) {
+      expect(light.id).toMatch(/^floodlight-/)
+      expect(light.head.size.every((value) => value > 0)).toBe(true)
     }
-    for (const [index, board] of boards.entries()) {
-      expectOutsidePitch(format, plan, `board-${index}`, stadiumBoxBounds({
-        position: board.position,
-        size: STADIUM_BOARD_SIZE,
-        rotationY: board.rotation,
-      }))
+  })
+
+  it('no longer exports seating, advertising board or bowl geometry builders', () => {
+    const exported = stadiumLayout as unknown as Record<string, unknown>
+    for (const legacy of [
+      'buildStadiumSeats',
+      'buildStadiumBoards',
+      'STADIUM_SEAT_SIZE',
+      'STADIUM_BOARD_SIZE',
+      'STADIUM_SEAT_ROWS',
+    ]) {
+      expect(legacy in exported, `${legacy} must stay removed`).toBe(false)
     }
+  })
+
+  it.each(['11-a-side', '7-a-side'] as const)('%s: every floodlight pole and head stays far outside the pitch and run-off', (format) => {
+    const plan = planFor(format)
+    const layout = buildStadiumStructureLayout(plan, false)
+    expect(layout.floodlights).toHaveLength(4)
     for (const light of layout.floodlights) {
       const [x, , z] = light.position
       const radius = light.pole.bottomRadius
@@ -71,20 +71,32 @@ describe('stadium silhouettes stay outside every pitch format', () => {
     }
   })
 
-  it('places all four futsal roof trusses at the hall perimeter, never over the court', () => {
+  it('futsal court is fully open: no roof truss, wall or stand geometry remains', () => {
     const plan = planFor('5-a-side')
+    const palette = getScenePalette('5-a-side')
+    expect(palette.venue).toBe('indoor')
+
     const layout = buildStadiumStructureLayout(plan, true)
-    const trusses = layout.boxes.filter((box) => box.id.startsWith('truss-'))
-    expect(trusses).toHaveLength(4)
-    for (const truss of trusses) {
-      const bounds = stadiumBoxBounds(truss)
-      const halfLength = plan.dimensions.length / 2
-      const halfWidth = plan.dimensions.width / 2
-      expect(bounds.max[0] < -halfLength || bounds.min[0] > halfLength
-        || bounds.max[2] < -halfWidth || bounds.min[2] > halfWidth).toBe(true)
+    expect(layout.floodlights).toHaveLength(0)
+    expect(Object.keys(layout)).toEqual(['floodlights'])
+
+    // Nothing in the layout footprint can sit above the court.
+    const footprints = layout.floodlights.map((light) => stadiumBoxBounds({
+      position: light.position,
+      size: [light.pole.bottomRadius * 2, light.pole.height, light.pole.bottomRadius * 2],
+    }))
+    for (const bounds of footprints) {
+      expectOutsidePitch('5-a-side', plan, 'futsal-light-footprint', bounds)
     }
-    // No truss centre sits above the playing rectangle on both axes.
-    expect(trusses.every((truss) => Math.abs(truss.position[0]) > plan.dimensions.length / 2
-      || Math.abs(truss.position[2]) > plan.dimensions.width / 2)).toBe(true)
+  })
+
+  it('measures free-standing light footprints without rotating them over the pitch', () => {
+    const bounds = stadiumBoxBounds({ position: [45, 2, -40], size: [4, 4, 2] })
+    expect(bounds.min).toEqual([43, 0, -41])
+    expect(bounds.max).toEqual([47, 4, -39])
+
+    const rotated = stadiumBoxBounds({ position: [45, 2, -40], size: [4, 4, 2], rotationY: Math.PI / 2 })
+    expect(rotated.min).toEqual([44, 0, -42])
+    expect(rotated.max).toEqual([46, 4, -38])
   })
 })

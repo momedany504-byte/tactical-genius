@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { readCloudSession } from '@/services/cloud/client'
 import { getCloudConfig } from '@/services/cloud/config'
 import { useLanguage } from '@/services/localization'
+import { trackEvent } from '@/lib/analytics'
 import { useStudioStore } from '@/store'
 import { StudioPage } from '@/features/studio/StudioPage'
 import {
@@ -286,6 +287,7 @@ export function LiveLecturePage() {
   const [broadcastLinkState, setBroadcastLinkState] = useState<'connecting' | 'live' | 'offline' | 'ended'>('connecting')
   const [remoteBroadcast, setRemoteBroadcast] = useState<MediaStream | null>(null)
   const abort = useRef<AbortController | null>(null)
+  const trackedLectureStart = useRef<string | null>(null)
   const lifecycle = useRef(0)
   const leavingRef = useRef(false)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -481,6 +483,10 @@ export function LiveLecturePage() {
         if (sequence !== lifecycle.current || controller.signal.aborted) return
         setEndSupported(value.config.endConferenceSupported)
         setConfig(value.config)
+        if (host && trackedLectureStart.current !== room) {
+          trackedLectureStart.current = room
+          trackEvent('live_lecture_started', { surface: 'live_lecture' })
+        }
         if (typeof value.limit === 'number' || typeof value.remainingToday === 'number' || value.unlimited) updateQuota(value)
       })
       .catch((reason: unknown) => {

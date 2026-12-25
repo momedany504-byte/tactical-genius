@@ -28,6 +28,7 @@ import {
   videoExportReducer,
 } from '@/services/performance/videoExport'
 import { useLanguage } from '@/services/localization'
+import { trackEvent } from '@/lib/analytics'
 import { DEFAULT_CAMERA_PRESET } from '@/config/studio'
 import type { CameraPresetId } from '@/config/studio'
 
@@ -172,6 +173,7 @@ export function PerformancePage() {
           if (scopeKeyRef.current !== recordedScopeKey) return
           downloadBlob(result.blob, result.filename)
           dispatchExport({ type: 'finish', filename: result.filename })
+          trackEvent('export_video', { surface: 'performance', format: runItem.scenario.workspace.format })
           setVideoMessage({ scopeKey: recordedScopeKey, text: result.filename })
         } catch (exportError) {
           if (scopeKeyRef.current !== recordedScopeKey) return

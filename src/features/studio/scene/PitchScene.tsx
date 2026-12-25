@@ -183,7 +183,7 @@ export function PitchScene({
       />
       <Pitch plan={plan} textureAnisotropy={renderBudget.textureAnisotropy} />
       <StadiumAtmosphere plan={plan} />
-      <Stadium plan={plan} shadows={renderBudget.shadows} />
+      <Stadium plan={plan} />
       <Goals plan={plan} shadows={renderBudget.shadows} textureAnisotropy={renderBudget.textureAnisotropy} />
       <CornerFlags plan={plan} />
       <TacticalDrawings dimensions={plan.dimensions} hiddenIds={hiddenDrawingIds} interactive={drawingsInteractive} />

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="tg-icon-bg" cx="50%" cy="36%" r="72%">
+      <stop offset="0" stop-color="#173B2C" />
+      <stop offset="0.55" stop-color="#0E1C16" />
+      <stop offset="1" stop-color="#0D1612" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#tg-icon-bg)" />
+  <g transform="translate(256 264) scale(6.9) translate(-32 -32)">
+    <rect x="13.5" y="18" width="37" height="28" rx="4" stroke="#F2F6F4" stroke-width="2.8" />
+    <path d="M32 18v28" stroke="#F2F6F4" stroke-width="2.8" />
+    <circle cx="32" cy="32" r="6.8" stroke="#3FC884" stroke-width="2.8" />
+    <path d="M13.5 26.5h6.5v11h-6.5" stroke="#3FC884" stroke-width="2.8" stroke-linejoin="round" />
+    <path d="M50.5 26.5H44v11h6.5" stroke="#3FC884" stroke-width="2.8" stroke-linejoin="round" />
+    <circle cx="51" cy="14" r="4.5" fill="#3FC884" />
+  </g>
+</svg>

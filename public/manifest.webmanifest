@@ -1,0 +1,68 @@
+{
+  "id": "/",
+  "name": "Tactical Genius — Football Intelligence Platform",
+  "short_name": "Tactical Genius",
+  "description": "AI-powered football coaching workspace with a live 3D tactical studio, keyframe simulation and video export, Live Lectures and an AI Tactical Analyst.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "theme_color": "#070a09",
+  "background_color": "#070a09",
+  "lang": "en",
+  "dir": "auto",
+  "categories": ["sports", "productivity"],
+  "prefer_related_applications": false,
+  "launch_handler": { "client_mode": ["navigate-existing", "auto"] },
+  "handle_links": "preferred",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Tactical Studio",
+      "short_name": "Studio",
+      "description": "Open the live 3D tactical studio.",
+      "url": "/studio",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Match Simulator",
+      "short_name": "Simulator",
+      "description": "Rehearse a saved tactical setup.",
+      "url": "/simulator",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Live Lecture",
+      "short_name": "Live Lecture",
+      "description": "Host or join a live tactical lecture.",
+      "url": "/live-lecture",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

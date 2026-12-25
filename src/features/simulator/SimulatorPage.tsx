@@ -25,6 +25,7 @@ import { SimulationTransport } from './SimulationTransport'
 import { SimulationSourceBadge } from './SimulationSourceBadge'
 import { runDurationSeconds, runFrameStartTimes, useSimulationPlayer } from './playback'
 import { useLanguage } from '@/services/localization'
+import { trackEvent } from '@/lib/analytics'
 
 interface ScenarioItem { scenario: SimulationScenario; hasRun: boolean }
 const metricLabels: Record<string, string> = {
@@ -155,6 +156,7 @@ export function SimulatorPage() {
       setMessage(result.source === 'studio-keyframes'
         ? `Playing ${result.frames.length} saved Studio frame${result.frames.length === 1 ? '' : 's'} (${(result.durationSeconds ?? 0).toFixed(1)} s).`
         : `Completed ${result.frames.length.toLocaleString()} frames with ${result.events.length} simulated events.`)
+      trackEvent('run_simulation', { surface: 'simulator', format })
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Simulation could not run.') } finally { setBusy(false) }
   }
   const openScenario = async (id: string) => {

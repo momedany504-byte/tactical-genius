@@ -6,8 +6,10 @@ import '@fontsource-variable/noto-sans-arabic'
 import '@/index.css'
 import App from '@/app/App'
 import { initializeLocalization } from '@/services/localization'
+import { initializePwa } from '@/lib/pwa'
 
 initializeLocalization()
+initializePwa()
 
 const rootElement = document.getElementById('root')
 
