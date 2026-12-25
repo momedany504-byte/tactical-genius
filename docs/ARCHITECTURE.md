@@ -253,7 +253,7 @@ Route table (top-level layout route `AppShell`; all children render inside its `
 | `/analyst` | AI Tactical Analyst | Live — Phase 7 complete | Grounded facts and validated server analysis |
 | `/performance` | Performance Analysis | Live | Saved simulation passing, zone and workload analysis |
 | `/performance-analysis` | Performance Analysis | Live alias | Same module route |
-| `/workspace` | Coach Workspace | Live — Phase 8 in progress | Local-first account and project migration controls |
+| `/workspace` | Coach Workspace | Live — Phase 8 in progress | Automatic account workspace sync, team workspaces and member invites |
 | `*` | Not found | — | Designed 404 inside the shell |
 
 - **Configuration-driven:** `src/config/modules.ts` is the single source for navigation, planned-page content, About-dialog targets and route generation (`AppRoutes.tsx` maps `PLANNED_MODULES` to `<PlannedModulePage>`). `src/config/roadmap.ts` drives the dashboard roadmap and its pure filter. Unit tests assert ids/paths are unique and remaining planned modules carry complete honest-status content.

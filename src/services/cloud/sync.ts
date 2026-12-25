@@ -2,7 +2,7 @@ import { CloudClientError, ensurePersonalWorkspace, loadCloudProject, migratePro
 import { cloudConfigured } from './config'
 import { readCloudSession } from './session'
 import { decideSync, hasCoachingData, sameBundle, validateBundle } from './bundle'
-import type { WorkspaceBundle } from './bundle'
+import type { SyncDecision, WorkspaceBundle } from './bundle'
 import { preserveCopy, readJournal, writeJournal } from './journal'
 import type { SyncJournal } from './journal'
 import { getLocalScopeKey, scopeForUserId } from '@/services/persistence/scope'
@@ -114,9 +114,30 @@ export async function initializeCloudSync(local: LocalAdapter, key: string = get
     }
   } catch (error) { if (generation === epoch) publish({ status: 'error', message: error instanceof Error ? error.message : 'Workspace recovery storage is unavailable.' }) }
 }
+/** Flush edits for the workspace we are leaving before its local cache is replaced by another workspace. */
+async function flushLeavingWorkspace(scope: string): Promise<boolean> {
+  const userId = readCloudSession()?.user.id
+  const workspaceId = snapshot.workspaceId
+  const binding = journal.binding
+  if (!adapter || !userId || !workspaceId || !binding || binding.userId !== userId || binding.workspaceId !== workspaceId) return true
+  if (snapshot.review || journal.pendingInstall) return true
+  if (timer) { clearTimeout(timer); timer = null }
+  if (running) { try { await running } catch { /* refreshWorkspace publishes its own failure state. */ } }
+  if (!adapter || scopeKey !== scope) return false
+  let local: WorkspaceBundle
+  try { local = await adapter.read() } catch { return true }
+  if (sameBundle(local, binding.base)) return true
+  await refreshWorkspace()
+  if (!adapter || scopeKey !== scope) return false
+  const currentBinding = journal.binding
+  if (!currentBinding) return false
+  try { return sameBundle(await adapter.read(), currentBinding.base) } catch { return false }
+}
 export async function selectCloudWorkspace(workspaceId: string) {
   if (!adapter || !initialized || !scopeKey) return
   const scope = scopeKey
+  if (!await flushLeavingWorkspace(scope)) throw new Error('Your latest changes are still syncing. Stay online and try again before opening another workspace.')
+  if (!adapter || !initialized || scopeKey !== scope || !scope) return
   epoch += 1
   if (timer) { clearTimeout(timer); timer = null }
   if (running) { try { await running } catch { /* Previous work settled. */ } }
@@ -187,19 +208,35 @@ export async function refreshWorkspace(): Promise<void> {
     const remote = cloud ? validateBundle({ schemaVersion: 1, project: cloud.project, simulations: cloud.simulations }) : null
     const binding = journal.binding
     const established = binding?.userId === userId && binding.workspaceId === workspaceId
-    const decision = cloud?.legacy || (remote && hasCoachingData(remote) && !hasCoachingData(local))
-      ? 'conflict'
-      : decideSync(local, remote, established ? binding.base : null, established)
+    const previousBinding = binding && binding.userId === userId && binding.workspaceId !== workspaceId ? binding : null
+    // A clean cache of the workspace being left may adopt the newly opened
+    // workspace without a review: load its cloud copy, or seed it when empty.
+    const leavingClean = Boolean(previousBinding && sameBundle(local, previousBinding.base))
+    let decision: SyncDecision
+    if (cloud?.legacy) {
+      // Legacy rows are migrated to the snapshot table on pull; only ask when
+      // both sides actually hold different coaching work.
+      decision = hasCoachingData(local) && (!remote || !hasCoachingData(remote) || !sameBundle(local, remote)) ? 'conflict' : 'pull'
+    } else if (!established && leavingClean) {
+      decision = !remote ? 'push' : sameBundle(local, remote) ? 'equal' : 'pull'
+    } else {
+      decision = decideSync(local, remote, established ? binding.base : null, established)
+    }
     if (!stillCurrent(userId, workspaceId, generation)) return
     if (decision === 'conflict') { await reviewCopies(local, remote, cloud?.revision ?? 0, userId, workspaceId, Boolean(cloud?.legacy), scope, generation); return }
     if (decision === 'push') {
-      await preserveCopy('Shared copy before sync update', binding!.base, scope)
+      const previous = established && binding ? binding.base : remote
+      if (previous) await preserveCopy('Shared copy before sync update', previous, scope)
       if (!stillCurrent(userId, workspaceId, generation)) return
-      const revision = await migrateProject(local.project, workspaceId, binding!.revision, local.simulations, userId)
+      const revision = await migrateProject(local.project, workspaceId, cloud?.revision, local.simulations, userId)
       if (!stillCurrent(userId, workspaceId, generation)) return
       await remember(local, userId, workspaceId, revision, scope)
     } else if (decision === 'pull') {
-      await installBundle(remote!, local, userId, workspaceId, cloud!.revision, scope, generation)
+      const revision = cloud!.legacy
+        ? await migrateProject(remote!.project, workspaceId, undefined, remote!.simulations, userId)
+        : cloud!.revision
+      if (!stillCurrent(userId, workspaceId, generation)) return
+      await installBundle(remote!, local, userId, workspaceId, revision, scope, generation)
     } else await remember(local, userId, workspaceId, cloud!.revision, scope)
     if (!stillCurrent(userId, workspaceId, generation)) return
     const current = await currentAdapter.read()

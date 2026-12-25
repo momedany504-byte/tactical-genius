@@ -22,17 +22,16 @@ try {
     const check = (value, message) => { checks += 1; if (!value) throw new Error(message) }
     try {
       await page.goto(new URL('/workspace', base).href, { waitUntil: 'networkidle' })
-      check(await page.getByRole('heading', { name: 'Coach Workspace' }).count() === 1, 'workspace route is live')
-      check(await page.getByRole('heading', { name: 'Local mode is active' }).count() === 1, 'missing environment reports local-only mode')
-      check((await page.locator('body').innerText()).includes('No cloud request will run'), 'cloud access is not attempted without credentials')
-      check((await page.locator('body').innerText()).includes('Storage status'), 'local storage status is shown')
+      check(await page.getByRole('heading', { name: 'Account & workspace' }).count() === 1, 'workspace route is live')
+      check((await page.locator('body').innerText()).includes('Cloud sync is not configured. Work stays on this device.'), 'missing environment reports local-only mode')
+      check(await page.getByRole('button', { name: 'Download project JSON' }).count() === 0, 'the project JSON backup button is removed')
+      check(await page.getByRole('button', { name: 'Import workspace JSON' }).count() === 0, 'the workspace JSON import control is removed')
+      check(await page.getByRole('button', { name: 'Review copies' }).count() === 0 && await page.getByRole('button', { name: 'Refresh copy review' }).count() === 0, 'manual copy-review controls are absent')
 
-      const jsonDownload = page.waitForEvent('download')
-      await page.getByRole('button', { name: 'Export project JSON' }).click()
-      check((await jsonDownload).suggestedFilename() === 'tactical-genius-local-project.json', 'JSON backup downloads with a clear filename')
+      await page.locator('summary').filter({ hasText: 'More' }).click()
       const reportDownload = page.waitForEvent('download')
       await page.getByRole('button', { name: 'Export coaching report' }).click()
-      check((await reportDownload).suggestedFilename() === 'tactical-genius-coaching-report.html', 'coaching report downloads')
+      check((await reportDownload).suggestedFilename() === 'tactical-genius-coaching-report.html', 'coaching report downloads from More')
 
       await context.setOffline(true)
       await page.evaluate(() => window.dispatchEvent(new Event('offline')))
@@ -41,7 +40,7 @@ try {
       check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), 'no horizontal overflow')
       await page.screenshot({ path: join(output, `phase8-workspace-${viewport.name}.png`), fullPage: true })
       check(errors.length === 0, `console errors: ${errors.join(' | ')}`)
-      console.log(`✓ ${viewport.name}: local-only state, explicit exports, offline indicator and responsive layout`)
+      console.log(`✓ ${viewport.name}: local-only state, report export from More, offline indicator and responsive layout`)
     } catch (error) {
       failed = true
       console.error(`✗ ${viewport.name}: ${error.stack ?? error}`)

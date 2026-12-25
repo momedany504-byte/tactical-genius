@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Cloud, Download, FolderSync, LockKeyhole, LogOut, Plus, UserPlus, Wifi, WifiOff, X } from 'lucide-react'
+import { Check, ChevronDown, Cloud, Download, FolderSync, LoaderCircle, LogOut, Plus, UserPlus, WifiOff, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { useLanguage } from '@/services/localization'
 import { downloadJson } from '@/services/export/download'
 import { copyText } from '@/lib/clipboard'
 import { currentProject, saveProject, useProjectStore } from '@/store/projectStore'
@@ -24,7 +25,6 @@ import {
   listWorkspaceInvitations,
   listWorkspaceMembers,
   listOrganizations,
-  loadCloudProject,
   readCloudSession,
   signIn,
   signOut,
@@ -32,13 +32,12 @@ import {
   subscribeCloudSession,
 } from '@/services/cloud/client'
 import { forgetInvitationLink, readInvitationLink } from '@/services/cloud/invitationLink'
-import type { CloudOrganization, CloudProjectRecord, WorkspaceInvitation, WorkspaceMember } from '@/services/cloud/client'
+import type { CloudOrganization, WorkspaceInvitation, WorkspaceMember } from '@/services/cloud/client'
 import {
   getCloudSyncSnapshot,
   recoverInterruptedInstall,
   refreshWorkspace,
   resolveWorkspace,
-  restoreWorkspaceBackup,
   selectCloudWorkspace,
   subscribeCloudSync,
 } from '@/services/cloud/sync'
@@ -51,24 +50,21 @@ import {
 } from '@/services/persistence/legacy'
 
 export function WorkspacePage() {
-  useDocumentTitle('Account and workspace')
+  useDocumentTitle('Account & workspace')
+  const { t } = useLanguage()
   const [searchParams] = useSearchParams()
   const projectStatus = useProjectStore((state) => state.status)
-  const sessions = useProjectStore((state) => state.sessions)
   const cloudSync = useSyncExternalStore(subscribeCloudSync, getCloudSyncSnapshot, getCloudSyncSnapshot)
   const session = useSyncExternalStore(subscribeCloudSession, readCloudSession, readCloudSession)
   const configured = cloudConfigured()
-  const [organizationState, setOrganizationState] = useState<{
-    userId: string
-    organizations: CloudOrganization[]
-    copies: Record<string, CloudProjectRecord | null>
-  } | null>(null)
+  const [organizationState, setOrganizationState] = useState<{ userId: string; organizations: CloudOrganization[] } | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [organizationName, setOrganizationName] = useState('')
+  const [creatingTeam, setCreatingTeam] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<'analyst' | 'coach'>('analyst')
-  const [inviteUrl, setInviteUrl] = useState('')
+  const [inviteUrl, setInviteUrl] = useState<{ organizationId: string; url: string } | null>(null)
   const [memberState, setMemberState] = useState<{ organizationId: string; members: WorkspaceMember[]; invitations: WorkspaceInvitation[] } | null>(null)
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>(() => searchParams.get('mode') === 'sign-up' ? 'sign-up' : 'sign-in')
   const [online, setOnline] = useState(() => navigator.onLine)
@@ -76,27 +72,23 @@ export function WorkspacePage() {
   const [busy, setBusy] = useState(false)
   const [allowLocalOnlySignOut, setAllowLocalOnlySignOut] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  const [moreOpen, setMoreOpen] = useState(false)
   const acceptingInvitation = useRef(false)
   const [legacyState, setLegacyState] = useState<{ userId: string; data: LegacyLocalData | null } | null>(null)
   const userId = session?.user.id ?? null
+  const signedIn = Boolean(configured && session)
   // State from another account is never rendered while a new account is loading.
   const organizations = userId && organizationState?.userId === userId ? organizationState.organizations : []
-  const cloudCopies = userId && organizationState?.userId === userId ? organizationState.copies : {}
   const legacy = userId && legacyState?.userId === userId ? legacyState.data : null
   const hasImportableLegacy = Boolean(legacy && (legacy.project || legacy.simulations.length || legacy.analysisHistory.length))
-  const workspaceStatus = projectStatus === 'error' || projectStatus === 'memory' || projectStatus === 'loading'
-    ? 'Needs attention'
-    : projectStatus === 'unsaved' || projectStatus === 'saving'
-      ? 'Syncing'
-      : configured && cloudSync.workspaceId
-        ? cloudSync.status === 'synced'
-          ? 'Synced'
-          : cloudSync.status === 'syncing'
-            ? 'Syncing'
-            : cloudSync.status === 'conflict'
-              ? 'Review copies'
-              : 'Saved on this device'
-        : 'Saved on this device'
+  const orderedOrganizations = [...organizations].sort((left, right) => left.kind === right.kind ? 0 : left.kind === 'personal' ? -1 : 1)
+  const syncBadge = !online || cloudSync.status === 'offline'
+    ? { label: 'Offline', tone: 'neutral' as const, icon: WifiOff }
+    : signedIn
+      ? projectStatus !== 'saved' || cloudSync.status === 'syncing' || cloudSync.status === 'conflict' || cloudSync.status === 'error' || cloudSync.status === 'local'
+        ? { label: 'Saving…', tone: 'gold' as const, icon: LoaderCircle }
+        : { label: 'Synced', tone: 'turf' as const, icon: Check }
+      : null
 
   useEffect(() => {
     const on = () => setOnline(true); const off = () => setOnline(false)
@@ -104,17 +96,14 @@ export function WorkspacePage() {
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
   }, [])
   useEffect(() => {
-    if (!userId) return
+    if (!userId || !configured) return
     let current = true
     void (async () => {
       try {
         await ensurePersonalWorkspace()
         const items = await listOrganizations()
         if (!current || readCloudSession()?.user.id !== userId) return
-        const copies = await Promise.all(items.map(async (organization) => [organization.id, await loadCloudProject(organization.id, userId)] as const))
-        if (current && readCloudSession()?.user.id === userId) {
-          setOrganizationState({ userId, organizations: items, copies: Object.fromEntries(copies) })
-        }
+        setOrganizationState({ userId, organizations: items })
       } catch (error) {
         if (current && readCloudSession()?.user.id === userId) {
           setMessage(error instanceof Error ? error.message : 'Workspaces could not be loaded.')
@@ -122,7 +111,7 @@ export function WorkspacePage() {
       }
     })()
     return () => { current = false }
-  }, [userId, reloadKey])
+  }, [userId, configured, reloadKey])
   useEffect(() => {
     const invitationLink = readInvitationLink()
     if (!invitationLink || acceptingInvitation.current) return
@@ -188,7 +177,7 @@ export function WorkspacePage() {
       return
     }
     // Clearing the session switches both local project and cloud sync runtimes to the isolated guest scope.
-    setOrganizationState(null); setLegacyState(null); setAllowLocalOnlySignOut(false)
+    setOrganizationState(null); setLegacyState(null); setAllowLocalOnlySignOut(false); setInviteUrl(null)
     setMessage(syncResult === 'synced'
       ? 'Signed out. Your device and shared workspace copies are saved.'
       : 'Signed out. Your work is saved on this device only; it will not appear on another device until you sync a workspace.')
@@ -199,16 +188,16 @@ export function WorkspacePage() {
     else setMessage('Account created. Check your email to confirm it, then sign in.')
   })
   const importLegacy = () => void run(async () => {
-    const result = await importLegacyLocalData()
+    await importLegacyLocalData()
     if (userId) setLegacyState({ userId, data: null })
     setReloadKey((value) => value + 1)
-    setMessage(`Imported ${result.sessions} session(s), ${result.simulations} simulator record(s) and ${result.analyses} analyses into this account. Backups were kept; nothing is uploaded until you confirm a copy.`)
+    setMessage('Older local data imported into this account. A backup was kept.')
   })
   const hideLegacy = () => {
     try {
       dismissLegacyLocalData()
       if (userId) setLegacyState({ userId, data: null })
-      setMessage('Older local data stays hidden and untouched in this browser.')
+      setMessage('Older local data stays hidden and untouched on this device.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Older local data could not be hidden.') }
   }
   const downloadLegacyBackup = () => {
@@ -220,248 +209,249 @@ export function WorkspacePage() {
     const url = URL.createObjectURL(blob); const link = document.createElement('a')
     link.href = url; link.download = 'tactical-genius-coaching-report.html'; link.click(); URL.revokeObjectURL(url)
   }
-  const personalWorkspace = organizations.find((organization) => organization.kind === 'personal' && organization.ownerId === userId)
-  const comparisonOrganization = organizations.find((organization) => organization.id === cloudSync.review?.workspaceId)
-    ?? organizations.find((organization) => organization.id === cloudSync.workspaceId)
-    ?? personalWorkspace
-  const comparisonCopy = comparisonOrganization ? cloudCopies[comparisonOrganization.id] : null
+  const activeInviteUrl = inviteUrl && inviteUrl.organizationId === selectedOrganization?.id ? inviteUrl.url : ''
+  const showConflict = Boolean(cloudSync.review || cloudSync.recoveryPending)
 
   return (
-    <div className="mx-auto w-full max-w-[1240px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
-      <div className="space-y-5 sm:space-y-6">
+    <div className="mx-auto w-full max-w-[1100px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+      <div className="space-y-4 sm:space-y-5">
         <PageHeader
           eyebrow="Your account"
-          title="Account and workspace"
+          title="Account & workspace"
           icon={Cloud}
-          description="Keep sessions, squads, formations and simulator work private to your account and available across your signed-in devices."
-          meta={<Badge tone={workspaceStatus === 'Synced' ? 'turf' : workspaceStatus === 'Needs attention' || workspaceStatus === 'Review copies' ? 'gold' : 'neutral'} icon={workspaceStatus === 'Needs attention' || !online ? WifiOff : Wifi}>{workspaceStatus}</Badge>}
+          description="Your account, workspaces and team access."
         />
-        <div className="grid gap-5">
-          <div className="space-y-4">
-            <Card className="p-5 sm:p-6">
-              <SectionHeader
-                eyebrow="Sign in to sync"
-                title={configured ? 'Your coaching account' : 'Local work is ready'}
-                headingLevel="h2"
-                description={configured ? 'Signed-out work is isolated from every account. Sign in to open your own private workspace and compare copies before syncing.' : 'Connect Supabase when your workspace is configured. Local work stays isolated per account or guest on this browser.'}
-              />
-              {configured && session ? (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-turf-400/20 bg-turf-400/[0.04] p-3">
-                  <div>
-                    <p className="text-[12px] font-semibold text-ink">{session.user.email ?? session.user.id}</p>
-                    <p className="mt-1 text-[11px] text-ink-muted">{cloudSync.message}</p>
-                    {!cloudSync.workspaceId ? <p className="mt-1 text-[11px] text-gold-200">No workspace selected. Work is saved on this browser and device only.</p> : null}
-                    {allowLocalOnlySignOut && cloudSync.status !== 'synced' ? <p className="mt-2 text-[11px] text-gold-200">Unsynced changes may not appear on another device.</p> : null}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {cloudSync.workspaceId && cloudSync.status !== 'synced' && !cloudSync.review ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => refreshWorkspace())}><FolderSync className="size-3.5" />Retry sync</Button> : null}
-                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => handleSignOut()}><LogOut className="size-3.5" />Sign out</Button>
-                    {allowLocalOnlySignOut && cloudSync.status !== 'synced' ? <Button size="sm" variant="danger" disabled={busy} onClick={() => handleSignOut(true)}><LogOut className="size-3.5" />Sign out with device copy only</Button> : null}
-                  </div>
-                </div>
-              ) : configured ? (
-                <>
-                  <AuthForm mode={mode} email={email} password={password} onMode={setMode} onEmail={setEmail} onPassword={setPassword} onSubmit={authenticate} busy={busy} />
-                  <p className="mt-3 text-[11px] leading-5 text-ink-muted">Signed out, you only see an isolated guest workspace. Account data stays hidden on this browser until its owner signs in.</p>
-                </>
-              ) : (
-                <div className="mt-4 rounded-xl border border-gold-300/20 bg-gold-300/[0.04] p-4 text-[12px] leading-5 text-ink-muted">
-                  <p className="flex items-center gap-2 font-semibold text-ink"><LockKeyhole className="size-4 text-gold-200" />Local mode</p>
-                  <p className="mt-1">Your work stays on this browser and device, isolated per account. Cloud sync starts only after cloud access is configured and you confirm a workspace copy.</p>
-                </div>
-              )}
-              {message ? <p role="status" aria-live="polite" className="mt-3 rounded-lg border border-line bg-canvas/50 p-3 text-[11px] leading-5 text-ink-muted">{message}</p> : null}
-            </Card>
 
-            {legacy ? (
-              <Card className="border-gold-300/20 p-5 sm:p-6" data-legacy-local-offer="">
-                <SectionHeader
-                  eyebrow="Older local data"
-                  title="Data from before account storage"
-                  headingLevel="h2"
-                  description="Older unscoped local data is hidden from signed-out visitors and is only offered inside the signed-in account. Original records are left untouched."
-                />
-                <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  <Inventory label="Older local project" value={legacy.project ? `${legacy.project.data.sessions.length} sessions · ${legacy.project.data.squads.length} squads` : 'Damaged · raw backup only'} />
-                  <Inventory label="Older simulator records" value={`${legacy.simulations.length}${legacy.invalidSimulationCount ? ` · ${legacy.invalidSimulationCount} damaged` : ''}`} />
-                  <Inventory label="Older analyses" value={legacy.analysisHistory.length} />
-                </div>
-                <div className="mt-3 rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted">
-                  <p>This account on this device: {sessions.length} session(s).</p>
-                  {comparisonOrganization ? (
-                    comparisonCopy
-                      ? <p className="mt-1">Shared copy “{comparisonOrganization.name}”: {comparisonCopy.project.data.sessions.length} session(s) · {comparisonCopy.simulations.length} simulator record(s). Importing will open the copy comparison and will not replace this shared copy until you choose.</p>
-                      : <p className="mt-1">Workspace “{comparisonOrganization.name}”: no shared copy was loaded or the shared copy is unavailable on this device.</p>
-                  ) : <p className="mt-1">Your private workspace will be checked for a shared copy when you import.</p>}
-                </div>
-                {legacy.projectError ? <p role="alert" className="mt-3 rounded-lg border border-danger/30 bg-danger/[0.05] p-3 text-[11px] leading-5 text-danger">{legacy.projectError} Download the raw backup before attempting recovery. Valid older simulator or analysis records can still be imported separately.</p> : null}
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {hasImportableLegacy ? <Button size="sm" disabled={busy} onClick={importLegacy} data-import-legacy-local=""><Download className="size-3.5" />Import into this account</Button> : null}
-                  <Button size="sm" variant="secondary" onClick={downloadLegacyBackup} data-download-legacy-local=""><Download className="size-3.5" />Download legacy backup</Button>
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={hideLegacy} data-dismiss-legacy-local="">Keep hidden</Button>
-                </div>
-                <p className="mt-3 text-[11px] leading-5 text-ink-subtle">Importing backs up your current account copy, the imported copy and the raw older source to scoped recovery storage first.</p>
-              </Card>
-            ) : null}
+        <Card className="p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold tracking-[-0.02em] text-ink">{t('Account')}</h2>
+            {syncBadge ? <Badge tone={syncBadge.tone} icon={syncBadge.icon} size="sm">{t(syncBadge.label)}</Badge> : null}
+          </div>
 
-            <Card className="p-5 sm:p-6">
-              <SectionHeader eyebrow="Shared coaching data" title="Select a workspace" headingLevel="h2" description="Your personal workspace is private to your account. Team workspaces require explicit membership. Review both copies and choose which to use before syncing." />
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <Inventory label="Sessions on this device" value={sessions.length} />
-                <Inventory label="Device storage" value={projectStatus} />
-                <Inventory label="Your workspaces" value={organizations.length} />
+          {signedIn ? (
+            <>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="min-w-0 truncate text-[13px] text-ink"><bdi>{session?.user.email ?? session?.user.id}</bdi></p>
+                <div className="flex flex-wrap gap-2">
+                  {allowLocalOnlySignOut && cloudSync.status !== 'synced' ? <Button size="sm" variant="danger" disabled={busy} onClick={() => handleSignOut(true)}><LogOut className="size-3.5" />{t('Sign out with device copy only')}</Button> : null}
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => handleSignOut()}><LogOut className="size-3.5" />{t('Sign out')}</Button>
+                </div>
               </div>
-              {session && organizations.length ? (
-                <div className="mt-4 space-y-3">
-                  {organizations.map((organization) => (
-                    <div key={organization.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3">
-                      <div>
-                        <p className="text-[12px] font-semibold text-ink">{organization.name}</p>
-                        <p className="mt-1 text-[10px] text-ink-muted">
-                          {organization.kind === 'personal' ? 'Private personal workspace' : 'Team workspace'} · {organization.role} · {cloudCopies[organization.id] ? `Shared copy · revision ${cloudCopies[organization.id]?.revision}` : 'No loaded shared copy'}
-                        </p>
-                      </div>
-                      <Button size="sm" variant={cloudSync.workspaceId === organization.id ? 'primary' : 'secondary'} disabled={busy} onClick={() => void run(() => selectCloudWorkspace(organization.id))}>
-                        <FolderSync className="size-3.5" />{cloudSync.workspaceId === organization.id ? 'Refresh copy review' : 'Review copies'}
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              ) : session ? <p className="mt-4 rounded-lg border border-dashed border-line p-4 text-[12px] leading-5 text-ink-muted">Your private workspace is being prepared. Create a team workspace below if you need to collaborate.</p> : <p className="mt-4 text-[12px] text-ink-muted">Sign in to see your private workspace and team workspaces.</p>}
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="secondary" onClick={() => downloadJson(currentProject(), 'tactical-genius-local-project-backup.json')}><Download className="size-3.5" />Download project JSON</Button>
-                <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-line px-3 text-[11px] font-semibold text-ink-muted hover:text-ink">
-                  <FolderSync className="size-3.5" />Import workspace JSON
-                  <input className="sr-only" type="file" accept="application/json,.json" onChange={(event) => {
-                    const file = event.target.files?.[0]; if (!file) return
-                    void run(async () => { const raw: unknown = JSON.parse(await file.text()); await restoreWorkspaceBackup(raw); setMessage('Workspace backup restored to this device account only. Review a workspace before syncing.') })
-                    event.target.value = ''
-                  }} />
-                </label>
-                <Button size="sm" variant="ghost" onClick={downloadReport}><Download className="size-3.5" />Export coaching report</Button>
-              </div>
-            </Card>
+              {allowLocalOnlySignOut && cloudSync.status !== 'synced' ? <p className="mt-2 text-[11px] leading-5 text-gold-200">{t('Unsynced changes may not appear on another device.')}</p> : null}
+            </>
+          ) : configured ? (
+            <>
+              <p className="mt-3 text-[12px] text-ink-muted">{t('Sign in to sync across your devices.')}</p>
+              <AuthForm mode={mode} email={email} password={password} onMode={setMode} onEmail={setEmail} onPassword={setPassword} onSubmit={authenticate} busy={busy} />
+            </>
+          ) : (
+            <p className="mt-3 text-[12px] leading-5 text-ink-muted">{t('Cloud sync is not configured. Work stays on this device.')}</p>
+          )}
+          {message ? <p role="status" aria-live="polite" className="mt-3 rounded-lg border border-line bg-canvas/50 p-3 text-[11px] leading-5 text-ink-muted">{t(message)}</p> : null}
+        </Card>
 
-            {selectedOrganization ? (
-              <Card className="p-5 sm:p-6" data-workspace-members={selectedOrganization.id}>
-                <SectionHeader eyebrow="Team access" title={`Members · ${selectedOrganization.name}`} headingLevel="h2" description="Create a one-time invite link for the invited email. They must sign in with that confirmed address before access is granted." />
-                {canManageSelected ? <form className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_auto]" onSubmit={(event) => {
+        <Card className="p-5 sm:p-6">
+          <h2 className="text-lg font-semibold tracking-[-0.02em] text-ink">{t('Workspaces')}</h2>
+          {signedIn ? (
+            <>
+              {orderedOrganizations.length ? (
+                <ul className="mt-4 space-y-2">
+                  {orderedOrganizations.map((organization) => {
+                    const active = cloudSync.workspaceId === organization.id
+                    return (
+                      <li key={organization.id} className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3 py-2.5 ${active ? 'border-turf-400/35 bg-turf-400/[0.05]' : 'border-line'}`}>
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-semibold text-ink"><bdi>{organization.name}</bdi></p>
+                          <p className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-ink-subtle">{t(organization.kind === 'personal' ? 'Personal' : 'Team')}</p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant={active ? 'primary' : 'secondary'}
+                          disabled={busy || active}
+                          aria-current={active ? 'true' : undefined}
+                          style={active ? { opacity: 1 } : undefined}
+                          onClick={() => void run(() => selectCloudWorkspace(organization.id))}
+                        >
+                          {active ? <Check className="size-3.5" /> : <FolderSync className="size-3.5" />}
+                          {t(active ? 'Active' : 'Open')}
+                        </Button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : <p className="mt-3 text-[12px] text-ink-muted">{t('Preparing your workspace…')}</p>}
+
+              {creatingTeam ? (
+                <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
                   event.preventDefault()
                   void run(async () => {
-                    const createdInviteUrl = await inviteWorkspaceMember(selectedOrganization.id, inviteEmail, inviteRole)
-                    setInviteUrl(createdInviteUrl)
-                    setInviteEmail('')
-                    setReloadKey((value) => value + 1)
-                    setMessage('One-time invite link created and ready to copy and share. It expires after 7 days and works once for the invited email.')
+                    if (!userId || !organizationName.trim()) return
+                    const created = await createOrganization(organizationName.trim())
+                    setOrganizationState((current) => current && current.userId === userId
+                      ? { ...current, organizations: [...current.organizations, created] }
+                      : { userId, organizations: [created] })
+                    setOrganizationName('')
+                    setCreatingTeam(false)
+                    await selectCloudWorkspace(created.id)
+                    setMessage('Team workspace created.')
                   })
                 }}>
-                  <input aria-label="Invite email" type="email" required maxLength={320} value={inviteEmail} onChange={(event) => { setInviteEmail(event.target.value); setInviteUrl('') }} placeholder="name@example.com" className="h-10 min-w-0 rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" />
-                  <select aria-label="Invitation role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as 'analyst' | 'coach')} className="h-10 rounded-lg border border-line bg-canvas/70 px-3 text-[12px] text-ink">
-                    <option value="analyst">Analyst (read-only)</option>
-                    <option value="coach">Coach (editor)</option>
-                  </select>
-                  <Button type="submit" disabled={busy || !inviteEmail.trim()}><UserPlus className="size-3.5" />Create invite link</Button>
-                </form> : null}
-                {canManageSelected && inviteUrl ? <div className="mt-3 rounded-lg border border-turf-400/25 bg-turf-400/[0.04] p-3">
-                  <p className="text-[11px] font-semibold text-ink">One-time invite link ready to copy and share</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <input aria-label="Created invite link" readOnly value={inviteUrl} onFocus={(event) => event.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-md border border-line bg-canvas/70 px-2 text-[11px] text-ink-muted" />
-                    <Button size="sm" variant="secondary" onClick={() => void copyText(inviteUrl).then((copied) => setMessage(copied ? 'Invite link copied. It can be accepted once by the signed-in invited email before it expires.' : 'Select and copy the invite link above.'))}>Copy link</Button>
-                  </div>
-                  <p className="mt-2 text-[10px] leading-4 text-ink-subtle">Anyone with this link can attempt acceptance, but only the invited email can join. The link expires in 7 days and is consumed after acceptance.</p>
-                </div> : null}
-                {canManageSelected ? <p className="mt-2 text-[10px] leading-5 text-ink-muted">Analysts can view sessions, squads and formations and use Tactical Analyst. Coaches can also edit shared coaching data. Neither role can manage members or workspace settings.</p> : null}
-                <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                  {canManageSelected ? <section>
-                    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">Active members</h3>
-                    <ul className="mt-2 space-y-2">
-                      {(memberState?.organizationId === selectedOrganization.id ? memberState.members : []).map((member) => (
-                        <li key={member.user_id} className="flex items-center justify-between rounded-lg border border-line p-2.5 text-[11px]">
-                          <span className="min-w-0 truncate text-ink-muted">{member.user_id === userId ? `${(session?.user.email ?? member.display_name) || member.user_id} · you` : (member.email ?? member.display_name) || member.user_id}</span>
-                          <Badge tone={member.role === 'owner' || member.role === 'admin' ? 'gold' : 'neutral'}>{member.role}</Badge>
-                        </li>
-                      ))}
-                    </ul>
-                  </section> : null}
-                  <section>
-                    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">Pending invitations</h3>
-                    <ul className="mt-2 space-y-2">
-                      {(memberState?.organizationId === selectedOrganization.id ? memberState.invitations.filter((invitation) => invitation.link_ready_at || invitation.delivered_at) : []).map((invitation) => (
-                        <li key={invitation.id} className="flex items-center justify-between gap-2 rounded-lg border border-line p-2.5 text-[11px]">
-                          <span className="min-w-0"><span className="block truncate text-ink">{invitation.email}</span><span className="text-ink-subtle">{invitation.role === 'analyst' ? 'Analyst (read-only)' : 'Coach (editor)'}</span></span>
-                          <Button size="sm" variant="ghost" aria-label={`Cancel invitation for ${invitation.email}`} disabled={busy} onClick={() => void run(async () => {
-                            await cancelWorkspaceInvitation(invitation.id)
-                            setReloadKey((value) => value + 1)
-                            setMessage(`Invitation for ${invitation.email} cancelled.`)
-                          })}><X className="size-3.5" />Cancel</Button>
-                        </li>
-                      ))}
-                      {memberState?.organizationId === selectedOrganization.id && memberState.invitations.length === 0 ? <li className="text-[11px] text-ink-subtle">No pending invitations.</li> : null}
-                    </ul>
-                  </section>
+                  <label className="min-w-[200px] flex-1 text-[11px] text-ink-muted">
+                    {t('Workspace name')}
+                    <input aria-label={t('Workspace name')} maxLength={120} className="mt-1 h-10 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" placeholder={t('For example, First Team')} value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} />
+                  </label>
+                  <Button type="submit" size="sm" disabled={busy || !organizationName.trim()}><Plus className="size-3.5" />{t('Create workspace')}</Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { setCreatingTeam(false); setOrganizationName('') }}>{t('Cancel')}</Button>
+                </form>
+              ) : (
+                <Button size="sm" variant="secondary" className="mt-4" onClick={() => setCreatingTeam(true)}><Plus className="size-3.5" />{t('New Team Workspace')}</Button>
+              )}
+            </>
+          ) : (
+            <p className="mt-3 text-[12px] leading-5 text-ink-muted">{t(configured ? 'Sign in to see your shared workspaces.' : 'Connect Supabase to sync workspaces across your devices.')}</p>
+          )}
+        </Card>
+
+        {selectedOrganization ? (
+          <Card className="p-5 sm:p-6" data-workspace-members={selectedOrganization.id}>
+            <SectionHeader title="Team Members" headingLevel="h2" />
+            <p className="mt-2 text-[11px] text-ink-muted"><bdi>{selectedOrganization.name}</bdi></p>
+            {canManageSelected ? (
+              <form className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_190px_auto]" onSubmit={(event) => {
+                event.preventDefault()
+                void run(async () => {
+                  const createdInviteUrl = await inviteWorkspaceMember(selectedOrganization.id, inviteEmail, inviteRole)
+                  setInviteUrl({ organizationId: selectedOrganization.id, url: createdInviteUrl })
+                  setInviteEmail('')
+                  setReloadKey((value) => value + 1)
+                  setMessage('Invite link created. It can be used once by the invited email.')
+                })
+              }}>
+                <input aria-label={t('Invite email')} type="email" required maxLength={320} value={inviteEmail} onChange={(event) => { setInviteEmail(event.target.value); setInviteUrl(null) }} placeholder="name@example.com" className="h-10 min-w-0 rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" />
+                <select aria-label={t('Invitation role')} value={inviteRole} onChange={(event) => setInviteRole(event.target.value as 'analyst' | 'coach')} className="h-10 rounded-lg border border-line bg-canvas/70 px-3 text-[12px] text-ink">
+                  <option value="analyst">{t('Analyst (read-only)')}</option>
+                  <option value="coach">{t('Coach (editor)')}</option>
+                </select>
+                <Button type="submit" size="sm" disabled={busy || !inviteEmail.trim()}><UserPlus className="size-3.5" />{t('Create invite link')}</Button>
+              </form>
+            ) : null}
+            {canManageSelected && activeInviteUrl ? (
+              <div className="mt-3 rounded-xl border border-turf-400/25 bg-turf-400/[0.04] p-3">
+                <p className="text-[11px] font-semibold text-ink">{t('Invite link')}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <input aria-label={t('Created invite link')} readOnly value={activeInviteUrl} onFocus={(event) => event.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-canvas/70 px-2 text-[11px] text-ink-muted" />
+                  <Button size="sm" variant="secondary" onClick={() => void copyText(activeInviteUrl).then((copied) => setMessage(copied ? 'Invite link copied.' : 'Select and copy the invite link above.'))}>{t('Copy link')}</Button>
                 </div>
-              </Card>
+                <p className="mt-2 text-[10px] leading-4 text-ink-subtle">{t('The link works once for the invited email and expires in 7 days.')}</p>
+              </div>
             ) : null}
 
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <section>
+                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">{t('Members')}</h3>
+                <ul className="mt-2 space-y-2">
+                  {(memberState?.organizationId === selectedOrganization.id ? memberState.members : []).map((member) => (
+                    <li key={member.user_id} className="flex items-center justify-between gap-2 rounded-lg border border-line p-2.5 text-[11px]">
+                      <span className="min-w-0 truncate text-ink-muted">
+                        <bdi>{member.user_id === userId ? (session?.user.email ?? member.display_name ?? member.user_id) : (member.email ?? member.display_name ?? member.user_id)}</bdi>
+                        {member.user_id === userId ? <span className="ms-1 text-ink-subtle">· {t('You')}</span> : null}
+                      </span>
+                      <Badge tone={member.role === 'owner' || member.role === 'admin' ? 'gold' : 'neutral'} size="sm">{member.role}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              {canManageSelected && memberState?.organizationId === selectedOrganization.id && memberState.invitations.length > 0 ? (
+                <section>
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">{t('Pending invitations')}</h3>
+                  <ul className="mt-2 space-y-2">
+                    {memberState.invitations.filter((invitation) => invitation.link_ready_at || invitation.delivered_at).map((invitation) => (
+                      <li key={invitation.id} className="flex items-center justify-between gap-2 rounded-lg border border-line p-2.5 text-[11px]">
+                        <span className="min-w-0"><span className="block truncate text-ink"><bdi>{invitation.email}</bdi></span><span className="text-ink-subtle">{t(invitation.role === 'analyst' ? 'Analyst (read-only)' : 'Coach (editor)')}</span></span>
+                        <Button size="sm" variant="ghost" aria-label={`${t('Cancel invitation')}: ${invitation.email}`} disabled={busy} onClick={() => void run(async () => {
+                          await cancelWorkspaceInvitation(invitation.id)
+                          setReloadKey((value) => value + 1)
+                          setMessage('Invitation cancelled.')
+                        })}><X className="size-3.5" />{t('Cancel')}</Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+            </div>
+          </Card>
+        ) : null}
+
+        <details
+          className="group rounded-xl border border-line/70 bg-surface/40"
+          open={moreOpen || showConflict}
+          onToggle={(event) => setMoreOpen(event.currentTarget.open)}
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-[12px] font-semibold text-ink-muted [&::-webkit-details-marker]:hidden hover:text-ink">
+            <span>{t('More')}</span>
+            <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="space-y-4 border-t border-line/70 p-4">
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={downloadReport}><Download className="size-3.5" />{t('Export coaching report')}</Button>
+              {signedIn && cloudSync.workspaceId && cloudSync.status !== 'synced' && !cloudSync.review ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => refreshWorkspace())}><FolderSync className="size-3.5" />{t('Retry sync')}</Button> : null}
+            </div>
+
             {cloudSync.review ? (
-              <Card className="border-gold-300/20 p-5 sm:p-6">
-                <SectionHeader eyebrow="Choose a saved copy" title="Review before syncing" headingLevel="h2" description="Both copies are preserved in account-scoped recovery storage. Download either complete JSON bundle before choosing." />
-                <Button className="mt-3" size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => selectCloudWorkspace(cloudSync.review!.workspaceId))}><FolderSync className="size-3.5" />Refresh copy review</Button>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-line p-3">
-                    <p className="text-[12px] font-semibold text-ink">This account on this device</p>
-                    <p className="mt-1 text-[11px] text-ink-muted">{cloudSync.review.local.project.data.sessions.length} sessions · {cloudSync.review.local.simulations.length} simulator records</p>
-                    <Button className="mt-3 w-full" size="sm" variant="ghost" onClick={() => downloadJson(cloudSync.review!.local, 'tactical-genius-device-workspace.json')}><Download className="size-3.5" />Download device copy</Button>
-                    <Button className="mt-2 w-full" size="sm" disabled={busy || !organizations.find((item) => item.id === cloudSync.review?.workspaceId)?.role.match(/^(owner|admin|coach)$/)} onClick={() => void run(() => resolveWorkspace('device'))}>Use this device’s copy</Button>
+              <section className="rounded-xl border border-gold-300/25 p-4">
+                <h3 className="text-[12px] font-semibold text-ink">{t('Resolve sync conflict')}</h3>
+                <p className="mt-1 text-[11px] leading-5 text-ink-muted">{t('Both copies changed since the last sync. Choose which one to keep.')}</p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-line p-3">
+                    <p className="text-[11px] font-semibold text-ink">{t('This device')}</p>
+                    <p className="mt-1 text-[11px] text-ink-muted">{cloudSync.review.local.project.data.sessions.length} {t('sessions')} · {cloudSync.review.local.simulations.length} {t('simulator records')}</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => downloadJson(cloudSync.review!.local, 'tactical-genius-device-workspace.json')}><Download className="size-3.5" />{t('Download device copy')}</Button>
+                      <Button size="sm" disabled={busy || !organizations.find((item) => item.id === cloudSync.review?.workspaceId)?.role.match(/^(owner|admin|coach)$/)} onClick={() => void run(() => resolveWorkspace('device'))}>{t('Use this device’s copy')}</Button>
+                    </div>
                   </div>
-                  <div className="rounded-xl border border-line p-3">
-                    <p className="text-[12px] font-semibold text-ink">Shared workspace</p>
-                    <p className="mt-1 text-[11px] text-ink-muted">{cloudSync.review.remote ? `${cloudSync.review.remote.project.data.sessions.length} sessions · ${cloudSync.review.remote.simulations.length} simulator records` : 'No shared copy yet'}</p>
-                    {cloudSync.review.remote ? <Button className="mt-3 w-full" size="sm" variant="ghost" onClick={() => downloadJson(cloudSync.review!.remote, 'tactical-genius-shared-workspace.json')}><Download className="size-3.5" />Download shared copy</Button> : null}
-                    <Button className="mt-2 w-full" size="sm" variant="secondary" disabled={busy || !cloudSync.review.remote} onClick={() => void run(() => resolveWorkspace('shared'))}>Use shared copy</Button>
+                  <div className="rounded-lg border border-line p-3">
+                    <p className="text-[11px] font-semibold text-ink">{t('Shared workspace')}</p>
+                    <p className="mt-1 text-[11px] text-ink-muted">{cloudSync.review.remote ? `${cloudSync.review.remote.project.data.sessions.length} ${t('sessions')} · ${cloudSync.review.remote.simulations.length} ${t('simulator records')}` : t('No shared copy yet')}</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {cloudSync.review.remote ? <Button size="sm" variant="ghost" onClick={() => downloadJson(cloudSync.review!.remote, 'tactical-genius-shared-workspace.json')}><Download className="size-3.5" />{t('Download shared copy')}</Button> : null}
+                      <Button size="sm" variant="secondary" disabled={busy || !cloudSync.review.remote} onClick={() => void run(() => resolveWorkspace('shared'))}>{t('Use shared copy')}</Button>
+                    </div>
                   </div>
                 </div>
-              </Card>
+              </section>
             ) : null}
 
             {cloudSync.recoveryPending ? (
-              <Card className="border-danger/30 p-5 sm:p-6">
-                <SectionHeader eyebrow="Interrupted recovery" title="Choose which saved copy to recover" headingLevel="h2" description="A reload interrupted a workspace restore. The before and target copies are still recorded in this account’s sync journal." />
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Button disabled={busy} onClick={() => void run(() => recoverInterruptedInstall('before'))}>Restore copy from before</Button>
-                  <Button variant="secondary" disabled={busy} onClick={() => void run(() => recoverInterruptedInstall('target'))}>Finish restoring selected copy</Button>
+              <section className="rounded-xl border border-danger/30 p-4">
+                <h3 className="text-[12px] font-semibold text-ink">{t('Recover interrupted sync')}</h3>
+                <p className="mt-1 text-[11px] leading-5 text-ink-muted">{t('A save was interrupted. Restore the copy from before, or finish the interrupted restore.')}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button size="sm" disabled={busy} onClick={() => void run(() => recoverInterruptedInstall('before'))}>{t('Restore copy from before')}</Button>
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => recoverInterruptedInstall('target'))}>{t('Finish restoring selected copy')}</Button>
                 </div>
-              </Card>
+              </section>
             ) : null}
 
-            {session ? (
-              <Card className="p-5 sm:p-6">
-                <SectionHeader eyebrow="Team workspace" title="Create a team workspace" headingLevel="h2" description="Team workspaces start private to you and are shared only with members you explicitly add." />
-                <div className="mt-4 flex gap-2">
-                  <input aria-label="Workspace name" maxLength={120} className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" placeholder="For example, First Team" value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} />
-                  <Button disabled={busy || !organizationName.trim()} onClick={() => void run(async () => {
-                    if (!userId) return
-                    const created = await createOrganization(organizationName.trim())
-                    setOrganizationState((current) => current && current.userId === userId
-                      ? { ...current, organizations: [...current.organizations, created], copies: { ...current.copies, [created.id]: null } }
-                      : { userId, organizations: [created], copies: { [created.id]: null } })
-                    setOrganizationName('')
-                    await selectCloudWorkspace(created.id)
-                    setMessage(`Team workspace ${created.name} is ready. Choose which copy to sync.`)
-                  })}><Plus className="size-3.5" />Create workspace</Button>
+            {legacy ? (
+              <section data-legacy-local-offer="" className="rounded-xl border border-gold-300/20 p-4">
+                <h3 className="text-[12px] font-semibold text-ink">{t('Older local data')}</h3>
+                <p className="mt-1 text-[11px] leading-5 text-ink-muted">{t('This browser has older coaching data saved before accounts.')}</p>
+                {legacy.projectError ? <p role="alert" className="mt-2 text-[11px] leading-5 text-danger">{t('Some older local project data could not be read. Download the backup before importing.')}</p> : null}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {hasImportableLegacy ? <Button size="sm" disabled={busy} onClick={importLegacy} data-import-legacy-local=""><Download className="size-3.5" />{t('Import into this account')}</Button> : null}
+                  <Button size="sm" variant="secondary" onClick={downloadLegacyBackup} data-download-legacy-local=""><Download className="size-3.5" />{t('Download backup')}</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={hideLegacy} data-dismiss-legacy-local="">{t('Keep hidden')}</Button>
                 </div>
-              </Card>
+              </section>
             ) : null}
           </div>
-        </div>
+        </details>
       </div>
     </div>
   )
 }
 
-function Inventory({ label, value }: { label: string; value: string | number }) {
-  return <div className="rounded-xl border border-line/80 bg-canvas/40 p-3"><p className="text-[11px] text-ink-subtle">{label}</p><p className="mt-1 truncate font-mono text-[14px] text-ink">{value}</p></div>
-}
 function AuthForm({ mode, email, password, onMode, onEmail, onPassword, onSubmit, busy }: { mode: 'sign-in' | 'sign-up'; email: string; password: string; onMode: (mode: 'sign-in' | 'sign-up') => void; onEmail: (value: string) => void; onPassword: (value: string) => void; onSubmit: () => void; busy: boolean }) {
   return (
     <div className="mt-4 space-y-3">

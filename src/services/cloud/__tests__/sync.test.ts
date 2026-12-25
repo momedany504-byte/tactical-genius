@@ -36,12 +36,12 @@ function cloudRecord(value: ProjectEnvelope) {
   return { project: value, revision: 3, simulations: [] }
 }
 
-async function setup(local: ProjectEnvelope, remote: ReturnType<typeof cloudRecord> | null, online = true, established = false) {
+async function setup(local: ProjectEnvelope, remote: ReturnType<typeof cloudRecord> | null, online = true, established = false, base?: ProjectEnvelope) {
   vi.resetModules()
   memory.journal = {
     binding: established && remote ? {
       userId: 'coach-1', workspaceId: 'workspace-1', revision: remote.revision,
-      base: { schemaVersion: 1, project: structuredClone(remote.project), simulations: structuredClone(remote.simulations) },
+      base: { schemaVersion: 1, project: structuredClone(base ?? remote.project), simulations: structuredClone(remote.simulations) },
     } : null,
     pendingInstall: null,
   }
@@ -59,8 +59,8 @@ async function setup(local: ProjectEnvelope, remote: ReturnType<typeof cloudReco
   return { sync, read: () => current, install }
 }
 
-describe('workspace recovery and sync confirmation', () => {
-  beforeEach(() => vi.unstubAllGlobals())
+describe('workspace recovery and automatic cloud sync', () => {
+  beforeEach(() => { vi.unstubAllGlobals() })
 
   it('restores an existing shared workspace on a new device after preserving the device copy', async () => {
     const local = project('Device copy')
@@ -77,21 +77,118 @@ describe('workspace recovery and sync confirmation', () => {
     expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
   })
 
-  it('never pushes an unbound empty device copy over existing cloud work and keeps both copies recoverable', async () => {
-    const emptyDevice = project('Studio session')
+  it('automatically loads an existing cloud workspace onto a fresh starter device without a review prompt', async () => {
+    const starterDevice = project('Studio session')
     const shared = project('Existing shared work')
-    const app = await setup(emptyDevice, cloudRecord(shared), true, true)
+    const app = await setup(starterDevice, cloudRecord(shared))
 
     await app.sync.selectCloudWorkspace('workspace-1')
-    const result = await app.sync.flushWorkspaceSync()
 
-    expect(result).toBe('pending')
+    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+    expect(app.sync.getCloudSyncSnapshot().review).toBeNull()
+    expect(app.read().project.data.sessions[0]?.name).toBe('Existing shared work')
+    expect(app.install).toHaveBeenCalledOnce()
     expect(memory.migrateProject).not.toHaveBeenCalled()
-    expect(app.sync.getCloudSyncSnapshot().status).toBe('conflict')
-    expect(memory.backups.map(({ bundle }) => bundle)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ project: expect.objectContaining({ data: expect.objectContaining({ sessions: expect.arrayContaining([expect.objectContaining({ name: 'Studio session' })]) }) }) }),
-      expect.objectContaining({ project: expect.objectContaining({ data: expect.objectContaining({ sessions: expect.arrayContaining([expect.objectContaining({ name: 'Existing shared work' })]) }) }) }),
-    ]))
+    expect(memory.backups.map(({ label }) => label)).toContain('Before loading shared workspace')
+  })
+
+  it('automatically opens the private workspace and loads its cloud copy after sign-in', async () => {
+    const cloudPlan = project('Cloud lecture plan')
+    const app = await setup(project('Studio session'), cloudRecord(cloudPlan))
+
+    await app.sync.resumeAccountSync()
+
+    const snapshot = app.sync.getCloudSyncSnapshot()
+    expect(snapshot.workspaceId).toBe('personal-workspace')
+    expect(snapshot.status).toBe('synced')
+    expect(snapshot.review).toBeNull()
+    expect(app.read().project.data.sessions[0]?.name).toBe('Cloud lecture plan')
+  })
+
+  it('restores cloud work when a bound device cache only contains the starter copy', async () => {
+    const shared = project('Existing shared work')
+    const app = await setup(project('Studio session'), cloudRecord(shared), true, true)
+
+    const snapshot = app.sync.getCloudSyncSnapshot()
+    expect(snapshot.status).toBe('synced')
+    expect(snapshot.review).toBeNull()
+    expect(app.install).toHaveBeenCalledOnce()
+    expect(memory.migrateProject).not.toHaveBeenCalled()
+    expect(app.read().project.data.sessions[0]?.name).toBe('Existing shared work')
+    await expect(app.sync.flushWorkspaceSync()).resolves.toBe('synced')
+  })
+
+  it('uploads local account work automatically when the workspace has no cloud copy yet', async () => {
+    const plan = project('Coach plan')
+    const app = await setup(plan, null)
+
+    await app.sync.selectCloudWorkspace('workspace-1')
+
+    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+    expect(app.sync.getCloudSyncSnapshot().review).toBeNull()
+    expect(memory.migrateProject).toHaveBeenCalledOnce()
+    expect(memory.migrateProject).toHaveBeenCalledWith(expect.any(Object), 'workspace-1', undefined, [], 'coach-1')
+    expect(app.read().project.data.sessions[0]?.name).toBe('Coach plan')
+  })
+
+  it('auto-pushes local edits when the cloud copy has not changed since the shared base', async () => {
+    const base = project('Common plan')
+    const localEdit = project('Device edit')
+    const app = await setup(localEdit, cloudRecord(base), true, true, base)
+
+    const snapshot = app.sync.getCloudSyncSnapshot()
+    expect(snapshot.status).toBe('synced')
+    expect(snapshot.review).toBeNull()
+    expect(memory.migrateProject).toHaveBeenCalledOnce()
+    expect(app.read().project.data.sessions[0]?.name).toBe('Device edit')
+  })
+
+  it('shows a review only when both the device and cloud copies changed since their shared base', async () => {
+    const base = project('Common plan')
+    const localEdit = project('Device edit')
+    const cloudEdit = project('Cloud edit')
+    const app = await setup(localEdit, cloudRecord(cloudEdit), true, true, base)
+
+    const snapshot = app.sync.getCloudSyncSnapshot()
+    expect(snapshot.status).toBe('conflict')
+    expect(snapshot.review?.local.project.data.sessions[0]?.name).toBe('Device edit')
+    expect(snapshot.review?.remote?.project.data.sessions[0]?.name).toBe('Cloud edit')
+    expect(memory.migrateProject).not.toHaveBeenCalled()
+    expect(app.read().project.data.sessions[0]?.name).toBe('Device edit')
+    expect(memory.backups.map(({ label }) => label)).toEqual(expect.arrayContaining(['Local copy at sync review', 'Shared copy at sync review']))
+    await expect(app.sync.flushWorkspaceSync()).resolves.toBe('pending')
+  })
+
+  it('flushes local edits to the current workspace before opening another workspace', async () => {
+    const personal = project('Personal plan')
+    const team = project('Team plan')
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    await app.install({ schemaVersion: 1, project: project('Unsynced personal edit'), simulations: [] })
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => workspaceId === 'workspace-1' ? cloudRecord(personal) : cloudRecord(team))
+    memory.migrateProject.mockClear()
+
+    await app.sync.selectCloudWorkspace('team-workspace')
+
+    expect(memory.migrateProject).toHaveBeenCalledOnce()
+    expect(app.sync.getCloudSyncSnapshot().workspaceId).toBe('team-workspace')
+    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+    expect(app.read().project.data.sessions[0]?.name).toBe('Team plan')
+  })
+
+  it('opens a clean workspace directly from its cloud copy without a review prompt', async () => {
+    const personal = project('Personal plan')
+    const team = project('Team plan')
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => workspaceId === 'workspace-1' ? cloudRecord(personal) : cloudRecord(team))
+
+    await app.sync.selectCloudWorkspace('team-workspace')
+
+    const snapshot = app.sync.getCloudSyncSnapshot()
+    expect(snapshot.workspaceId).toBe('team-workspace')
+    expect(snapshot.status).toBe('synced')
+    expect(snapshot.review).toBeNull()
+    expect(app.read().project.data.sessions[0]?.name).toBe('Team plan')
+    expect(memory.migrateProject).not.toHaveBeenCalled()
   })
 
   it('does not report an offline or conflicted workspace as synced', async () => {

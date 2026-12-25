@@ -113,4 +113,28 @@ describe('localization for Training Equipment and the Tactical Operations Room',
     expect(remaining).not.toBe('1/2 remaining today')
     expect(remaining).toMatch(ARABIC)
   })
+
+  it('localizes the simplified Account & workspace page and its short status badges', () => {
+    for (const key of [
+      'Your account, workspaces and team access.', 'Account', 'Team Members', 'More', 'Personal', 'Team', 'Open',
+      'New Team Workspace', 'Preparing your workspace…', 'Sign in to sync across your devices.',
+      'Cloud sync is not configured. Work stays on this device.',
+      'Connect Supabase to sync workspaces across your devices.', 'Team workspace created.',
+      'Invitation role', 'Invite email', 'Analyst (read-only)', 'Coach (editor)', 'Create invite link',
+      'Invite link', 'Created invite link', 'Copy link', 'The link works once for the invited email and expires in 7 days.',
+      'Invite link copied.', 'Select and copy the invite link above.', 'Invite link created. It can be used once by the invited email.',
+      'Members', 'Pending invitations', 'Cancel invitation', 'Invitation cancelled.',
+      'Resolve sync conflict', 'Both copies changed since the last sync. Choose which one to keep.',
+      'Recover interrupted sync', 'A save was interrupted. Restore the copy from before, or finish the interrupted restore.',
+      'Older local data', 'This browser has older coaching data saved before accounts.',
+      'Some older local project data could not be read. Download the backup before importing.',
+      'Import into this account', 'Download backup', 'Keep hidden',
+      'Older local data imported into this account. A backup was kept.',
+      'Older local data stays hidden and untouched on this device.',
+      'Your latest changes are still syncing. Stay online and try again before opening another workspace.',
+    ]) expectArabic(key)
+    expect(translate('Synced', 'ar')).toBe('متزامن')
+    expect(translate('Saving…', 'ar')).toBe('جاري الحفظ…')
+    expect(translate('Offline', 'ar')).toBe('بدون إنترنت')
+  })
 })

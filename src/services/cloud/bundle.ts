@@ -46,12 +46,24 @@ export function hasCoachingData(bundle: WorkspaceBundle): boolean {
   })
 }
 export type SyncDecision = 'equal' | 'pull' | 'push' | 'conflict'
+/**
+ * Cloud is the account workspace source of truth; the device copy is a cache.
+ * With a common base, only genuinely divergent edits conflict. Without a
+ * common base, a fresh/empty device loads the cloud copy, a workspace with no
+ * cloud work uploads the device copy, and unrelated work on both sides still
+ * asks the coach before either side is replaced.
+ */
 export function decideSync(local: WorkspaceBundle, remote: WorkspaceBundle | null, base: WorkspaceBundle | null, established: boolean): SyncDecision {
   if (remote && sameBundle(local, remote)) return 'equal'
-  if (!established) return 'conflict'
-  if (!base) return 'conflict'
-  const localChanged = !sameBundle(local, base)
-  const cloudChanged = !remote || !sameBundle(remote, base)
-  if (localChanged && cloudChanged) return 'conflict'
-  return localChanged ? 'push' : remote ? 'pull' : 'conflict'
+  // Never replace real cloud work with an empty starter cache (fresh device or cleared storage).
+  if (remote && hasCoachingData(remote) && !hasCoachingData(local)) return 'pull'
+  if (established && base) {
+    const localChanged = !sameBundle(local, base)
+    const cloudChanged = !remote || !sameBundle(remote, base)
+    if (localChanged && cloudChanged) return 'conflict'
+    return localChanged ? 'push' : remote ? 'pull' : 'conflict'
+  }
+  if (!remote) return 'push'
+  if (!hasCoachingData(remote)) return 'push'
+  return 'conflict'
 }
