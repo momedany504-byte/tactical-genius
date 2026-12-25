@@ -33,7 +33,12 @@ type TokenResponse = {
   roomName: string
   token?: string
   endConferenceSupported?: boolean
+  remainingToday?: number | null
+  limit?: number
+  unlimited?: boolean
 }
+type HostQuota = { remainingToday: number | null; limit: number; unlimited: boolean }
+type MeetingRequestResult = { config: JitsiMeetingConfig } & Partial<HostQuota>
 type WebkitFullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => void }
 type WebkitFullscreenDocument = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void }
 type LockableOrientation = { lock?: (orientation: 'landscape') => Promise<void>; unlock?: () => void }
@@ -85,7 +90,56 @@ function inviteLinkFor(roomId: string): string {
   return `${window.location.origin}/live-lecture?live=${encodeURIComponent(roomId)}`
 }
 
-async function requestMeeting(roomId: string, role: 'host' | 'viewer', displayName: string, signal: AbortSignal, viewerId?: string): Promise<JitsiMeetingConfig> {
+const DEFAULT_LIVE_LECTURE_LIMIT = 2
+const LIVE_LECTURE_DAILY_LIMIT_KEY = 'Live Lecture daily limit reached (2 new lectures per 24 hours). You can still rejoin an existing room, or start a new lecture after 24 hours.'
+const LIVE_LECTURE_ACTIVE_ROOM_KEY = 'You already have an active live lecture. Rejoin your existing room instead.'
+const LIVE_LECTURE_ACTIVE_ROOM_REOPENED_KEY = 'You already have an active live lecture. Reopened your existing room.'
+
+/** Server-side room policy rejection mapped to a localized UI error key. */
+class LiveLectureRequestError extends Error {
+  readonly code: string
+  readonly activeRoomId?: string
+  constructor(code: string, activeRoomId?: string) {
+    super(code)
+    this.name = 'LiveLectureRequestError'
+    this.code = code
+    this.activeRoomId = activeRoomId
+  }
+}
+
+function liveLectureErrorMessage(reason: unknown): string {
+  if (reason instanceof LiveLectureRequestError) {
+    switch (reason.code) {
+      case 'live_lecture_daily_limit_reached': return LIVE_LECTURE_DAILY_LIMIT_KEY
+      case 'live_lecture_active_room_exists': return LIVE_LECTURE_ACTIVE_ROOM_KEY
+      case 'live_lecture_store_unavailable': return 'Live Lecture is temporarily unavailable. Please try again.'
+      case 'live_lecture_not_configured': return 'Live service is not configured for this deployment.'
+      case 'host_auth_required': return 'Sign in with the account that created this room.'
+      case 'host_auth_unavailable': return 'Live Lecture sign-in could not be verified. Please try again.'
+      case 'jitsi_not_configured': return 'Jitsi is not configured for this deployment.'
+      default: return 'Could not authorize the Jitsi meeting.'
+    }
+  }
+  if (reason instanceof Error && reason.message) return reason.message
+  return 'Could not authorize the Jitsi meeting.'
+}
+
+function readHostQuota(body: { remainingToday?: unknown; limit?: unknown; unlimited?: unknown }): HostQuota | null {
+  const unlimited = body.unlimited === true
+  const remainingToday = typeof body.remainingToday === 'number' ? body.remainingToday : null
+  const limit = typeof body.limit === 'number' ? body.limit : DEFAULT_LIVE_LECTURE_LIMIT
+  if (!unlimited && remainingToday === null) return null
+  return { remainingToday, limit, unlimited }
+}
+
+async function requestMeeting(
+  roomId: string,
+  role: 'host' | 'viewer',
+  displayName: string,
+  language: 'en' | 'ar',
+  signal: AbortSignal,
+  viewerId?: string,
+): Promise<MeetingRequestResult> {
   const session = role === 'host' ? readCloudSession() : null
   let response: Response
   try {
@@ -93,43 +147,90 @@ async function requestMeeting(roomId: string, role: 'host' | 'viewer', displayNa
       method: 'POST',
       signal,
       headers: { 'content-type': 'application/json', ...(session?.access_token ? { authorization: `Bearer ${session.access_token}` } : {}) },
-      body: JSON.stringify({ roomId, role, displayName, ...(role === 'viewer' && viewerId ? { viewerId } : {}) }),
+      body: JSON.stringify({ roomId, role, displayName, language, ...(role === 'viewer' && viewerId ? { viewerId } : {}) }),
       cache: 'no-store',
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
     })
   } catch (error) {
     if (signal.aborted) throw error
-    if (import.meta.env.DEV) return publicJitsiConfig(roomId)
+    if (import.meta.env.DEV) return { config: publicJitsiConfig(roomId) }
     throw new Error('Could not authorize the Jitsi meeting.')
   }
   if (!response.ok) {
-    const body = await response.json().catch(() => ({})) as { error?: string }
-    if (body.error === 'jitsi_not_configured') return publicJitsiConfig(roomId)
-    throw new Error(body.error === 'host_auth_required' ? 'Sign in with the account that created this room.' : 'Could not authorize the Jitsi meeting.')
+    const body = await response.json().catch(() => ({})) as { error?: unknown; activeRoomId?: unknown }
+    if (body.error === 'jitsi_not_configured') return { config: publicJitsiConfig(roomId) }
+    throw new LiveLectureRequestError(
+      typeof body.error === 'string' ? body.error : 'request_failed',
+      typeof body.activeRoomId === 'string' ? body.activeRoomId : undefined,
+    )
   }
   let result: TokenResponse
   try {
     result = await response.json() as TokenResponse
   } catch {
-    if (import.meta.env.DEV) return publicJitsiConfig(roomId)
+    if (import.meta.env.DEV) return { config: publicJitsiConfig(roomId) }
     throw new Error('Could not authorize the Jitsi meeting.')
   }
+  const quota = readHostQuota(result) ?? undefined
   if (result.provider === 'public') {
     if (!result.domain || !result.externalApiUrl || !result.roomName) throw new Error('Jitsi returned invalid meeting configuration.')
-    return { provider: 'public', domain: result.domain, externalApiUrl: result.externalApiUrl, roomName: result.roomName, publicMode: true, endConferenceSupported: false }
+    return { config: { provider: 'public', domain: result.domain, externalApiUrl: result.externalApiUrl, roomName: result.roomName, publicMode: true, endConferenceSupported: false }, ...(quota ? quota : {}) }
   }
   if (!['jaas', 'self-hosted'].includes(result.provider) || !result.domain || !result.externalApiUrl || !result.roomName || !result.token) {
     throw new Error('Jitsi returned invalid meeting configuration.')
   }
   return {
-    provider: result.provider,
-    domain: result.domain,
-    externalApiUrl: result.externalApiUrl,
-    roomName: result.roomName,
-    token: result.token,
-    publicMode: false,
-    endConferenceSupported: Boolean(result.endConferenceSupported),
+    config: {
+      provider: result.provider,
+      domain: result.domain,
+      externalApiUrl: result.externalApiUrl,
+      roomName: result.roomName,
+      token: result.token,
+      publicMode: false,
+      endConferenceSupported: Boolean(result.endConferenceSupported),
+    },
+    ...(quota ? quota : {}),
+  }
+}
+
+async function requestHostQuota(signal: AbortSignal, language: 'en' | 'ar'): Promise<HostQuota | null> {
+  const session = readCloudSession()
+  if (!session?.access_token) return null
+  try {
+    const response = await fetch('/api/jitsi-token', {
+      method: 'POST',
+      signal,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ role: 'host', action: 'status', language }),
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+    })
+    if (!response.ok) return null
+    return readHostQuota(await response.json() as { remainingToday?: unknown; limit?: unknown; unlimited?: unknown })
+  } catch {
+    return null
+  }
+}
+
+async function notifyHostLectureEnded(roomId: string, displayName: string, language: 'en' | 'ar'): Promise<HostQuota | null> {
+  const session = readCloudSession()
+  if (!session?.access_token) return null
+  try {
+    const response = await fetch('/api/jitsi-token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ roomId, role: 'host', action: 'end', displayName, language }),
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      keepalive: true,
+    })
+    if (!response.ok) return null
+    return readHostQuota(await response.json() as { remainingToday?: unknown; limit?: unknown; unlimited?: unknown })
+  } catch {
+    return null
   }
 }
 
@@ -161,6 +262,7 @@ export function LiveLecturePage() {
   const [focusMode, setFocusMode] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [minimized, setMinimized] = useState(false)
+  const [quota, setQuota] = useState<HostQuota | null>(null)
   const abort = useRef<AbortController | null>(null)
   const lifecycle = useRef(0)
   const leavingRef = useRef(false)
@@ -172,6 +274,7 @@ export function LiveLecturePage() {
   const lectureRoute = location.pathname === '/live-lecture'
   const validRoom = validRoomId(room)
   const focusScreen = focusMode && lectureRoute && joined
+  const signedIn = Boolean(readCloudSession())
 
   useEffect(() => () => { abort.current?.abort(); lifecycle.current += 1 }, [])
 
@@ -188,6 +291,16 @@ export function LiveLecturePage() {
     if (host && validRoomId(room)) rememberPersistentRoomId(room.split('.')[0]!, room)
   }, [host, room])
 
+  // Subtle remaining-lectures counter for signed-in hosts on the start card.
+  useEffect(() => {
+    if (!lectureRoute || joined || !signedIn) return
+    const controller = new AbortController()
+    void requestHostQuota(controller.signal, language).then((value) => {
+      if (value && !controller.signal.aborted) setQuota(value)
+    })
+    return () => controller.abort()
+  }, [lectureRoute, joined, signedIn, language])
+
   useEffect(() => {
     if (!joined || !validRoomId(room)) return
     const controller = new AbortController()
@@ -195,24 +308,56 @@ export function LiveLecturePage() {
     abort.current?.abort()
     abort.current = controller
     const meetingName = host ? (sanitizeDisplayName(name) || 'Coach') : sanitizeDisplayName(name)
-    void requestMeeting(room, host ? 'host' : 'viewer', meetingName, controller.signal, host ? undefined : getOrCreateViewerId())
+    const updateQuota = (value: Partial<HostQuota>) => {
+      setQuota({
+        remainingToday: value.remainingToday ?? null,
+        limit: value.limit ?? DEFAULT_LIVE_LECTURE_LIMIT,
+        unlimited: value.unlimited === true,
+      })
+    }
+    void requestMeeting(room, host ? 'host' : 'viewer', meetingName, language, controller.signal, host ? undefined : getOrCreateViewerId())
       .then((value) => {
-        if (sequence === lifecycle.current && !controller.signal.aborted) {
-          setEndSupported(value.endConferenceSupported)
-          setConfig(value)
-        }
+        if (sequence !== lifecycle.current || controller.signal.aborted) return
+        setEndSupported(value.config.endConferenceSupported)
+        setConfig(value.config)
+        if (typeof value.limit === 'number' || typeof value.remainingToday === 'number' || value.unlimited) updateQuota(value)
       })
       .catch((reason: unknown) => {
-        if (sequence === lifecycle.current && !controller.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : 'Could not authorize the Jitsi meeting.')
-          setStatus('failed')
+        if (sequence !== lifecycle.current || controller.signal.aborted) return
+        if (host && reason instanceof LiveLectureRequestError && reason.code === 'live_lecture_active_room_exists' && typeof reason.activeRoomId === 'string' && validRoomId(reason.activeRoomId) && reason.activeRoomId !== room) {
+          // Offer the already-active room instead of creating a second concurrent one.
+          const activeRoom = reason.activeRoomId
+          leavingRef.current = false
+          try { history.replaceState(null, '', `${window.location.pathname}?live=${encodeURIComponent(activeRoom)}`) } catch { /* URL is cosmetic */ }
+          rememberPersistentRoomId(activeRoom.split('.')[0]!, activeRoom)
+          setRoom(activeRoom)
+          setHost(true)
+          setJoined(true)
+          setConfig(null)
+          setStatus('connecting')
+          setError(LIVE_LECTURE_ACTIVE_ROOM_REOPENED_KEY)
+          setMeetingAttempt((value) => value + 1)
+          return
         }
+        if (host && reason instanceof LiveLectureRequestError && reason.code === 'live_lecture_daily_limit_reached') {
+          setQuota((previous) => ({ limit: previous?.limit ?? DEFAULT_LIVE_LECTURE_LIMIT, remainingToday: 0, unlimited: false }))
+          try { history.replaceState(null, '', window.location.pathname) } catch { /* URL is cosmetic */ }
+          setRoom('')
+          setHost(false)
+          setJoined(false)
+          setConfig(null)
+          setStatus('failed')
+          setError(LIVE_LECTURE_DAILY_LIMIT_KEY)
+          return
+        }
+        setError(liveLectureErrorMessage(reason))
+        setStatus('failed')
       })
     return () => {
       controller.abort()
       if (abort.current === controller) abort.current = null
     }
-  }, [joined, room, host, name, meetingAttempt])
+  }, [joined, room, host, name, meetingAttempt, language])
 
   const applyFilmstripVisibility = useCallback((hide: boolean) => {
     const current = apiRef.current
@@ -338,6 +483,9 @@ export function LiveLecturePage() {
     exitFocusMode()
     if (host && endSupported) {
       forgetPersistentRoomId(room.split('.')[0]!)
+      const hostName = sanitizeDisplayName(name) || 'Coach'
+      // Ending the room is recorded server-side so the host can start a new one and the quota stays accurate.
+      void notifyHostLectureEnded(room, hostName, language).then((value) => { if (value) setQuota(value) })
       try { (apiRef.current ?? api)?.executeCommand('endConference') } catch { /* local cleanup still proceeds */ }
     } else {
       try { (apiRef.current ?? api)?.executeCommand('hangup') } catch { /* local cleanup still proceeds */ }
@@ -451,6 +599,13 @@ export function LiveLecturePage() {
         : 'bg-ink-subtle'
   const participantWord = t(participantCount === 1 ? 'participant' : 'participants')
   const leaveLabel = host && endSupported ? t('End lecture') : t('Leave')
+  const quotaLabel = signedIn && quota
+    ? quota.unlimited
+      ? t('Unlimited')
+      : quota.remainingToday !== null
+        ? t(`${quota.remainingToday}/${quota.limit} remaining today`)
+        : ''
+    : ''
   const showRejoin = joined && (status === 'failed' || status === 'reconnecting')
   const shellClass = minimizedMini
     ? 'fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] end-3 z-[120] touch-pan-y sm:bottom-5 sm:end-5'
@@ -541,6 +696,7 @@ export function LiveLecturePage() {
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={`${button} bg-turf-400 text-ink`} onClick={startRoom}>{t('Start Lecture')}</button>
           </div>
+          {quotaLabel ? <p className="mt-2 text-xs text-ink-subtle" data-live-remaining-today="">{quotaLabel}</p> : null}
           <div className="mt-5 border-t border-line pt-5">
             <h3 className="text-base font-semibold">{t('Join a live lecture')}</h3>
             <label className="mt-4 block text-sm">{t('Room code')}
@@ -562,6 +718,7 @@ export function LiveLecturePage() {
             <button className={`${button} bg-turf-400 text-ink`} onClick={joinRoom}>{t('Join Lecture')}</button>
             <button className={button} onClick={startRoom}>{t('Start Lecture')}</button>
           </div>
+          {quotaLabel ? <p className="mt-2 text-xs text-ink-subtle" data-live-remaining-today="">{quotaLabel}</p> : null}
         </>}
       </Card> : <>
         {lectureRoute && !focusScreen && (

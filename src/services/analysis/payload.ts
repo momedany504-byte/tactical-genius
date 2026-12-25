@@ -74,9 +74,13 @@ function buildEquipmentPayload(workspace: SessionWorkspace): AnalysisPayloadEqui
   }))
 }
 
+/** Requested analysis mode for the current Operations Room setup. */
+export const DEFAULT_ANALYSIS_MODE: AnalysisMode = 'match-tactic'
+
 /**
- * Training equipment on the board automatically marks the setup as a drill;
- * an explicit coach choice (for example "Match Tactic") always wins.
+ * Legacy-compatible mode resolver: training equipment still auto-detects a
+ * Training Drill when `selection` is `'auto'`, while an explicit mode always
+ * wins. New requests default to Match Tactic via `DEFAULT_ANALYSIS_MODE`.
  */
 export function resolveAnalysisMode(
   equipment: readonly Pick<TrainingEquipmentItem, 'type'>[] | undefined,
@@ -155,7 +159,7 @@ export function buildAnalysisPayload(input: {
   includeTeamPrinciples: boolean
   liveBroadcast?: boolean
   vip?: boolean
-  /** Auto-detect from equipment unless the coach explicitly overrides the mode. */
+  /** Explicit mode override; defaults to Match Tactic. Legacy callers may still pass `'auto'`. */
   mode?: AnalysisModeSelection
   /** Active simulated sequence (frames/events) to summarize for the analyst. */
   simulation?: AnalysisSimulationInput | null
@@ -181,7 +185,7 @@ export function buildAnalysisPayload(input: {
       away: buildTeamPayload(input.workspace, 'away', squadsWithPlayers),
     },
     equipment: buildEquipmentPayload(input.workspace),
-    mode: resolveAnalysisMode(input.workspace.equipment, input.mode),
+    mode: resolveAnalysisMode(input.workspace.equipment, input.mode ?? DEFAULT_ANALYSIS_MODE),
     pitch: {
       format: analysisMatchFormat(input.format),
       lengthMeters: input.workspace.pitch.dimensions.length,

@@ -99,4 +99,18 @@ describe('localization for Training Equipment and the Tactical Operations Room',
       'Minimize', 'Minimize to pill', 'Expand', 'Return', 'participant', 'Live',
     ]) expectArabic(key)
   })
+
+  it('localizes the Live Lecture host quota and active-room states', () => {
+    for (const key of [
+      'Unlimited',
+      'Live Lecture daily limit reached (2 new lectures per 24 hours). You can still rejoin an existing room, or start a new lecture after 24 hours.',
+      'You already have an active live lecture. Rejoin your existing room instead.',
+      'You already have an active live lecture. Reopened your existing room.',
+      'Live Lecture is temporarily unavailable. Please try again.',
+      'Live Lecture sign-in could not be verified. Please try again.',
+    ]) expectArabic(key)
+    const remaining = translate('1/2 remaining today', 'ar')
+    expect(remaining).not.toBe('1/2 remaining today')
+    expect(remaining).toMatch(ARABIC)
+  })
 })

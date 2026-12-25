@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyWorkspace } from '@/store/studioState'
-import { analysisMatchFormat, buildAnalysisPayload, resolveAnalysisMode, summarizeEquipment, summarizeSimulation } from '../payload'
+import { analysisMatchFormat, buildAnalysisPayload, DEFAULT_ANALYSIS_MODE, resolveAnalysisMode, summarizeEquipment, summarizeSimulation } from '../payload'
 import type { SimulationEvent, SimulationFrame } from '@/domain/simulation'
 import { validateAnalysisRequestPayload } from '../../../../server/analysisHandler'
 
@@ -93,9 +93,11 @@ describe('analysis request context', () => {
     expect(analysisMatchFormat('11-a-side')).toBe('11v11')
   })
 
-  it('auto-detects a Training Drill from equipment and lets an explicit mode override it', () => {
+  it('defaults new analysis requests to Match Tactic while legacy auto and explicit modes still resolve', () => {
     const empty = createEmptyWorkspace('11-a-side')
+    expect(DEFAULT_ANALYSIS_MODE).toBe('match-tactic')
     expect(resolveAnalysisMode(empty.equipment)).toBe('match-tactic')
+    // The legacy 'auto' selection still auto-detects for previously saved callers.
     expect(resolveAnalysisMode([{ type: 'cone' }])).toBe('training-drill')
     expect(resolveAnalysisMode([], 'training-drill')).toBe('training-drill')
     expect(resolveAnalysisMode([{ type: 'mannequin' }], 'match-tactic')).toBe('match-tactic')
@@ -103,10 +105,14 @@ describe('analysis request context', () => {
     expect(match.mode).toBe('match-tactic')
     const drillWorkspace = createEmptyWorkspace('7-a-side')
     drillWorkspace.equipment = [{ id: 'eq-mannequin', type: 'mannequin', label: 'Training Mannequins', x: 0.2, y: 0.5, rotation: 0, color: '#38BDF8' }]
-    const drill = buildAnalysisPayload({ ...base, format: '7-a-side', workspace: drillWorkspace, includeTeamPrinciples: false })
-    expect(drill.mode).toBe('training-drill')
-    const forced = buildAnalysisPayload({ ...base, format: '7-a-side', workspace: drillWorkspace, includeTeamPrinciples: false, mode: 'match-tactic' })
-    expect(forced.mode).toBe('match-tactic')
+    // New requests no longer auto-detect a drill from equipment.
+    const defaulted = buildAnalysisPayload({ ...base, format: '7-a-side', workspace: drillWorkspace, includeTeamPrinciples: false })
+    expect(defaulted.mode).toBe('match-tactic')
+    const legacyAuto = buildAnalysisPayload({ ...base, format: '7-a-side', workspace: drillWorkspace, includeTeamPrinciples: false, mode: 'auto' })
+    expect(legacyAuto.mode).toBe('training-drill')
+    const historical = buildAnalysisPayload({ ...base, format: '7-a-side', workspace: drillWorkspace, includeTeamPrinciples: false, mode: 'training-drill' })
+    expect(historical.mode).toBe('training-drill')
+    expect(validateAnalysisRequestPayload(historical)).toBe(true)
   })
 
   it('summarizes pitch dimensions, equipment type counts and thirds/channels', () => {
@@ -150,7 +156,7 @@ describe('analysis request context', () => {
     expect(summarizeSimulation({ frames: [] })).toBeUndefined()
   })
 
-  it('builds a complete drill payload accepted by the server request validator', () => {
+  it('builds a complete payload accepted by the server request validator with Match Tactic defaults', () => {
     const workspace = createEmptyWorkspace('11-a-side')
     workspace.equipment = [{ id: 'eq-1', type: 'cone', label: 'Cones', x: 0.4, y: 0.5, rotation: 15, color: '#F59E0B' }]
     const frames: SimulationFrame[] = [{ tick: 0, time: 0, ball: { x: 1, y: 1 }, possession: 'home', carrierId: null, players: [] }]
@@ -158,7 +164,7 @@ describe('analysis request context', () => {
       ...base, workspace, includeTeamPrinciples: true, language: 'ar',
       simulation: { frames, frameDigest: 'a'.repeat(64) },
     })
-    expect(payload.mode).toBe('training-drill')
+    expect(payload.mode).toBe('match-tactic')
     expect(validateAnalysisRequestPayload(payload)).toBe(true)
   })
 })

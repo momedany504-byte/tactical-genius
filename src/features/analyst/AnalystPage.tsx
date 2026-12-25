@@ -26,7 +26,7 @@ import { Card } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { MATCH_FORMATS } from '@/domain'
-import type { AnalysisModeSelection, AnalysisQueueRow, QueuedAnalysisResult } from '@/domain'
+import type { AnalysisQueueRow, QueuedAnalysisResult } from '@/domain'
 import type {
   AnalysisPrinciplesInPossession,
   AnalysisPrinciplesOutOfPossession,
@@ -45,7 +45,7 @@ import {
 } from '@/services/analysis/history'
 import { computeLocalGeometricMetrics } from '@/services/analysis/metrics'
 import type { LocalGeometricMetrics, TeamGeometricMetrics } from '@/services/analysis/metrics'
-import { buildAnalysisPayload, linkedTeamPrinciples } from '@/services/analysis/payload'
+import { buildAnalysisPayload, DEFAULT_ANALYSIS_MODE, linkedTeamPrinciples } from '@/services/analysis/payload'
 import { watchAnalysisJob } from '@/services/analysis/realtime'
 import { buildQueuedAnalysisResult } from '@/services/analysis/validation'
 import { readSimulationRunDraft } from '@/services/simulation/draftRun'
@@ -143,7 +143,6 @@ export function AnalystPage() {
     setHistoryState({ key: targetKey, items: readQueuedAnalysisHistory(targetScope) })
   }, [])
   const [message, setMessage] = useState<DraftMessage>(null)
-  const [modeChoice, setModeChoice] = useState<AnalysisModeSelection>('auto')
 
   const facts = useMemo(() => buildTacticalFacts(workspace, squads), [workspace, squads])
   // Instant local geometric read: pure synchronous arithmetic, no network or AI call.
@@ -156,7 +155,6 @@ export function AnalystPage() {
   const busy = submitting || activeJob !== null
   const signedIn = Boolean(readCloudSession())
   const simulationDraft = useMemo(() => readSimulationRunDraft(scope.key, format), [scope.key, format])
-  const detectedMode = modeChoice === 'auto' ? ((workspace.equipment?.length ?? 0) > 0 ? 'training-drill' : 'match-tactic') : modeChoice
 
   // Advance the localized progress stages smoothly while the queued job runs.
   useEffect(() => {
@@ -242,7 +240,7 @@ export function AnalystPage() {
         squads,
         language,
         includeTeamPrinciples: usePrinciples,
-        mode: modeChoice,
+        mode: DEFAULT_ANALYSIS_MODE,
         simulation,
       })
       const payloadHash = await hashAnalysisPayload(payload)
@@ -321,27 +319,20 @@ export function AnalystPage() {
                     <li>{t('Response language:')} {t(language === 'ar' ? 'Arabic' : 'English')}</li>
                   </ul>
                 </div>
-                <label className="block rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted">
-                  <span className="font-semibold text-ink">{t('Analysis mode')}</span>
-                  <select
-                    aria-label={t('Analysis mode')}
-                    value={modeChoice}
-                    onChange={(event) => setModeChoice(event.target.value as AnalysisModeSelection)}
-                    className="mt-1.5 h-9 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[12px] text-ink"
-                  >
-                    <option value="auto">{t('Auto-detect')}</option>
-                    <option value="match-tactic">{t('Match Tactic')}</option>
-                    <option value="training-drill">{t('Training Drill')}</option>
-                  </select>
-                  <span className="mt-1.5 block text-[10px] text-ink-subtle">
-                    {t('Detected mode:')} {t(detectedMode === 'training-drill' ? 'Training Drill' : 'Match Tactic')}
-                  </span>
+                <div className="rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted" data-analysis-mode="match-tactic">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-ink">{t('Analysis mode')}</span>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-turf-400/30 bg-turf-400/10 px-2.5 py-0.5 text-[10px] font-semibold text-turf-100">
+                      <Target className="size-3" aria-hidden="true" />
+                      {t('Match Tactic')}
+                    </span>
+                  </div>
                   {simulationDraft ? (
-                    <span className="block text-[10px] text-ink-subtle">
+                    <span className="mt-1.5 block text-[10px] text-ink-subtle">
                       {t('Simulation sequence:')} {simulationDraft.frameCount} {t('frames')} · {Math.round(simulationDraft.durationSeconds * 10) / 10} s
                     </span>
                   ) : null}
-                </label>
+                </div>
                 <label className="flex items-start gap-2 rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted">
                   <input
                     type="checkbox"

@@ -323,6 +323,8 @@ export function translate(text: string, locale = language): string {
   if (presetSummary) return `${leading}${presetSummary[1]} · ${new Intl.NumberFormat('ar').format(Number(presetSummary[2]))} تشكيلات جاهزة · ${new Intl.NumberFormat('ar').format(Number(presetSummary[3]))} مخصصة${trailing}`
   const teamSize = source.match(/^GK (\d+) · DEF (\d+) · MID (\d+) · ATT (\d+)$/)
   if (teamSize) return `${leading}حارس ${teamSize[1]} · دفاع ${teamSize[2]} · وسط ${teamSize[3]} · هجوم ${teamSize[4]}${trailing}`
+  const remainingToday = source.match(/^(\d+)\/(\d+) remaining today$/)
+  if (remainingToday) return `${leading}متبقي ${new Intl.NumberFormat('ar').format(Number(remainingToday[1]))} من ${new Intl.NumberFormat('ar').format(Number(remainingToday[2]))} اليوم${trailing}`
   return text
 }
 export function useLanguage() {
@@ -562,4 +564,14 @@ Object.assign(messages, {
   'Shoot more often — Take on shooting positions and shots earlier in the final third.': 'ابحث عن مواقع التصويب وسدد مبكراً في الثلث الأخير.',
   'Distribute quickly — Goalkeepers and defenders release the ball sooner after winning it — thresholds tighten in smaller formats.': 'يمرر الحراس والمدافعون الكرة أسرع بعد استخلاصها — وتصبح العتبات أقصر في الصيغ الأصغر.',
   'Sweeper-keeper — Position to support the defence behind the back line and sweep through balls when possession is in your own half; scaled to every pitch format.': 'تمركز خلف خط الدفاع لمساندة الدفاع وتغطية الكرات المتجاوزة عند وجود الكرة في نصف ملعبك؛ يتناسب مع كل صيغة ملعب.',
+})
+
+Object.assign(messages, {
+  // Live Lecture host quota, active room and error states.
+  'Unlimited': 'غير محدود',
+  'Live Lecture daily limit reached (2 new lectures per 24 hours). You can still rejoin an existing room, or start a new lecture after 24 hours.': 'وصلت إلى الحد اليومي للمحاضرات المباشرة (محاضرتان جديدتان كل 24 ساعة). يمكنك إعادة الانضمام إلى غرفة موجودة، أو بدء محاضرة جديدة بعد 24 ساعة.',
+  'You already have an active live lecture. Rejoin your existing room instead.': 'لديك محاضرة مباشرة نشطة بالفعل. أعد الانضمام إلى غرفتك الحالية بدلاً من ذلك.',
+  'You already have an active live lecture. Reopened your existing room.': 'لديك محاضرة مباشرة نشطة بالفعل. أُعيد فتح غرفتك الحالية.',
+  'Live Lecture is temporarily unavailable. Please try again.': 'المحاضرة المباشرة غير متاحة مؤقتاً. يُرجى المحاولة مرة أخرى.',
+  'Live Lecture sign-in could not be verified. Please try again.': 'تعذّر التحقق من تسجيل الدخول للمحاضرة المباشرة. يُرجى المحاولة مرة أخرى.',
 })
