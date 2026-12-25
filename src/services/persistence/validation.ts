@@ -252,6 +252,24 @@ function sanitizeWorkspaceRecord(value: unknown): void {
 }
 
 /**
+ * Saved scenarios can carry official pitch markings from an earlier preset
+ * revision (or slightly drifted values). Official pitches are locked to the
+ * governing-body spec and are not coach-editable, so rebuild the whole pitch
+ * from the canonical preset for the scenario's format before the strict
+ * checks run. Training pitches keep their adjusted values, and the strict
+ * validation used for new edits (validateSimulationScenario) is untouched.
+ */
+function normalizeOfficialScenarioPitch(workspace: unknown): void {
+  if (!workspace || typeof workspace !== 'object' || Array.isArray(workspace)) return
+  const record = workspace as Record<string, unknown>
+  if (!MATCH_FORMAT_IDS.includes(record.format as MatchFormatId)) return
+  const pitch = record.pitch
+  if (!pitch || typeof pitch !== 'object' || Array.isArray(pitch)) return
+  if ((pitch as { standard?: unknown }).standard !== 'official') return
+  record.pitch = createPitchConfiguration(record.format as MatchFormatId, { standard: 'official' })
+}
+
+/**
  * Older project/session files may mention instruction tags that no longer
  * exist or carry two mutually exclusive tags. Loading ignores unknown tags,
  * drops duplicates, resolves conflicts deterministically and then applies the
@@ -277,6 +295,7 @@ export function sanitizeLegacyScenarioInstructionTags<T>(scenario: T): T {
   if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) return scenario
   const sanitized = structuredClone(scenario) as T & { workspace?: unknown; participants?: unknown }
   sanitizeWorkspaceRecord(sanitized.workspace)
+  normalizeOfficialScenarioPitch(sanitized.workspace)
   if (Array.isArray(sanitized.participants)) {
     for (const participant of sanitized.participants) {
       if (!participant || typeof participant !== 'object' || Array.isArray(participant)) continue

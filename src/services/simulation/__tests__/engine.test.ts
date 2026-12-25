@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_AWAY_COLORS, DEFAULT_HOME_COLORS, getDefaultFormation, MATCH_FORMAT_IDS } from '@/domain'
+import { createPitchConfiguration, DEFAULT_AWAY_COLORS, DEFAULT_HOME_COLORS, getDefaultFormation, MATCH_FORMAT_IDS } from '@/domain'
 import type { MatchFormatId, PlayerDuty, PlayerInstructionTag, SimulationKeyframe, Squad } from '@/domain'
 import { createInitialStudioState } from '@/store/studioState'
 import { createTeamSetupForSquad } from '@/store/studioTeamSetup'
@@ -220,6 +220,32 @@ describe('deterministic tactical rehearsal', () => {
     const parsed = parseSimulationScenario(JSON.parse(JSON.stringify(scenario)))
     expect(parsed.participants.find((participant) => participant.id === player.id)!.instruction.tags).toEqual(['stay-wide', 'come-short'])
     expect(parsed.workspace.home.lineup.find((item) => item.id === slot.id)!.instruction.tags).toEqual(['stay-wide', 'come-short'])
+  })
+
+  it.each(MATCH_FORMAT_IDS)('resets drifted official pitch markings when parsing a saved %s scenario, without relaxing new-edit validation', (format) => {
+    const scenario = fixture(format)
+    const official = createPitchConfiguration(format, { standard: 'official' })
+    scenario.workspace.pitch = {
+      ...structuredClone(official),
+      markings: { ...structuredClone(official.markings), lineWidth: official.markings.lineWidth + 0.01 },
+    }
+    // New edits are still strictly rejected: only the saved-scenario sanitizer normalizes.
+    expect(() => validateSimulationScenario(scenario)).toThrow(/markings cannot be modified/)
+
+    const parsed = parseSimulationScenario(JSON.parse(JSON.stringify(scenario)))
+
+    expect(parsed.workspace.pitch).toEqual(official)
+    expect(() => validateSimulationScenario(parsed)).not.toThrow()
+  })
+
+  it('keeps coach-adjusted training pitch values when parsing a saved scenario', () => {
+    const scenario = fixture()
+    const training = createPitchConfiguration('11-a-side', { standard: 'training', dimensions: { length: 95 } })
+    scenario.workspace.pitch = training
+
+    const parsed = parseSimulationScenario(JSON.parse(JSON.stringify(scenario)))
+
+    expect(parsed.workspace.pitch).toEqual(training)
   })
 
   it('preserves all formats and rejects empty teams or invalid run parameters', () => {

@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStudioSession } from '@/store/studioState'
 import type { ProjectEnvelope } from '@/services/persistence/project'
+import { makeScenario } from '@/test/fixtures'
+import { validateSimulationScenario } from '@/services/simulation/scenario'
+import { createPitchConfiguration } from '@/domain'
 
 const memory = vi.hoisted(() => ({
   journal: { binding: null as unknown, pendingInstall: null as unknown },
@@ -395,5 +398,30 @@ describe('workspace recovery and automatic cloud sync', () => {
     expect(snapshot.review).toBeNull()
     expect(app.read().project.data.sessions[0]?.name).toBe('Older shared plan')
     expect(memory.migrateProject).toHaveBeenCalledWith(expect.any(Object), 'legacy-workspace', undefined, [], 'coach-1')
+  })
+
+  it('syncs an existing workspace whose saved simulation scenario has drifted official pitch markings', async () => {
+    const personal = project('Personal plan')
+    const team = project('Team plan')
+    const legacy = structuredClone(makeScenario('Legacy rehearsal', 'legacy-scenario'))
+    // Official markings from an older IFAB preset: slightly drifted from today's canonical values.
+    legacy.workspace.pitch.markings.goal = { ...legacy.workspace.pitch.markings.goal, width: 7.33 }
+    // The strict validator must still reject this snapshot (so this is a genuine regression).
+    expect(() => validateSimulationScenario(legacy)).toThrow(/IFAB standard markings cannot be modified/)
+    const legacyRecord = { id: legacy.id, schemaVersion: 1, scenario: legacy, engineVersion: null }
+
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => workspaceId === 'workspace-1'
+      ? cloudRecord(personal)
+      : { ...cloudRecord(team), simulations: [legacyRecord] })
+
+    await expect(app.sync.selectCloudWorkspace('team-workspace')).resolves.toBeUndefined()
+
+    const snapshot = app.sync.getCloudSyncSnapshot()
+    expect(snapshot.workspaceId).toBe('team-workspace')
+    expect(snapshot.status).toBe('synced')
+    expect(snapshot.review).toBeNull()
+    const installed = app.read().simulations[0] as { scenario: { workspace: { pitch: unknown } } }
+    expect(installed.scenario.workspace.pitch).toEqual(createPitchConfiguration('11-a-side', { standard: 'official' }))
   })
 })
