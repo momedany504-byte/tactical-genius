@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useThree } from '@react-three/fiber'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type { CameraPresetId } from '@/config/studio'
-import { buildPitchPlan, getPitchObjectScale } from '@/domain'
+import { buildPitchPlan } from '@/domain'
 import type {
   BallState,
   EntityId,
@@ -19,6 +19,7 @@ import { CameraRig } from './CameraRig'
 import { CornerFlags } from './CornerFlags'
 import { EquipmentLayer } from './EquipmentLayer'
 import { BallLayer } from './BallLayer'
+import { ballVisualGeometry } from './ballGeometry3d'
 import { Goals } from './Goals'
 import { Pitch } from './Pitch'
 import { PlayerTokens } from './PlayerTokens'
@@ -89,6 +90,10 @@ export interface PitchSceneProps {
   onMetrics?: (metrics: RenderMetrics) => void
   onCameraChange?: (telemetry: CameraTelemetry) => void
   simulationFrame?: SimulationFrame | null
+  /** Multiplier on the format's base simulation ball size. */
+  ballScale?: number
+  /** Normalised preview ball position shown when no simulation frame is active. */
+  ballPreview?: NormalizedPoint | null
   ball?: BallState | null
   equipmentOverride?: readonly TrainingEquipmentItem[]
   hiddenDrawingIds?: readonly string[]
@@ -119,6 +124,8 @@ export function PitchScene({
   onMetrics,
   onCameraChange,
   simulationFrame,
+  ballScale = 1,
+  ballPreview = null,
   ball,
   equipmentOverride,
   hiddenDrawingIds,
@@ -151,6 +158,7 @@ export function PitchScene({
     simulationPositions: simulationFrame ? Object.fromEntries(simulationFrame.players.map(({ id, x, y }) => [id, { x, y }])) : undefined,
     locked,
   }
+  const simulationBallPosition = simulationFrame?.ball ?? (ballPreview ? { x: ballPreview.x * plan.dimensions.length, y: ballPreview.y * plan.dimensions.width } : null)
 
   return (
     <>
@@ -170,8 +178,8 @@ export function PitchScene({
       <EquipmentLayer format={format} dimensions={plan.dimensions} controlsRef={controlsRef} equipmentOverride={equipmentOverride} locked={locked} onMoveEquipment={onMoveEquipment} />
       <PlayerTokens {...tokenProps} side="home" team={homeTeam} squad={homeSquad} />
       <PlayerTokens {...tokenProps} side="away" team={awayTeam} squad={awaySquad} />
-      {simulationFrame ? <SimulationBall position={simulationFrame.ball} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} scale={getPitchObjectScale(format).ball} /> : null}
-      {ball ? <BallLayer format={format} dimensions={plan.dimensions} ball={ball} homeTeam={homeTeam} awayTeam={awayTeam} controlsRef={controlsRef} locked={locked} /> : null}
+      {simulationBallPosition ? <SimulationBall position={simulationBallPosition} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} format={format} ballScale={ballScale} /> : null}
+      {ball ? <BallLayer format={format} dimensions={plan.dimensions} ball={ball} homeTeam={homeTeam} awayTeam={awayTeam} controlsRef={controlsRef} locked={locked} ballScale={ballScale} /> : null}
       <CameraRig
         preset={preset}
         resetNonce={resetNonce}
@@ -187,18 +195,18 @@ export function PitchScene({
   )
 }
 
-function SimulationBall({ position, length, width, shadows, scale }: { position: { x: number; y: number }; length: number; width: number; shadows: boolean; scale: number }) {
-  const radius = 0.34 * scale
+function SimulationBall({ position, length, width, shadows, format, ballScale }: { position: { x: number; y: number }; length: number; width: number; shadows: boolean; format: MatchFormatId; ballScale: number }) {
+  const { radius, centerY, groundY, ringInnerRadius, ringOuterRadius } = ballVisualGeometry(format, ballScale)
   const x = position.x - length / 2
   const z = position.y - width / 2
   return <>
-    <mesh position={[x, radius * 0.94, z]} castShadow={shadows}>
+    <mesh position={[x, centerY, z]} castShadow={shadows}>
       <sphereGeometry args={[radius, 18, 14]} />
       <meshStandardMaterial color="#f8faf8" roughness={0.34} />
     </mesh>
     {/* Subtle ground contact ring keeps the ball readable against grass stripes. */}
-    <mesh position={[x, 0.04, z]} rotation={[-Math.PI / 2, 0, 0]}>
-      <ringGeometry args={[radius * 0.92, radius * 1.18, 32]} />
+    <mesh position={[x, groundY, z]} rotation={[-Math.PI / 2, 0, 0]}>
+      <ringGeometry args={[ringInnerRadius, ringOuterRadius, 32]} />
       <meshBasicMaterial color="#08130f" transparent opacity={0.34} depthWrite={false} toneMapped={false} />
     </mesh>
   </>

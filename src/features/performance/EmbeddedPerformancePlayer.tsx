@@ -8,6 +8,7 @@ import { SimulationSourceBadge } from '@/features/simulator/SimulationSourceBadg
 import { runDurationSeconds, runFrameStartTimes, useSimulationPlayer } from '@/features/simulator/playback'
 import { equipmentItemsForFrame, playbackSourceForWorkspace } from '@/services/simulation/studioKeyframes'
 import type { CompletedPerformanceRun } from '@/services/performance/summary'
+import { DEFAULT_BALL_SCALE } from '@/domain'
 import type { Squad } from '@/domain'
 
 interface EmbeddedPerformancePlayerProps {
@@ -56,6 +57,7 @@ export function EmbeddedPerformancePlayer({ run, scenario, squads, camera, onCam
       onResetCamera={() => onCameraChange(DEFAULT_CAMERA_PRESET)}
       onMetrics={() => {}}
       simulationFrame={frame}
+      ballScale={scenario.ballScale ?? DEFAULT_BALL_SCALE}
       equipmentOverride={equipment}
       hiddenDrawingIds={frame?.hiddenDrawings}
     />

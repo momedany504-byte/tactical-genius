@@ -1,11 +1,12 @@
 import type { RefObject } from 'react'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type { ThreeEvent } from '@react-three/fiber'
-import { formationPointToGlobal, getPitchObjectScale, simulationPlayerKey } from '@/domain'
+import { formationPointToGlobal, simulationPlayerKey } from '@/domain'
 import type { BallState, MatchFormatId, PitchDimensions, TeamSetup } from '@/domain'
 import { useStudioStore } from '@/store'
 import { useBallDrag } from './useBallDrag'
 import { BALL_HIT_PRIORITY_KEY } from './ballHitPriority'
+import { ballVisualGeometry } from './ballGeometry3d'
 
 interface BallLayerProps {
   format: MatchFormatId
@@ -15,17 +16,16 @@ interface BallLayerProps {
   awayTeam: TeamSetup
   controlsRef: RefObject<OrbitControlsImpl | null>
   locked?: boolean
+  ballScale?: number
 }
 
 /** Editable football with Smart Ball Snap highlight ring and subtle ground contact ring. */
-export function BallLayer({ format, dimensions, ball, homeTeam, awayTeam, controlsRef, locked = false }: BallLayerProps) {
+export function BallLayer({ format, dimensions, ball, homeTeam, awayTeam, controlsRef, locked = false, ballScale = 1 }: BallLayerProps) {
   const { startDrag } = useBallDrag({ controlsRef, dimensions })
   const snapTargetId = useStudioStore((state) => state.ballSnapTargetId)
-  const scale = getPitchObjectScale(format).ball
-  const radius = 0.34 * scale
+  const { radius, centerY: y, groundY, ringInnerRadius, ringOuterRadius } = ballVisualGeometry(format, ballScale)
   const x = (ball.x - 0.5) * dimensions.length
   const z = (ball.y - 0.5) * dimensions.width
-  const y = radius * 0.94
 
   let snapWorld: { x: number; z: number } | null = null
   if (snapTargetId) {
@@ -67,8 +67,8 @@ export function BallLayer({ format, dimensions, ball, homeTeam, awayTeam, contro
         <meshStandardMaterial color="#1f2937" roughness={0.55} />
       </mesh>
     ))}
-    <mesh position={[x, 0.035, z]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
-      <ringGeometry args={[radius * 0.92, radius * 1.18, 32]} />
+    <mesh position={[x, groundY, z]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
+      <ringGeometry args={[ringInnerRadius, ringOuterRadius, 32]} />
       <meshBasicMaterial color="#08130f" transparent opacity={0.34} depthWrite={false} toneMapped={false} />
     </mesh>
     {snapWorld ? (

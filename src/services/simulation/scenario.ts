@@ -1,10 +1,11 @@
 import { formationPointToGlobal, validatePitchConfiguration } from '@/domain'
 import type { SessionWorkspace, Squad } from '@/domain'
+import { DEFAULT_BALL_SCALE, MAX_BALL_SCALE, MIN_BALL_SCALE } from '@/domain/simulation'
 import type { SimulationScenario, SimulationParameters } from '@/domain/simulation'
 import { sanitizeLegacyScenarioInstructionTags, validateScenarioShape } from '@/services/persistence/validation'
 
 export const DEFAULT_SIMULATION_PARAMETERS: SimulationParameters = { playerSpeed: 5.2, ballSpeed: 14, passInterval: 3, tackleRadius: 1.2 }
-type ScenarioOptions = Pick<SimulationScenario, 'id' | 'name' | 'createdAt' | 'ballStart' | 'possession' | 'duration' | 'tickSeconds' | 'seed'> & { parameters?: SimulationParameters }
+type ScenarioOptions = Pick<SimulationScenario, 'id' | 'name' | 'createdAt' | 'ballStart' | 'possession' | 'duration' | 'tickSeconds' | 'seed'> & { ballScale?: number; parameters?: SimulationParameters }
 
 /** Freeze actual coach-entered lineups into a detached snapshot; no invented players. */
 export function createSimulationScenario(workspace: SessionWorkspace, squads: readonly Squad[], options: ScenarioOptions): SimulationScenario {
@@ -18,7 +19,7 @@ export function createSimulationScenario(workspace: SessionWorkspace, squads: re
       return [{ id: `${side}:${slot.id}`, playerId: player.id, slotId: slot.id, side, name: player.fullName, shirtNumber: player.shirtNumber, goalkeeper: slot.position === 'GK', start: formationPointToGlobal(slot, side), instruction: structuredClone(slot.instruction) }]
     })
   })
-  const scenario: SimulationScenario = { ...options, schemaVersion: 1, workspace: structuredClone(workspace), participants, parameters: { ...(options.parameters ?? DEFAULT_SIMULATION_PARAMETERS) } }
+  const scenario: SimulationScenario = { ...options, ballScale: options.ballScale ?? DEFAULT_BALL_SCALE, schemaVersion: 1, workspace: structuredClone(workspace), participants, parameters: { ...(options.parameters ?? DEFAULT_SIMULATION_PARAMETERS) } }
   validateSimulationScenario(scenario)
   return scenario
 }
@@ -29,6 +30,7 @@ export function validateSimulationScenario(scenario: SimulationScenario): void {
   if (!bounded(scenario.duration, 5, 180) || !bounded(scenario.tickSeconds, 0.1, 1)) throw new Error('Use a duration of 5–180 seconds and a tick interval of 0.1–1 seconds.')
   if (!Number.isInteger(scenario.seed) || !bounded(scenario.seed, 0, 4294967295)) throw new Error('Seed must be a whole number from 0 to 4294967295.')
   if (!bounded(scenario.ballStart.x, 0, 1) || !bounded(scenario.ballStart.y, 0, 1)) throw new Error('Place the ball inside the pitch.')
+  if (!bounded(scenario.ballScale, MIN_BALL_SCALE, MAX_BALL_SCALE)) throw new Error(`Ball size scale must be between ${MIN_BALL_SCALE} and ${MAX_BALL_SCALE}.`)
   if (!['home', 'away'].includes(scenario.possession)) throw new Error('Choose the initial possession side.')
   const pitch = validatePitchConfiguration(scenario.workspace.format, scenario.workspace.pitch)
   if (!pitch.valid) throw new Error(pitch.errors.join('; '))
@@ -37,10 +39,11 @@ export function validateSimulationScenario(scenario: SimulationScenario): void {
   if (new Set(scenario.participants.map((player) => player.id)).size !== scenario.participants.length) throw new Error('Simulation participant identifiers must be unique.')
   if (new Set(scenario.participants.map((player) => player.playerId)).size !== scenario.participants.length) throw new Error('A real player can only appear on one simulated side.')
   const capacity = scenario.workspace.format === '11-a-side' ? 11 : scenario.workspace.format === '7-a-side' ? 7 : 5
-  for (const side of ['home', 'away'] as const) {
-    const players = scenario.participants.filter((player) => player.side === side)
-    if (players.length < 1 || players.length > capacity) throw new Error(`Assign between 1 and ${capacity} real players to ${side} before simulating.`)
-  }
+  const homePlayers = scenario.participants.filter((player) => player.side === 'home').length
+  const awayPlayers = scenario.participants.filter((player) => player.side === 'away').length
+  if (homePlayers + awayPlayers < 1) throw new Error(`Assign real players to at least one side before simulating (up to ${capacity} per side).`)
+  if (homePlayers > capacity || awayPlayers > capacity) throw new Error(`Assign real players to at least one side before simulating (up to ${capacity} per side).`)
+  if ((scenario.possession === 'home' ? homePlayers : awayPlayers) < 1) throw new Error('Assign at least one real player to the side that starts with possession.')
   for (const player of scenario.participants) {
     if (!['home', 'away'].includes(player.side) || !bounded(player.start.x, 0, 1) || !bounded(player.start.y, 0, 1)) throw new Error('Player starts must be inside the pitch.')
     const slot = scenario.workspace[player.side].lineup.find((item) => item.id === player.slotId)
@@ -57,9 +60,12 @@ export function validateSimulationScenario(scenario: SimulationScenario): void {
 }
 
 export function parseSimulationScenario(raw: unknown): SimulationScenario {
-  // Saved scenarios from older builds may contain unknown or legacy tags;
-  // ignore those (and resolve stale conflicting pairs) before strict validation.
+  // Saved scenarios from older builds may contain unknown or legacy tags and
+  // predate the ball-size field; fill those defaults before strict validation.
   const sanitized = sanitizeLegacyScenarioInstructionTags(raw)
+  if (sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized) && (sanitized as Record<string, unknown>).ballScale === undefined) {
+    (sanitized as Record<string, unknown>).ballScale = DEFAULT_BALL_SCALE
+  }
   validateScenarioShape(sanitized)
   const scenario = sanitized as SimulationScenario
   validateSimulationScenario(scenario)

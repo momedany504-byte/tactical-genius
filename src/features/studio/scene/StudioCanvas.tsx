@@ -40,6 +40,8 @@ export interface StudioCanvasProps {
   onClearSlotSelection: () => void
   onMetrics?: (metrics: RenderMetrics) => void
   simulationFrame?: SimulationFrame | null
+  ballScale?: number
+  ballPreview?: NormalizedPoint | null
   ball?: BallState | null
   equipmentOverride?: readonly TrainingEquipmentItem[]
   hiddenDrawingIds?: readonly string[]
@@ -123,6 +125,8 @@ export default function StudioCanvas({
   onClearSlotSelection,
   onMetrics,
   simulationFrame,
+  ballScale,
+  ballPreview,
   ball,
   equipmentOverride,
   hiddenDrawingIds,
@@ -211,6 +215,8 @@ export default function StudioCanvas({
               onMetrics={onMetrics}
               onCameraChange={setCamera}
               simulationFrame={simulationFrame}
+              ballScale={ballScale}
+              ballPreview={ballPreview}
               ball={ball}
               equipmentOverride={equipmentOverride}
               hiddenDrawingIds={hiddenDrawingIds}

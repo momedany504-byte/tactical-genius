@@ -185,6 +185,60 @@ describe('account-scoped local privacy', () => {
     expect((await app.simulation.listSimulationScenarios()).map((item) => item.scenario.name)).toEqual(['A confidential rehearsal'])
     expect(app.history.readAnalysisHistory().map((item) => item.analysisId)).toEqual(['analysis-a'])
   })
+
+  it('deletes a saved simulation only from its own scope and keeps it gone after reload', async () => {
+    const fake = createFakeIndexedDb()
+    const memory = createMemoryStorage()
+    const app = await boot({ fake, memory })
+    const guest = app.scope.currentLocalScope()
+    const a = app.scope.scopeForUserId('user-a')
+    const deleted = makeScenario('Deletable rehearsal', 'scenario-delete')
+    const kept = makeScenario('Kept rehearsal', 'scenario-keep')
+
+    await app.simulation.saveSimulation(deleted, null, guest)
+    await app.simulation.saveSimulation(kept, null, guest)
+    await app.simulation.saveSimulation(deleted, null, a)
+
+    await app.simulation.deleteSimulationScenario(deleted.id, a)
+
+    expect(await app.simulation.listSimulationScenarios(a)).toEqual([])
+    await expect(app.simulation.loadSimulation(deleted.id, a)).rejects.toThrow(/cannot be read/)
+    // The other scope keeps its own copy of the same scenario id.
+    expect((await app.simulation.listSimulationScenarios(guest)).map((item) => item.scenario.id).sort()).toEqual([deleted.id, kept.id].sort())
+    expect((await app.simulation.loadSimulation(deleted.id, guest)).scenario.name).toBe('Deletable rehearsal')
+
+    // A fresh runtime (page reload) reads the same scoped databases and never resurrects the deleted run.
+    const reloaded = await boot({ fake, memory, user: 'user-a' })
+    const reloadedA = reloaded.scope.scopeForUserId('user-a')
+    expect(await reloaded.simulation.listSimulationScenarios(reloadedA)).toEqual([])
+    await expect(reloaded.simulation.loadSimulation(deleted.id, reloadedA)).rejects.toThrow(/cannot be read/)
+    expect((await reloaded.simulation.listSimulationScenarios(reloaded.scope.scopeForUserId(null))).map((item) => item.scenario.id).sort()).toEqual([deleted.id, kept.id].sort())
+  })
+
+  it('persists the ball size scale per saved scenario and defaults legacy records', async () => {
+    const fake = createFakeIndexedDb()
+    const memory = createMemoryStorage()
+    const legacyScenario = { ...makeScenario('Legacy ball rehearsal', 'scenario-legacy-ball') } as Record<string, unknown>
+    delete legacyScenario.ballScale
+    fake.seed('tactical-genius-simulations:account:user-a', {
+      scenarios: {
+        keyPath: 'id',
+        entries: [['scenario-legacy-ball', { id: 'scenario-legacy-ball', schemaVersion: 1, scenario: legacyScenario, engineVersion: null }]],
+      },
+    })
+    const app = await boot({ fake, memory, user: 'user-a' })
+    const a = app.scope.scopeForUserId('user-a')
+
+    const legacy = await app.simulation.loadSimulation('scenario-legacy-ball', a)
+    expect(legacy.scenario.ballScale).toBe(1)
+
+    const scaled = { ...makeScenario('Scaled rehearsal', 'scenario-scaled'), ballScale: 1.65 }
+    await app.simulation.saveSimulation(scaled, null, a)
+    const loaded = await app.simulation.loadSimulation(scaled.id, a)
+    expect(loaded.scenario.ballScale).toBe(1.65)
+    expect(loaded.scenario).toEqual(scaled)
+    expect((await app.simulation.listSimulationScenarios(a)).find((item) => item.scenario.id === scaled.id)?.scenario.ballScale).toBe(1.65)
+  })
 })
 
 describe('legacy unscoped local data recovery', () => {

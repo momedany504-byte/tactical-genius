@@ -104,7 +104,11 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
     // Unknown/legacy tags are ignored and conflicting pairs resolve deterministically.
     tags: resolvePlayerInstructionTags(player.instruction.tags),
   }))
-  const closest = (side: TeamSide, point: SimulationPosition): Agent => agents.filter((player) => player.side === side).reduce((best, player) => distance(player.position, point) < distance(best.position, point) ? player : best)
+  const closest = (side: TeamSide, point: SimulationPosition): Agent | null => {
+    const sideAgents = agents.filter((player) => player.side === side)
+    if (!sideAgents.length) return null
+    return sideAgents.reduce((best, player) => distance(player.position, point) < distance(best.position, point) ? player : best)
+  }
   let ball = metres(scenario.ballStart)
   let possession = scenario.possession
   let carrier: Agent | null = closest(possession, ball)
@@ -398,7 +402,7 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
             if (tags.includes('cut-passing-lanes')) {
               const opponents = agents.filter((candidate) => candidate.side !== player.side)
               const ballSide = carrier && carrier.side !== player.side ? carrier : closest(possession, ball)
-              const options = opponents.filter((candidate) => !candidate.goalkeeper && candidate.id !== ballSide.id)
+              const options = opponents.filter((candidate) => !candidate.goalkeeper && candidate.id !== ballSide?.id)
               const attackerDirection = -direction
               const dangerous = options.length
                 ? options.reduce((best, candidate) => {
@@ -408,7 +412,7 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
                   })
                 : null
               const dangerPoint = dangerous ? dangerous.position : { x: ownGoalX, y: width / 2 }
-              const lanePoint = lerp(ballSide.position, dangerPoint, 0.55)
+              const lanePoint = ballSide ? lerp(ballSide.position, dangerPoint, 0.55) : dangerPoint
               target = lerp(target, lanePoint, 0.75)
             }
           }
@@ -516,21 +520,24 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
       flight.elapsed += dt
       ball = clampPoint(lerp(flight.from, flight.to, Math.min(1, flight.elapsed / flight.duration)))
       const defender = closest(otherSide(possession), ball)
-      if (distance(defender.position, ball) <= tackleRadiusFor(defender)) {
+      if (defender && distance(defender.position, ball) <= tackleRadiusFor(defender)) {
         possession = defender.side; carrier = defender; flight = null; ball = { ...defender.position }
         metrics[possession].turnoversWon += 1; emit('turnover', possession, defender.id)
         tackleAfter = time + 2; nextPass = time + passIntervalFor(defender); inFinalThird = false
       } else if (flight.elapsed >= flight.duration) {
-        const receiver = agents.find((player) => player.id === flight!.receiverId)!
-        carrier = receiver
-        emit('reception', possession, receiver.id, flight.passerId)
-        metrics[possession].completedPasses += 1
-        flight = null; nextPass = time + passIntervalFor(receiver)
+        const completed = flight
+        const receiver = agents.find((player) => player.id === completed.receiverId)
+        if (receiver) {
+          carrier = receiver
+          emit('reception', possession, receiver.id, completed.passerId)
+          metrics[possession].completedPasses += 1
+        }
+        flight = null; nextPass = time + passIntervalFor(receiver ?? null)
       }
     } else if (carrier) {
       if (distance(carrier.position, ball) <= scenario.parameters.playerSpeed * dt * 1.2 + snapDistance) ball = { ...carrier.position }
       const defender = closest(otherSide(possession), ball)
-      if (time >= tackleAfter && distance(defender.position, ball) <= tackleRadiusFor(defender)) {
+      if (defender && time >= tackleAfter && distance(defender.position, ball) <= tackleRadiusFor(defender)) {
         possession = defender.side; carrier = defender; ball = { ...defender.position }
         metrics[possession].turnoversWon += 1; emit('turnover', possession, defender.id)
         tackleAfter = time + 2; nextPass = time + passIntervalFor(defender); inFinalThird = false
@@ -549,7 +556,8 @@ export function simulateScenario(scenario: SimulationScenario): SimulationRun {
         const inFinalThird = possession === 'home' ? ball.x >= (length * 2) / 3 : ball.x <= length / 3
         const scored = candidates.map((player) => {
           const gap = distance(ball, player.position)
-          const openness = distance(closest(otherSide(possession), player.position).position, player.position)
+          const nearestOpponent = closest(otherSide(possession), player.position)
+          const openness = nearestOpponent ? distance(nearestOpponent.position, player.position) : length
           const progress = (player.position.x - ball.x) * (possession === 'home' ? 1 : -1)
           const preferred = passingLines.some((drawing) => distance(metres(drawing.points.at(-1)!), player.position) < 0.0952 * length)
           const riskBonus = risky ? Math.max(0, progress) * 0.25 : 0

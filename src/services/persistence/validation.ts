@@ -44,6 +44,7 @@ const date: Validator = (value, path) => {
 const colour: Validator = (value, path) => { if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) fail(path, 'expected a six-digit hex colour') }
 const colors = shape({ primary: colour, secondary: colour, goalkeeper: colour })
 const point = { x: number(0, 1), y: number(0, 1) }
+const ballScale = optional(number(0.5, 2))
 const option = (values: readonly { value: string }[]) => choice(values.map((v) => v.value))
 const instruction = shape({ duty: option(PLAYER_DUTY_OPTIONS), tags: list(choice(PLAYER_INSTRUCTION_TAGS), PLAYER_INSTRUCTION_TAGS.length), note: text(2000) })
 const tactics = shape({ mentality: option(TEAM_MENTALITY_OPTIONS), buildUp: option(TEAM_BUILD_UP_OPTIONS), pressing: option(TEAM_PRESSING_OPTIONS), width: option(TEAM_WIDTH_OPTIONS), defensiveLine: option(TEAM_DEFENSIVE_LINE_OPTIONS), transition: option(TEAM_TRANSITION_OPTIONS), notes: text(4000) })
@@ -139,8 +140,8 @@ export function validateWorkspaceSnapshot(value: unknown): void {
 /** Runtime boundary shared by immutable simulation snapshots. No live library lookup is needed. */
 export function validateScenarioShape(value: unknown): void {
   shape({ schemaVersion: choice([1]), id, name: text(200, 1), createdAt: date, workspace,
-    participants: list(shape({ id, playerId: id, slotId: id, side: choice(['home', 'away']), name: text(200, 1), shirtNumber: number(1, 99, true), goalkeeper: choice([true, false]), start: shape(point), instruction }), 22, 2),
-    ballStart: shape(point), possession: choice(['home', 'away']), duration: number(5, 180), tickSeconds: number(0.1, 1), seed: number(0, 4294967295, true),
+    participants: list(shape({ id, playerId: id, slotId: id, side: choice(['home', 'away']), name: text(200, 1), shirtNumber: number(1, 99, true), goalkeeper: choice([true, false]), start: shape(point), instruction }), 22, 1),
+    ballStart: shape(point), ballScale, possession: choice(['home', 'away']), duration: number(5, 180), tickSeconds: number(0.1, 1), seed: number(0, 4294967295, true),
     parameters: shape({ playerSpeed: number(1, 10), ballSpeed: number(3, 30), passInterval: number(1, 10), tackleRadius: number(0.2, 2) }),
   })(value, 'scenario')
 }

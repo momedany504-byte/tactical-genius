@@ -6,14 +6,14 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { MATCH_FORMATS, MATCH_FORMAT_IDS } from '@/domain'
+import { DEFAULT_BALL_SCALE, MATCH_FORMATS, MATCH_FORMAT_IDS, MAX_BALL_SCALE, MIN_BALL_SCALE } from '@/domain'
 import type { MatchFormatId, TeamSide } from '@/domain'
 import type { Player, Squad } from '@/domain'
 import type { SimulationEvent, SimulationFrame, SimulationRun, SimulationScenario } from '@/domain/simulation'
 import { createId } from '@/lib/id'
 import { useStudioStore } from '@/store'
 import { selectActiveCameraPreset, selectActiveFormat, selectActiveWorkspace } from '@/store'
-import { createSimulationScenario } from '@/services/simulation/scenario'
+import { createSimulationScenario, parseSimulationScenario } from '@/services/simulation/scenario'
 import { compareSimulationRuns, simulateScenario } from '@/services/simulation/engine'
 import { equipmentItemsForFrame, playbackSourceForWorkspace } from '@/services/simulation/studioKeyframes'
 import { deleteSimulationScenario, getCorruptSimulationBackups, listSimulationScenarios, loadSimulation, saveSimulation } from '@/services/simulation/storage'
@@ -44,9 +44,10 @@ function formatMetric(key: string, value: number): string {
 function inputClass(): string { return 'h-9 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink focus:border-turf-400/50' }
 function scenarioSquad(scenario: SimulationScenario, side: TeamSide): Squad {
   const team = scenario.workspace[side]
-  const players: Player[] = scenario.participants.filter((item) => item.side === side).map((item) => {
-    const slot = team.lineup.find((entry) => entry.id === item.slotId)!
-    return { id: item.playerId, teamId: team.squadId, fullName: item.name, shirtNumber: item.shirtNumber, mainPosition: slot.position, secondaryPosition: null, tacticalRole: '', photoUrl: null, attributes: {} }
+  const players: Player[] = scenario.participants.filter((item) => item.side === side).flatMap((item) => {
+    const slot = team.lineup.find((entry) => entry.id === item.slotId)
+    if (!slot) return []
+    return [{ id: item.playerId, teamId: team.squadId, fullName: item.name, shirtNumber: item.shirtNumber, mainPosition: slot.position, secondaryPosition: null, tacticalRole: '', photoUrl: null, attributes: {} }]
   })
   return { id: team.squadId ?? `snapshot-${scenario.id}-${side}`, name: team.name, shortName: team.shortName, colors: team.colors, formatScope: 'all', players, notes: '', createdAt: scenario.createdAt, updatedAt: scenario.createdAt }
 }
@@ -81,6 +82,7 @@ export function SimulatorPage() {
   const [possession, setPossession] = useState<TeamSide>('home')
   const [ballX, setBallX] = useState(50)
   const [ballY, setBallY] = useState(50)
+  const [ballScale, setBallScale] = useState(DEFAULT_BALL_SCALE)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -106,6 +108,15 @@ export function SimulatorPage() {
     home: workspace.home.lineup.filter((slot) => slot.playerId).length,
     away: workspace.away.lineup.filter((slot) => slot.playerId).length,
   }), [workspace])
+  const assignedTotal = availability.home + availability.away
+  // Single-team rehearsals keep possession on the only populated side.
+  const singlePopulatedSide: TeamSide | null = availability.home > 0 && availability.away === 0 ? 'home' : availability.away > 0 && availability.home === 0 ? 'away' : null
+  const startingPossession: TeamSide = singlePopulatedSide ?? possession
+  useEffect(() => {
+    if (!singlePopulatedSide) return
+    // eslint-disable-next-line react/set-state-in-effect
+    setPossession((current) => current === singlePopulatedSide ? current : singlePopulatedSide)
+  }, [singlePopulatedSide])
 
   const refresh = useCallback(async () => {
     const [nextItems, backups] = await Promise.all([listSimulationScenarios(scope), getCorruptSimulationBackups(scope)])
@@ -121,8 +132,8 @@ export function SimulatorPage() {
     return () => { active = false }
   }, [scope])
   const makeSnapshot = (): SimulationScenario => createSimulationScenario(workspace, squads, {
-    id: createId('scenario'), name, createdAt: new Date().toISOString(), ballStart: { x: ballX / 100, y: ballY / 100 },
-    possession, duration, tickSeconds, seed,
+    id: createId('scenario'), name, createdAt: new Date().toISOString(), ballStart: { x: ballX / 100, y: ballY / 100 }, ballScale,
+    possession: startingPossession, duration, tickSeconds, seed,
   })
   const saveScenario = async () => {
     setBusy(true); setMessage('')
@@ -155,7 +166,7 @@ export function SimulatorPage() {
       else clearSimulationRunDraft(scope.key)
       setScenario(saved.scenario); setRun(saved.run); player.restart()
       setName(saved.scenario.name); setDuration(saved.scenario.duration); setTickSeconds(saved.scenario.tickSeconds); setSeed(saved.scenario.seed)
-      setPossession(saved.scenario.possession); setBallX(Math.round(saved.scenario.ballStart.x * 100)); setBallY(Math.round(saved.scenario.ballStart.y * 100))
+      setPossession(saved.scenario.possession); setBallX(Math.round(saved.scenario.ballStart.x * 100)); setBallY(Math.round(saved.scenario.ballStart.y * 100)); setBallScale(saved.scenario.ballScale ?? DEFAULT_BALL_SCALE)
       setFormat(saved.scenario.workspace.format); setMessage(saved.run ? 'Saved inputs restored; frames were reproduced with the recorded engine version.' : 'Scenario loaded. Run it to produce playback and results.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Saved scenario could not be opened.') } finally { setBusy(false) }
   }
@@ -179,9 +190,10 @@ export function SimulatorPage() {
     setBusy(true)
     try {
       const raw: unknown = JSON.parse(await file.text())
-      const candidate = (raw as { scenario?: SimulationScenario }).scenario
-      if (!candidate || candidate.schemaVersion !== 1) throw new Error('Choose a Phase 6 scenario JSON file.')
-      const imported = { ...candidate, id: createId('scenario'), name: `${candidate.name.slice(0, 190)} copy`, createdAt: new Date().toISOString() }
+      const candidate = (raw as { scenario?: unknown }).scenario
+      if (!candidate || typeof candidate !== 'object' || (candidate as { schemaVersion?: unknown }).schemaVersion !== 1) throw new Error('Choose a Phase 6 scenario JSON file.')
+      const parsed = parseSimulationScenario(candidate)
+      const imported = { ...parsed, id: createId('scenario'), name: `${parsed.name.slice(0, 190)} copy`, createdAt: new Date().toISOString() }
       await saveSimulation(imported, null, scope); syncCurrentProjectToCloud(); await refresh(); await openScenario(imported.id); setMessage('Scenario imported. Saved runs reproduce only when their original engine version is supported.')
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario file could not be imported.') } finally { setBusy(false); if (fileRef.current) fileRef.current.value = '' }
   }
@@ -225,7 +237,7 @@ export function SimulatorPage() {
                 <label className="flex items-center gap-2 font-medium">Format<select aria-label="Simulation workspace format" className={inputClass() + ' w-auto'} value={format} onChange={(event) => { setFormat(event.target.value as MatchFormatId); startFresh() }}>{MATCH_FORMAT_IDS.map((id) => <option key={id} value={id}>{MATCH_FORMATS[id].name}</option>)}</select></label>
               </div>
             </div>
-            <StudioViewport format={viewFormat} pitch={viewWorkspace.pitch} preset={preset} resetNonce={resetNonce} quality={quality} homeTeam={viewWorkspace.home} awayTeam={viewWorkspace.away} homeSquad={viewHomeSquad} awaySquad={viewAwaySquad} labelMode="number" selectedSlot={scenario ? null : selectedSlot} onSelectSlot={selectSlot} onMoveSlot={moveSlot} onClearSlotSelection={clearSelection} onSelectPreset={setPreset} onResetCamera={resetCamera} onMetrics={() => {}} simulationFrame={viewFrame} equipmentOverride={viewEquipment} hiddenDrawingIds={viewFrame?.hiddenDrawings} />
+            <StudioViewport format={viewFormat} pitch={viewWorkspace.pitch} preset={preset} resetNonce={resetNonce} quality={quality} homeTeam={viewWorkspace.home} awayTeam={viewWorkspace.away} homeSquad={viewHomeSquad} awaySquad={viewAwaySquad} labelMode="number" selectedSlot={scenario ? null : selectedSlot} onSelectSlot={selectSlot} onMoveSlot={moveSlot} onClearSlotSelection={clearSelection} onSelectPreset={setPreset} onResetCamera={resetCamera} onMetrics={() => {}} simulationFrame={viewFrame} ballScale={ballScale} ballPreview={viewFrame ? null : { x: ballX / 100, y: ballY / 100 }} equipmentOverride={viewEquipment} hiddenDrawingIds={viewFrame?.hiddenDrawings} />
             {run ? (
               <SimulationTransport
                 frameCount={run.frames.length}
@@ -250,15 +262,16 @@ export function SimulatorPage() {
           </div>
           <div className="space-y-4">
             <Card className="p-5 sm:p-6">
-              <SectionHeader eyebrow="Scenario setup" title="Freeze the current workspace" headingLevel="h2" description="Ball position, initial possession, duration and seed are explicit run inputs." />
+              <SectionHeader eyebrow="Scenario setup" title="Freeze the current workspace" headingLevel="h2" description="Ball position, size, initial possession, duration and seed are explicit run inputs." />
               <div className="mt-4 space-y-3">
                 <label className="block text-[11px] font-semibold text-ink-muted">Scenario name<input className={inputClass() + ' mt-1.5'} maxLength={200} value={name} onChange={(event) => { setName(event.target.value); setScenario(null); setRun(null) }} /></label>
-                <label className="block text-[11px] font-semibold text-ink-muted">Starting possession<select className={inputClass() + ' mt-1.5'} value={possession} onChange={(event) => { setPossession(event.target.value as TeamSide); setScenario(null); setRun(null) }}><option value="home">{workspace.home.name || 'Home'}</option><option value="away">{workspace.away.name || 'Away'}</option></select></label>
+                <label className="block text-[11px] font-semibold text-ink-muted">Starting possession<select className={inputClass() + ' mt-1.5'} value={startingPossession} onChange={(event) => { const next = event.target.value as TeamSide; if (!availability[next]) return; setPossession(next); setScenario(null); setRun(null) }}><option value="home" disabled={availability.home === 0}>{workspace.home.name || 'Home'}</option><option value="away" disabled={availability.away === 0}>{workspace.away.name || 'Away'}</option></select></label>
                 <div className="grid grid-cols-2 gap-3"><label className="text-[11px] font-semibold text-ink-muted">Duration · seconds<input aria-label="Simulation duration seconds" className={inputClass() + ' mt-1.5'} type="number" min={5} max={180} value={duration} onChange={(event) => { setDuration(Number(event.target.value)); setScenario(null); setRun(null) }} /></label><label className="text-[11px] font-semibold text-ink-muted">Tick · seconds<input aria-label="Simulation tick seconds" className={inputClass() + ' mt-1.5'} type="number" min={0.1} max={1} step={0.1} value={tickSeconds} onChange={(event) => { setTickSeconds(Number(event.target.value)); setScenario(null); setRun(null) }} /></label></div>
                 <label className="block text-[11px] font-semibold text-ink-muted">Random seed<input aria-label="Simulation seed" className={inputClass() + ' mt-1.5'} type="number" min={0} max={4294967295} step={1} value={seed} onChange={(event) => { setSeed(Number(event.target.value)); setScenario(null); setRun(null) }} /></label>
                 <div className="grid grid-cols-2 gap-3"><label className="text-[11px] font-semibold text-ink-muted">Ball · length<input aria-label="Ball horizontal position percent" className="mt-2 w-full accent-turf-400" type="range" min={0} max={100} value={ballX} onChange={(event) => { setBallX(Number(event.target.value)); setScenario(null); setRun(null) }} /><span className="font-mono text-ink-subtle">{ballX}%</span></label><label className="text-[11px] font-semibold text-ink-muted">Ball · width<input aria-label="Ball vertical position percent" className="mt-2 w-full accent-turf-400" type="range" min={0} max={100} value={ballY} onChange={(event) => { setBallY(Number(event.target.value)); setScenario(null); setRun(null) }} /><span className="font-mono text-ink-subtle">{ballY}%</span></label></div>
-                <div className="grid grid-cols-2 gap-2 pt-1"><Button variant="secondary" onClick={() => void saveScenario()} disabled={busy || !name.trim()}>Save snapshot</Button><Button onClick={() => void runScenario()} disabled={busy || !name.trim() || !availability.home || !availability.away}>{busy ? 'Working…' : 'Run simulation'}</Button></div>
-                <p className="text-[11px] leading-4 text-ink-subtle">Assigned players: {availability.home} home · {availability.away} away. Both sides need at least one real lineup player.</p>
+                <label className="block text-[11px] font-semibold text-ink-muted">Ball size<div className="mt-2 flex items-center gap-3"><input aria-label="Ball size scale" className="w-full accent-turf-400" type="range" min={MIN_BALL_SCALE} max={MAX_BALL_SCALE} step={0.05} value={ballScale} onChange={(event) => { setBallScale(Number(event.target.value)); setScenario(null); setRun(null) }} /><span className="w-12 shrink-0 text-right font-mono text-ink-subtle">{ballScale.toFixed(2)}×</span></div></label>
+                <div className="grid grid-cols-2 gap-2 pt-1"><Button variant="secondary" onClick={() => void saveScenario()} disabled={busy || !name.trim()}>Save snapshot</Button><Button onClick={() => void runScenario()} disabled={busy || !name.trim() || assignedTotal === 0}>{busy ? 'Working…' : 'Run simulation'}</Button></div>
+                <p className="text-[11px] leading-4 text-ink-subtle">Assigned players: {availability.home} home · {availability.away} away. Assign at least one real lineup player to either side; one side is enough.</p>
                 <p data-simulator-instruction-note="" className="text-[10.5px] leading-4 text-ink-subtle">{t('Player instruction edits affect new Auto Match Simulation runs; saved Studio keyframes are never overwritten.')}</p>
                 {message ? <p role="status" aria-live="polite" className="rounded-lg border border-line bg-canvas/50 p-2.5 text-[11.5px] leading-5 text-ink-muted">{t(message)}</p> : null}
                 {scenario ? <div className="flex flex-wrap gap-2"><Button variant="ghost" size="sm" onClick={exportScenario}>Export scenario JSON</Button><Button variant="ghost" size="sm" onClick={() => void duplicateScenario()}>Duplicate</Button><Button variant="ghost" size="sm" onClick={() => void removeScenario()}>Delete scenario</Button></div> : null}

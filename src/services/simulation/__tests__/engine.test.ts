@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createPitchConfiguration, DEFAULT_AWAY_COLORS, DEFAULT_HOME_COLORS, getDefaultFormation, MATCH_FORMAT_IDS } from '@/domain'
-import type { MatchFormatId, PlayerDuty, PlayerInstructionTag, SimulationKeyframe, Squad } from '@/domain'
+import { createPitchConfiguration, DEFAULT_AWAY_COLORS, DEFAULT_BALL_SCALE, DEFAULT_HOME_COLORS, getDefaultFormation, MATCH_FORMAT_IDS } from '@/domain'
+import type { MatchFormatId, PlayerDuty, PlayerInstructionTag, SimulationKeyframe, Squad, TeamSide } from '@/domain'
 import { createInitialStudioState } from '@/store/studioState'
 import { createTeamSetupForSquad } from '@/store/studioTeamSetup'
 import { createSimulationScenario, parseSimulationScenario, validateSimulationScenario } from '../scenario'
@@ -9,7 +9,7 @@ import { distance } from '../geometry'
 import { STUDIO_KEYFRAME_PLAYBACK_FPS } from '../studioKeyframes'
 
 const date = '2026-12-18T00:00:00.000Z'
-function fixture(format: MatchFormatId = '11-a-side') {
+function baseSetup(format: MatchFormatId = '11-a-side') {
   const formation = getDefaultFormation(format)
   const squads: Squad[] = (['home', 'away'] as const).map((side) => ({
     id: `squad-${side}`, name: `${side} test squad`, shortName: side === 'home' ? 'HOM' : 'AWY', formatScope: 'all',
@@ -20,8 +20,37 @@ function fixture(format: MatchFormatId = '11-a-side') {
   const workspace = createInitialStudioState({ initialFormat: format }).session.workspaces[format]!
   workspace.home = createTeamSetupForSquad(format, squads[0]!)
   workspace.away = createTeamSetupForSquad(format, squads[1]!)
+  return { squads, workspace }
+}
+function fixture(format: MatchFormatId = '11-a-side') {
+  const { squads, workspace } = baseSetup(format)
   return createSimulationScenario(workspace, squads, { id: 'scenario-test', name: 'Rehearsal', createdAt: date, ballStart: { x: 0.5, y: 0.5 }, possession: 'home', duration: 30, tickSeconds: 0.5, seed: 42 })
 }
+function singleTeamFixture(
+  format: MatchFormatId,
+  side: TeamSide,
+  options: { singlePlayer?: boolean } = {},
+): ReturnType<typeof fixture> {
+  const { squads, workspace } = baseSetup(format)
+  const other: TeamSide = side === 'home' ? 'away' : 'home'
+  const populated = squads.find((squad) => squad.id === `squad-${side}`)!
+  const empty = squads.find((squad) => squad.id === `squad-${other}`)!
+  let lineupSquad: Squad = populated
+  if (options.singlePlayer) {
+    const player = populated.players.find((item) => item.mainPosition === 'CM')
+      ?? populated.players.find((item) => item.mainPosition !== 'GK')
+      ?? populated.players[0]!
+    lineupSquad = { ...populated, players: [{ ...player }] }
+  }
+  workspace[side] = createTeamSetupForSquad(format, lineupSquad)
+  workspace[other] = createTeamSetupForSquad(format, { ...empty, players: [] })
+  const squadPool = options.singlePlayer ? [lineupSquad, empty] : squads
+  return createSimulationScenario(workspace, squadPool, {
+    id: `scenario-${side}-only-${format}`, name: `${side} only`, createdAt: date,
+    ballStart: { x: 0.5, y: 0.5 }, possession: side, duration: 12, tickSeconds: 0.5, seed: 7,
+  })
+}
+const emptyMetrics = () => ({ possessionSeconds: 0, attemptedPasses: 0, completedPasses: 0, turnoversWon: 0, presses: 0, finalThirdEntries: 0, zoneEntries: 0, distanceMeters: 0 })
 
 describe('deterministic tactical rehearsal', () => {
   it('produces identical frames and events without mutating the snapshot', () => {
@@ -281,5 +310,122 @@ describe('deterministic tactical rehearsal', () => {
     expect(run.frames).toHaveLength(1801)
     expect(run.frames.at(-1)!.time).toBe(180)
     expect(performance.now() - start).toBeLessThan(5000)
+  })
+
+  it.each(MATCH_FORMAT_IDS)('simulates a lone populated side (home or away) safely in %s', (format) => {
+    for (const side of ['home', 'away'] as const) {
+      const other = side === 'home' ? 'away' : 'home'
+      for (const singlePlayer of [false, true]) {
+        const scenario = singleTeamFixture(format, side, { singlePlayer })
+        expect(scenario.possession).toBe(side)
+        expect(scenario.participants.length).toBeGreaterThanOrEqual(1)
+        expect(scenario.participants.every((participant) => participant.side === side)).toBe(true)
+
+        const run = simulateScenario(scenario)
+        const { length, width } = scenario.workspace.pitch.dimensions
+
+        expect(run.frames.length).toBeGreaterThan(1)
+        expect(run.frames[0]!.possession).toBe(side)
+        expect(run.metrics[side].possessionSeconds).toBeCloseTo(scenario.duration, 7)
+        expect(run.metrics[other]).toEqual(emptyMetrics())
+        expect(run.events.every((event) => event.side === side)).toBe(true)
+
+        for (const frame of run.frames) {
+          expect(frame.players.every((player) => player.id.startsWith(`${side}:`))).toBe(true)
+          for (const position of [...frame.players, frame.ball]) {
+            expect(Number.isFinite(position.x) && Number.isFinite(position.y)).toBe(true)
+            expect(position.x).toBeGreaterThanOrEqual(0); expect(position.x).toBeLessThanOrEqual(length)
+            expect(position.y).toBeGreaterThanOrEqual(0); expect(position.y).toBeLessThanOrEqual(width)
+          }
+        }
+        for (const value of Object.values(run.metrics[side])) expect(Number.isFinite(value)).toBe(true)
+        expect(scenario.participants.some((player) => (run.playerDistances[player.id] ?? 0) > 0)).toBe(true)
+      }
+    }
+  })
+
+  it.each(MATCH_FORMAT_IDS)('moves Attack duty and forward instruction tags on a single-team side in %s', (format) => {
+    for (const side of ['home', 'away'] as const) {
+      const scenario = singleTeamFixture(format, side)
+      scenario.duration = 10
+      // A controlled lone-team possession isolates instruction movement from turnovers.
+      scenario.parameters = { ...scenario.parameters, passInterval: 10, tackleRadius: 0.2 }
+      const direction = side === 'home' ? 1 : -1
+      const { length, width } = scenario.workspace.pitch.dimensions
+      const attacker = scenario.participants
+        .filter((participant) => !participant.goalkeeper)
+        .sort((a, b) => direction * b.start.x - direction * a.start.x || a.id.localeCompare(b.id))[0]!
+      const attackerSlot = scenario.workspace[side].lineup.find((slot) => slot.id === attacker.slotId)!
+      const meanDepthWith = (duty: PlayerDuty, tags: readonly PlayerInstructionTag[]): number => {
+        attacker.instruction = { ...attacker.instruction, duty, tags: [...tags] }
+        attackerSlot.instruction = structuredClone(attacker.instruction)
+        const run = simulateScenario(scenario)
+        for (const frame of run.frames) {
+          for (const position of [...frame.players, frame.ball]) {
+            expect(Number.isFinite(position.x) && Number.isFinite(position.y)).toBe(true)
+            expect(position.x).toBeGreaterThanOrEqual(0); expect(position.x).toBeLessThanOrEqual(length)
+            expect(position.y).toBeGreaterThanOrEqual(0); expect(position.y).toBeLessThanOrEqual(width)
+          }
+        }
+        return run.frames.reduce((sum, frame) => sum + direction * frame.players.find((player) => player.id === attacker.id)!.x / length, 0) / run.frames.length
+      }
+
+      const support = meanDepthWith('support', [])
+      const defend = meanDepthWith('defend', [])
+      const attack = meanDepthWith('attack', [])
+      expect(attack - support, `${format} ${side} attack vs support`).toBeGreaterThan(0.04)
+      expect(support - defend, `${format} ${side} support vs defend`).toBeGreaterThan(0.04)
+
+      for (const tag of ['push-higher', 'run-in-behind', 'stay-forward'] as const) {
+        const advanced = meanDepthWith('attack', [tag])
+        expect(advanced - support, `${format} ${side} ${tag} vs support`).toBeGreaterThan(0.04)
+        expect(advanced - defend, `${format} ${side} ${tag} vs defend`).toBeGreaterThan(0.04)
+      }
+    }
+  })
+
+  it.each(MATCH_FORMAT_IDS)('requires starting possession to belong to a populated side in %s', (format) => {
+    const homeOnly = singleTeamFixture(format, 'home')
+    const awayOnly = singleTeamFixture(format, 'away')
+    expect(() => validateSimulationScenario(homeOnly)).not.toThrow()
+    expect(() => validateSimulationScenario(awayOnly)).not.toThrow()
+    expect(() => validateSimulationScenario({ ...homeOnly, possession: 'away' })).toThrow(/starts with possession/)
+    expect(() => validateSimulationScenario({ ...awayOnly, possession: 'home' })).toThrow(/starts with possession/)
+    expect(() => validateSimulationScenario({ ...homeOnly, participants: [] })).toThrow(/real players/)
+    expect(() => validateSimulationScenario(fixture(format))).not.toThrow()
+  })
+
+  it('defaults, bounds and round-trips the Match Simulator ball size scale', () => {
+    const scenario = fixture()
+    expect(scenario.ballScale).toBe(DEFAULT_BALL_SCALE)
+    expect(DEFAULT_BALL_SCALE).toBe(1)
+
+    const { squads, workspace } = baseSetup()
+    const options = {
+      id: 'scenario-ball-scale', name: 'Ball scale rehearsal', createdAt: date,
+      ballStart: { x: 0.5, y: 0.5 }, possession: 'home' as const, duration: 20, tickSeconds: 0.5, seed: 11,
+    }
+    const defaultRun = simulateScenario(createSimulationScenario(workspace, squads, options))
+    expect(createSimulationScenario(workspace, squads, options).ballScale).toBe(DEFAULT_BALL_SCALE)
+
+    for (const ballScale of [0.5, 0.75, 1.5, 2]) {
+      const scaled = createSimulationScenario(workspace, squads, { ...options, ballScale })
+      expect(scaled.ballScale).toBe(ballScale)
+      expect(parseSimulationScenario(JSON.parse(JSON.stringify(scaled)))).toEqual(scaled)
+      // Ball size is presentation state and never changes deterministic play.
+      expect(simulateScenario(scaled)).toEqual(defaultRun)
+    }
+
+    for (const invalid of [0.49, 2.01, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => simulateScenario({ ...scenario, ballScale: invalid })).toThrow(/Ball size scale/)
+    }
+
+    // Older saved snapshots predate the ball size field; parsing restores the neutral default.
+    const legacy = JSON.parse(JSON.stringify(scenario)) as Record<string, unknown>
+    delete legacy.ballScale
+    const restored = parseSimulationScenario(legacy)
+    expect(restored.ballScale).toBe(DEFAULT_BALL_SCALE)
+    expect(simulateScenario(restored)).toEqual(simulateScenario(scenario))
+    expect(() => parseSimulationScenario({ ...legacy, ballScale: 3 })).toThrow(/ballScale/)
   })
 })

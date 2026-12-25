@@ -3,6 +3,9 @@ import type { PlayerInstruction } from './tactics'
 import type { SessionWorkspace } from './session'
 
 export const SIMULATION_ENGINE_VERSION = 'rules-1' as const
+export const DEFAULT_BALL_SCALE = 1
+export const MIN_BALL_SCALE = 0.5
+export const MAX_BALL_SCALE = 2
 export interface SimulationParameters {
   playerSpeed: number
   ballSpeed: number
@@ -28,6 +31,8 @@ export interface SimulationScenario {
   workspace: SessionWorkspace
   participants: SimulationParticipant[]
   ballStart: NormalizedPoint
+  /** Visual multiplier on the format's base ball size; 1 keeps the default scale. */
+  ballScale: number
   possession: TeamSide
   duration: number
   tickSeconds: number

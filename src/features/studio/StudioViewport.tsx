@@ -41,6 +41,8 @@ interface StudioViewportProps {
   onResetCamera: () => void
   onMetrics: (metrics: RenderMetrics) => void
   simulationFrame?: SimulationFrame | null
+  ballScale?: number
+  ballPreview?: NormalizedPoint | null
   ball?: BallState | null
   equipmentOverride?: readonly TrainingEquipmentItem[]
   hiddenDrawingIds?: readonly string[]
@@ -84,6 +86,8 @@ export function StudioViewport({
   onResetCamera,
   onMetrics,
   simulationFrame,
+  ballScale,
+  ballPreview,
   ball,
   equipmentOverride,
   hiddenDrawingIds,
@@ -136,6 +140,8 @@ export function StudioViewport({
               onClearSlotSelection={onClearSlotSelection}
               onMetrics={onMetrics}
               simulationFrame={simulationFrame}
+              ballScale={ballScale}
+              ballPreview={ballPreview}
               ball={ball}
               equipmentOverride={equipmentOverride}
               hiddenDrawingIds={hiddenDrawingIds}
