@@ -287,7 +287,7 @@ describe('queue worker job processing', () => {
     const output = makeTacticalOutput()
     const backend = createBackend({
       provider: (url) => {
-        if (url === GEMINI_URL) return new Response('rate limited Bearer gemini-key for gemini-key', { status: 429 })
+        if (url === GEMINI_URL) return new Response('rate limited Bearer gemini-key for gemini-key', { status: 429, headers: { 'retry-after': '0' } })
         if (url === GROQ_URL) return chatResponse(output)
         return new Response('unexpected provider', { status: 500 })
       },
@@ -307,9 +307,10 @@ describe('queue worker job processing', () => {
     expect(backend.calls[healthRead]?.url).toBe(`${BASE}/rest/v1/provider_health?select=provider_name,status,cooldown_until`)
 
     const providerCalls = callsTo(backend.calls, (call) => call.url.startsWith('https://generativelanguage') || call.url.startsWith('https://api.groq.com'))
-    expect(providerCalls.map((call) => call.url)).toEqual([GEMINI_URL, GROQ_URL])
+    // Gemini gets one short retry on a transient 429 before the worker cools it down.
+    expect(providerCalls.map((call) => call.url)).toEqual([GEMINI_URL, GEMINI_URL, GROQ_URL])
     expect(providerCalls[0]?.headers.authorization).toBe('Bearer gemini-key')
-    expect(providerCalls[1]?.headers.authorization).toBe('Bearer groq-key')
+    expect(providerCalls[2]?.headers.authorization).toBe('Bearer groq-key')
     const geminiBody = providerCalls[0]?.body as {
       model: string
       temperature: number

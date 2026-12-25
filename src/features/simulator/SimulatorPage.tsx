@@ -13,7 +13,7 @@ import type { SimulationEvent, SimulationFrame, SimulationRun, SimulationScenari
 import { createId } from '@/lib/id'
 import { useStudioStore } from '@/store'
 import { selectActiveCameraPreset, selectActiveFormat, selectActiveWorkspace } from '@/store'
-import { createSimulationScenario, parseSimulationScenario } from '@/services/simulation/scenario'
+import { createSimulationScenario } from '@/services/simulation/scenario'
 import { compareSimulationRuns, simulateScenario } from '@/services/simulation/engine'
 import { equipmentItemsForFrame, playbackSourceForWorkspace } from '@/services/simulation/studioKeyframes'
 import { deleteSimulationScenario, getCorruptSimulationBackups, listSimulationScenarios, loadSimulation, saveSimulation } from '@/services/simulation/storage'
@@ -85,7 +85,6 @@ export function SimulatorPage() {
   const [ballScale, setBallScale] = useState(DEFAULT_BALL_SCALE)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
   const runStartTimes = useMemo(() => runFrameStartTimes(run), [run])
   const runDuration = useMemo(() => runDurationSeconds(run, scenario?.duration), [run, scenario?.duration])
   const player = useSimulationPlayer({ frameStartTimes: runStartTimes, totalDurationSeconds: runDuration, resetKey: `${scenario?.id ?? 'none'}:${run?.frames.length ?? 0}` })
@@ -186,17 +185,6 @@ export function SimulatorPage() {
     catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario could not be duplicated.') }
   }
   const exportScenario = () => { if (scenario) downloadJson({ schemaVersion: 1, scenario }, `${scenario.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`) }
-  const importScenario = async (file: File) => {
-    setBusy(true)
-    try {
-      const raw: unknown = JSON.parse(await file.text())
-      const candidate = (raw as { scenario?: unknown }).scenario
-      if (!candidate || typeof candidate !== 'object' || (candidate as { schemaVersion?: unknown }).schemaVersion !== 1) throw new Error('Choose a Phase 6 scenario JSON file.')
-      const parsed = parseSimulationScenario(candidate)
-      const imported = { ...parsed, id: createId('scenario'), name: `${parsed.name.slice(0, 190)} copy`, createdAt: new Date().toISOString() }
-      await saveSimulation(imported, null, scope); syncCurrentProjectToCloud(); await refresh(); await openScenario(imported.id); setMessage('Scenario imported. Saved runs reproduce only when their original engine version is supported.')
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Scenario file could not be imported.') } finally { setBusy(false); if (fileRef.current) fileRef.current.value = '' }
-  }
 
   const compareSaved = async (id: string) => {
     if (!scenario || !run) return
@@ -275,7 +263,7 @@ export function SimulatorPage() {
                 <p data-simulator-instruction-note="" className="text-[10.5px] leading-4 text-ink-subtle">{t('Player instruction edits affect new Auto Match Simulation runs; saved Studio keyframes are never overwritten.')}</p>
                 {message ? <p role="status" aria-live="polite" className="rounded-lg border border-line bg-canvas/50 p-2.5 text-[11.5px] leading-5 text-ink-muted">{t(message)}</p> : null}
                 {scenario ? <div className="flex flex-wrap gap-2"><Button variant="ghost" size="sm" onClick={exportScenario}>Export scenario JSON</Button><Button variant="ghost" size="sm" onClick={() => void duplicateScenario()}>Duplicate</Button><Button variant="ghost" size="sm" onClick={() => void removeScenario()}>Delete scenario</Button></div> : null}
-                <div className="border-t border-line pt-3"><div className="flex flex-wrap gap-2"><Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>Import scenario JSON</Button><Button variant="ghost" size="sm" onClick={startFresh}>New snapshot</Button><input ref={fileRef} type="file" accept="application/json,.json" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importScenario(file) }} /></div></div>
+                <div className="border-t border-line pt-3"><div className="flex flex-wrap gap-2"><Button variant="ghost" size="sm" onClick={startFresh}>New snapshot</Button></div></div>
               </div>
             </Card>
             <Card className="p-5 sm:p-6">

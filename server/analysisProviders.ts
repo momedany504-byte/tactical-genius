@@ -45,6 +45,10 @@ export interface ProviderDefinition {
 
 export const ANALYSIS_TEMPERATURE = 0.2
 export const PROVIDER_TIMEOUT_MS = 30_000
+/** Short delay before the single Gemini retry on a transient HTTP 429/503. */
+export const PROVIDER_RETRY_DELAY_MS = 500
+/** Cloudflare defaults max_tokens to 256, far too small for the full analysis JSON. */
+export const CLOUDFLARE_MAX_TOKENS = 4096
 
 export class ProviderRequestError extends Error {
   readonly provider: ProviderName
@@ -121,16 +125,10 @@ export function buildProviderRegistry(env: ProviderEnvironment): ProviderDefinit
     })
   }
 
-  const githubToken = read(env.GITHUB_MODELS_TOKEN)
-  if (githubToken) {
-    registry.push({
-      name: 'github',
-      endpoint: 'https://models.github.ai/inference/chat/completions',
-      apiKey: githubToken,
-      model: read(env.GITHUB_MODELS_MODEL) || 'openai/gpt-4o-mini',
-      supportsJsonObject: true,
-    })
-  }
+  // GitHub Models was fully retired on 30 July 2026 (playground, model catalog
+  // and inference API). The old endpoint now answers with a 4-character "OK"
+  // body instead of a chat completion, so GITHUB_MODELS_TOKEN is deliberately
+  // ignored. The provider name stays in PROVIDER_NAMES for historical health rows.
 
   const cloudflareAccount = read(env.CLOUDFLARE_ACCOUNT_ID)
   const cloudflareToken = read(env.CLOUDFLARE_API_TOKEN)
@@ -158,6 +156,64 @@ export function sanitizeProviderError(message: string, secrets: readonly string[
     if (trimmed.length >= 4) output = output.split(trimmed).join('[REDACTED]')
   }
   return output.slice(0, 400)
+}
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * Groq's on-demand gpt-oss-120b tier has a tight tokens-per-minute ceiling.
+ * The analysis payload repeats the same coaching facts several times: the
+ * full team setups in `workspace` duplicate the derived `teams` block, and
+ * `workspace.equipment` duplicates `equipment`. Remove only that redundancy
+ * and presentational metadata; every player, formation, instruction, team
+ * tactic, drawing and fact stays in the message.
+ */
+export function compactAnalysisPayload(value: unknown): unknown {
+  if (!isRecordValue(value) || !isRecordValue(value.workspace) || !isRecordValue(value.teams)) return value
+  const compact = structuredClone(value)
+  const workspace = compact.workspace as Record<string, unknown>
+  const teams = compact.teams as Record<string, unknown>
+  delete compact.sessionId
+  delete compact.organizationId
+  delete compact.liveBroadcast
+  delete compact.vip
+  delete workspace.display
+  delete workspace.ball
+  delete workspace.equipment // duplicated by the top-level equipment list
+  if (isRecordValue(workspace.pitch)) {
+    const pitch = workspace.pitch
+    delete pitch.markings // the prompt asks for dimensions, which remain
+    delete pitch.standard
+  }
+  for (const side of ['home', 'away'] as const) {
+    const team = workspace[side]
+    if (isRecordValue(team) && isRecordValue(teams[side])) {
+      const summary = teams[side] as Record<string, unknown>
+      // `teams` already carries every assigned player with their exact
+      // coordinates, role, duty and instructions. Keep the team-level tactics
+      // and captain/bench facts alongside it before dropping the duplicate
+      // workspace team object (which also repeats the whole lineup).
+      if (summary.tactics === undefined && team.tactics !== undefined) summary.tactics = team.tactics
+      if (summary.captainId === undefined && team.captainId !== undefined) summary.captainId = team.captainId
+      if (summary.benchPlayerIds === undefined && team.benchPlayerIds !== undefined) summary.benchPlayerIds = team.benchPlayerIds
+    }
+    delete workspace[side]
+  }
+  compact.compactPayloadNote = 'Team lineups, formations and tactics are in teams.home and teams.away (including tactics, captainId and benchPlayerIds). workspace keeps the format, pitch dimensions and drawings.'
+  return compact
+}
+
+/** Applies the Groq payload compaction to the JSON user message, leaving other roles untouched. */
+export function compactAnalysisMessages(messages: readonly AnalysisMessage[]): AnalysisMessage[] {
+  return messages.map((message) => {
+    if (message.role !== 'user') return message
+    let parsed: unknown
+    try { parsed = JSON.parse(message.content) } catch { return message }
+    const compact = compactAnalysisPayload(parsed)
+    return compact === parsed ? message : { ...message, content: JSON.stringify(compact) }
+  })
 }
 
 /** Finds balanced top-level `{...}` candidates in arbitrary text, ignoring braces inside JSON strings. */
@@ -611,11 +667,35 @@ function outputPreview(text: string, secrets: readonly string[]): string {
 /** Short, sanitized diagnostics for invalid provider output; never logs credentials or full prompts. */
 function logInvalidProviderOutput(provider: ProviderDefinition, stage: string, text: string, error?: unknown): void {
   const secrets = [provider.apiKey]
-  const detail = error instanceof Error ? sanitizeProviderError(error.message, secrets).slice(0, 200) : ''
+  const detail = error === undefined || error === null
+    ? ''
+    : sanitizeProviderError(
+      error instanceof Error ? (error.message || error.name) : typeof error === 'string' ? error : JSON.stringify(error),
+      secrets,
+    )
   console.error(
     `[analysis-providers] ${provider.name} returned invalid ${stage} output (${outputPreview(text, secrets)})` +
       (detail ? `: ${detail}` : ''),
   )
+}
+
+/** Reason the model stopped, e.g. `length` when output was cut off at max_tokens. */
+function finishReason(payload: unknown): string {
+  if (!isRecordValue(payload) || !Array.isArray(payload.choices)) return ''
+  const first = payload.choices[0]
+  return isRecordValue(first) && typeof first.finish_reason === 'string' ? first.finish_reason : ''
+}
+
+/** Honour a short Retry-After, but never stall a retry for more than two seconds. */
+function geminiRetryDelayMs(headers: Headers): number {
+  const raw = headers.get('retry-after')
+  if (raw) {
+    const seconds = Number(raw)
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 2000)
+    const date = Date.parse(raw)
+    if (Number.isFinite(date)) return Math.min(Math.max(0, date - Date.now()), 2000)
+  }
+  return PROVIDER_RETRY_DELAY_MS
 }
 
 /** Calls one provider and validates the structured tactical analysis it returns. */
@@ -624,34 +704,53 @@ export async function requestProviderAnalysis(
   messages: readonly AnalysisMessage[],
   fetcher: typeof fetch = fetch,
 ): Promise<TacticalAnalysisOutput> {
+  if (provider.name === 'github') {
+    // The retired endpoint answers 200 with a plain "OK" body, which used to
+    // surface as "invalid JSON output (4 chars)". Fail with the real reason
+    // instead; the registry no longer offers this provider at all.
+    throw new ProviderRequestError(
+      provider.name,
+      'GitHub Models was retired on 30 July 2026 and its inference endpoint no longer returns chat completions. Remove GITHUB_MODELS_TOKEN and configure another analysis provider.',
+    )
+  }
   const body = {
     model: provider.model,
-    messages,
+    messages: provider.name === 'groq' ? compactAnalysisMessages(messages) : messages,
     temperature: ANALYSIS_TEMPERATURE,
     stream: false,
     ...(provider.supportsJsonObject ? { response_format: { type: 'json_object' } } : {}),
+    ...(provider.name === 'cloudflare' ? { max_tokens: CLOUDFLARE_MAX_TOKENS } : {}),
   }
 
-  let response: Response
-  try {
-    response = await fetcher(provider.endpoint, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${provider.apiKey}`,
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-    })
-  } catch (error) {
-    const name = error instanceof Error ? error.name : ''
-    const message = name === 'TimeoutError' || name === 'AbortError'
-      ? 'Provider request timed out.'
-      : 'Provider request failed before a response was received.'
-    throw new ProviderRequestError(provider.name, message)
-  }
-
-  if (!response.ok) {
+  // Gemini is the first-choice provider: retry once on a transient 429/503
+  // before the worker cools it down and falls back to the next provider.
+  const totalAttempts = provider.name === 'gemini' ? 2 : 1
+  let response: Response | undefined
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      response = await fetcher(provider.endpoint, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${provider.apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+      })
+    } catch (error) {
+      const name = error instanceof Error ? error.name : ''
+      const message = name === 'TimeoutError' || name === 'AbortError'
+        ? 'Provider request timed out.'
+        : 'Provider request failed before a response was received.'
+      throw new ProviderRequestError(provider.name, message)
+    }
+    if (response.ok) break
+    if (attempt < totalAttempts && (response.status === 429 || response.status === 503)) {
+      const waitMs = geminiRetryDelayMs(response.headers)
+      try { await response.text() } catch { /* The error body is not needed for the retry. */ }
+      await new Promise((resolve) => setTimeout(resolve, waitMs))
+      continue
+    }
     let detail = ''
     try {
       detail = (await response.text()).slice(0, 300)
@@ -664,6 +763,7 @@ export async function requestProviderAnalysis(
       rateLimited: response.status === 429,
     })
   }
+  if (!response) throw new ProviderRequestError(provider.name, 'Provider request failed before a response was received.')
 
   let rawBody: string
   try {
@@ -682,6 +782,7 @@ export async function requestProviderAnalysis(
       throw new ProviderRequestError(provider.name, 'Provider returned a non-JSON response.')
     }
   }
+  const stopReason = finishReason(payload)
 
   let content: string
   try {
@@ -694,6 +795,13 @@ export async function requestProviderAnalysis(
   try {
     return validateTacticalAnalysisOutput(coerceArrayFields(extractJsonObject(content)))
   } catch (error) {
+    if (stopReason === 'length') {
+      logInvalidProviderOutput(provider, 'truncated', content, error)
+      throw new ProviderRequestError(
+        provider.name,
+        `The provider response was truncated at its output-token limit (finish_reason: length) before the JSON was complete. ${error instanceof Error ? error.message : ''}`.trim(),
+      )
+    }
     logInvalidProviderOutput(provider, 'structured', content, error)
     throw new ProviderRequestError(provider.name, `Invalid analysis output: ${error instanceof Error ? error.message : 'unknown validation error'}`)
   }
