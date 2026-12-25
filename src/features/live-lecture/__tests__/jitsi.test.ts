@@ -164,6 +164,7 @@ describe('Jitsi token handler', () => {
   })
 
   it('requires the server-verified user to own a host room', async () => {
+    expect(LIVE_LECTURE_DAILY_LIMIT).toBe(2)
     const backend = createBackend({ user: { id: host, email: hostEmail } })
     const suppliedViewerId = '33333333-3333-4333-8333-333333333333'
     const response = await handleJitsiTokenRequest(request({ roomId, role: 'host', displayName: 'Coach', viewerId: suppliedViewerId }, 'Bearer access'), env, backend.fetcher)

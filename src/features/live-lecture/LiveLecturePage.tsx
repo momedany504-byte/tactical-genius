@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowUpRight, Copy, ExternalLink, LogOut, Maximize2, Minimize2, Radio, SlidersHorizontal } from 'lucide-react'
+import { ArrowUpRight, Copy, ExternalLink, LogOut, Maximize2, Mic, MicOff, Minimize2, Radio, SlidersHorizontal, Square } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { readCloudSession } from '@/services/cloud/client'
+import { getCloudConfig } from '@/services/cloud/config'
 import { useLanguage } from '@/services/localization'
 import { useStudioStore } from '@/store'
 import { StudioPage } from '@/features/studio/StudioPage'
@@ -20,6 +21,18 @@ import {
 import { JitsiMeeting } from './JitsiMeeting'
 import type { JitsiMeetingConfig, JitsiApi, JitsiEvent, JitsiEventName } from './jitsi'
 import { filmstripOverwriteConfig, getOrCreateViewerId, jitsiRoomUrl, publicJitsiConfig, safeJitsiError } from './jitsi'
+import type { RoomSession } from './RoomSession'
+import { BroadcastVideo } from './BroadcastVideo'
+import {
+  TABLET_BROADCAST_FPS,
+  captureCanvasBroadcast,
+  detectTabletBroadcastFromBrowser,
+  isAppleTouchBroadcastDevice,
+  releaseScreenWakeLock,
+  requestScreenWakeLock,
+  selectBroadcastVideoMimeType,
+} from './broadcastMedia'
+import type { ScreenWakeLockSentinelLike } from './broadcastMedia'
 
 const button = 'rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-40'
 const barButton = 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface-raised/50 px-2 text-[11.5px] font-medium text-ink transition-colors hover:border-line-strong hover:bg-surface-raised disabled:opacity-40'
@@ -263,11 +276,24 @@ export function LiveLecturePage() {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [minimized, setMinimized] = useState(false)
   const [quota, setQuota] = useState<HostQuota | null>(null)
+  const isTablet = useMemo(() => detectTabletBroadcastFromBrowser(), [])
+  const [isLandscape, setIsLandscape] = useState(() => typeof window !== 'undefined' && window.innerWidth > window.innerHeight)
+  const [broadcastBusy, setBroadcastBusy] = useState(false)
+  const [broadcasting, setBroadcasting] = useState(false)
+  const [broadcastStream, setBroadcastStream] = useState<MediaStream | null>(null)
+  const [broadcastMessage, setBroadcastMessage] = useState('')
+  const [micMuted, setMicMuted] = useState(false)
+  const [broadcastLinkState, setBroadcastLinkState] = useState<'connecting' | 'live' | 'offline' | 'ended'>('connecting')
+  const [remoteBroadcast, setRemoteBroadcast] = useState<MediaStream | null>(null)
   const abort = useRef<AbortController | null>(null)
   const lifecycle = useRef(0)
   const leavingRef = useRef(false)
   const stageRef = useRef<HTMLDivElement>(null)
+  const sectionRef = useRef<HTMLElement>(null)
   const apiRef = useRef<JitsiApi | null>(null)
+  const broadcastStreamRef = useRef<MediaStream | null>(null)
+  const broadcastSessionRef = useRef<RoomSession | null>(null)
+  const remoteStreamsRef = useRef(new Map<string, MediaStream>())
   const screenShareCountRef = useRef(0)
   const localScreenShareRef = useRef(false)
   const filmstripHiddenRef = useRef(false)
@@ -275,6 +301,7 @@ export function LiveLecturePage() {
   const validRoom = validRoomId(room)
   const focusScreen = focusMode && lectureRoute && joined
   const signedIn = Boolean(readCloudSession())
+  const compactTabletBroadcast = isTablet && broadcasting && isLandscape
 
   useEffect(() => () => { abort.current?.abort(); lifecycle.current += 1 }, [])
 
@@ -286,6 +313,140 @@ export function LiveLecturePage() {
     useStudioStore.getState().beginLiveLecture()
     return () => { useStudioStore.getState().endLiveLecture() }
   }, [hosting, room])
+
+  // Landscape detection for the compact tablet broadcast layout.
+  useEffect(() => {
+    if (!isTablet) return
+    const update = () => setIsLandscape(window.innerWidth > window.innerHeight)
+    update()
+    window.addEventListener('resize', update)
+    window.addEventListener('orientationchange', update)
+    return () => {
+      window.removeEventListener('resize', update)
+      window.removeEventListener('orientationchange', update)
+    }
+  }, [isTablet])
+
+  // Tablet media transport. Desktop/laptop hosts never enter this path; their
+  // Jitsi toolbar screen-sharing (getDisplayMedia) stays exactly as it was.
+  // Viewers listen in the background so a tablet coach can publish the canvas
+  // through the existing private P2P media transport without extra DB calls.
+  useEffect(() => {
+    if (!joined || !validRoomId(room) || !getCloudConfig()) return
+    if (host && !isTablet) return
+    let active = true
+    let session: RoomSession | null = null
+    const remoteStreams = remoteStreamsRef.current
+    let coachBroadcasting = false
+    const refreshRemote = () => {
+      if (!coachBroadcasting) {
+        setRemoteBroadcast(null)
+        return
+      }
+      setRemoteBroadcast([...remoteStreams.values()]
+        .find((candidate) => candidate.getVideoTracks().some((track) => track.readyState === 'live')) ?? null)
+    }
+    // Keep the Realtime/P2P stack out of the main bundle: it is only needed
+    // once a viewer joins or a tablet coach is hosting.
+    void (async () => {
+      try {
+        const { RoomSession: RoomSessionRuntime } = await import('./RoomSession')
+        if (!active) return
+        const nextSession = new RoomSessionRuntime({
+          room,
+          host,
+          name: host ? (sanitizeDisplayName(name) || 'Coach') : sanitizeDisplayName(name),
+          mediaOnly: true,
+          onPeople: (people) => {
+            if (!active || host) return
+            const coach = people.find((person) => person.role === 'host')
+            coachBroadcasting = coach?.camera === true
+            refreshRemote()
+          },
+          onStatus: (status) => { if (active && host) setBroadcastLinkState(status) },
+          onError: () => { if (active && host && broadcastStreamRef.current) setBroadcastLinkState('offline') },
+          onLocked: () => {},
+          onBoard: () => {},
+          onMute: () => { if (active) setMicMuted(true) },
+          onEnd: () => {},
+          onStream: (id, stream) => {
+            if (!active || host) return
+            if (stream) remoteStreams.set(id, stream)
+            else remoteStreams.delete(id)
+            refreshRemote()
+          },
+        })
+        session = nextSession
+        broadcastSessionRef.current = nextSession
+        if (host) {
+          const apple = isAppleTouchBroadcastDevice({
+            userAgent: navigator.userAgent,
+            platform: (navigator as Navigator & { platform?: string }).platform,
+            maxTouchPoints: navigator.maxTouchPoints,
+          })
+          const mime = selectBroadcastVideoMimeType({
+            apple,
+            ...(typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+              ? { isTypeSupported: (value: string) => MediaRecorder.isTypeSupported(value) }
+              : {}),
+          })
+          nextSession.setVideoMimePreference(mime)
+        }
+        void nextSession.start()
+      } catch {
+        // A blocked lazy chunk must not affect the Jitsi meeting itself.
+        if (active && host) setBroadcastLinkState('offline')
+      }
+    })()
+    return () => {
+      active = false
+      session?.dispose()
+      if (broadcastSessionRef.current === session) broadcastSessionRef.current = null
+      remoteStreams.clear()
+      setRemoteBroadcast(null)
+      if (host) {
+        broadcastStreamRef.current = null
+        setBroadcastStream(null)
+        setBroadcasting(false)
+        setMicMuted(false)
+      }
+    }
+  }, [joined, room, host, isTablet, name])
+
+  // Wake Lock keeps a tablet awake for the whole broadcast; re-acquire it after
+  // the browser released it on a temporary tab switch.
+  useEffect(() => {
+    if (!isTablet || !broadcasting) return
+    let disposed = false
+    let sentinel: ScreenWakeLockSentinelLike | null = null
+    const acquire = async () => {
+      if (disposed || document.visibilityState !== 'visible') return
+      if (sentinel && sentinel.released !== true) return
+      const next = await requestScreenWakeLock()
+      if (disposed) { void releaseScreenWakeLock(next); return }
+      sentinel = next
+    }
+    const onVisibility = () => { if (document.visibilityState === 'visible') void acquire() }
+    void acquire()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', onVisibility)
+      void releaseScreenWakeLock(sentinel)
+      sentinel = null
+    }
+  }, [isTablet, broadcasting])
+
+  // Stop the pitch from scrolling/zooming the page while the touch coach draws
+  // on it during a live broadcast. Desktop hosts never get this style.
+  useEffect(() => {
+    if (!isTablet || !broadcasting) return
+    const canvas = sectionRef.current?.querySelector<HTMLCanvasElement>('[data-studio-viewport] canvas, canvas')
+    if (!canvas) return
+    const previous = canvas.style.touchAction
+    canvas.style.touchAction = 'none'
+    return () => { canvas.style.touchAction = previous }
+  }, [isTablet, broadcasting, studioVisible, joined])
 
   useEffect(() => {
     if (host && validRoomId(room)) rememberPersistentRoomId(room.split('.')[0]!, room)
@@ -414,6 +575,69 @@ export function LiveLecturePage() {
     setApi(next)
   }
 
+  /** Stops canvas capture and microphone tracks without waiting for P2P cleanup. */
+  function releaseTabletBroadcast() {
+    const stream = broadcastStreamRef.current
+    broadcastStreamRef.current = null
+    stream?.getTracks().forEach((track) => track.stop())
+    setBroadcastStream(null)
+    setBroadcasting(false)
+    setMicMuted(false)
+    void broadcastSessionRef.current?.setMedia(null).catch(() => undefined)
+  }
+
+  async function startTabletBroadcast() {
+    if (!isTablet || broadcastBusy || broadcasting) return
+    const session = broadcastSessionRef.current
+    if (!session) {
+      setBroadcastMessage('Tablet broadcast is unavailable until Live Lecture connects.')
+      return
+    }
+    const canvas = sectionRef.current?.querySelector<HTMLCanvasElement>('[data-studio-viewport] canvas, canvas')
+    if (!canvas) {
+      setBroadcastMessage('The 3D pitch is still loading. Wait a moment and try again.')
+      return
+    }
+    setBroadcastBusy(true)
+    setBroadcastMessage('')
+    try {
+      const capture = await captureCanvasBroadcast({
+        canvas,
+        fps: TABLET_BROADCAST_FPS,
+        requestMicrophone: () => navigator.mediaDevices.getUserMedia({ audio: true }),
+      })
+      if (broadcastSessionRef.current !== session) {
+        capture.stream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      broadcastStreamRef.current = capture.stream
+      setBroadcastStream(capture.stream)
+      setBroadcasting(true)
+      setMicMuted(false)
+      await session.setMedia(capture.stream)
+      if (capture.microphoneError) {
+        setBroadcastMessage('Broadcasting without microphone: permission was denied or no microphone is available.')
+      }
+    } catch {
+      broadcastStreamRef.current?.getTracks().forEach((track) => track.stop())
+      broadcastStreamRef.current = null
+      setBroadcastStream(null)
+      setBroadcasting(false)
+      void session.setMedia(null).catch(() => undefined)
+      setBroadcastMessage('Could not start the board broadcast. Check microphone permission and try again.')
+    } finally {
+      setBroadcastBusy(false)
+    }
+  }
+
+  function toggleBroadcastMicrophone() {
+    const stream = broadcastStreamRef.current
+    if (!stream) return
+    const nextMuted = !micMuted
+    stream.getAudioTracks().forEach((track) => { track.enabled = !nextMuted })
+    setMicMuted(nextMuted)
+  }
+
   function startRoom() {
     const session = readCloudSession()
     if (!session) { setError('Sign in to host a live lecture.'); return }
@@ -481,6 +705,7 @@ export function LiveLecturePage() {
     if (host && endSupported && !window.confirm(t('End this lecture for everyone?'))) return
     leavingRef.current = true
     exitFocusMode()
+    releaseTabletBroadcast()
     if (host && endSupported) {
       forgetPersistentRoomId(room.split('.')[0]!)
       const hostName = sanitizeDisplayName(name) || 'Coach'
@@ -536,6 +761,7 @@ export function LiveLecturePage() {
       setError('')
     } else if (event === 'videoConferenceLeft' || event === 'readyToClose') {
       exitFocusMode()
+      releaseTabletBroadcast()
       if (leavingRef.current) {
         setStatus('ended')
         setJoined(false)
@@ -607,6 +833,7 @@ export function LiveLecturePage() {
         : ''
     : ''
   const showRejoin = joined && (status === 'failed' || status === 'reconnecting')
+  const broadcastControlClass = 'inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-turf-400/40 bg-turf-400/10 px-3 text-xs font-semibold text-turf-100 transition-colors hover:bg-turf-400/20 disabled:opacity-40'
   const shellClass = minimizedMini
     ? 'fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] end-3 z-[120] touch-pan-y sm:bottom-5 sm:end-5'
     : miniMode
@@ -626,10 +853,13 @@ export function LiveLecturePage() {
       : 'relative mt-1.5 hidden h-40 w-full shrink-0 touch-pan-y overflow-hidden rounded-xl border border-line bg-black sm:block'
 
   return <section
+    ref={sectionRef}
     dir={language === 'ar' ? 'rtl' : 'ltr'}
     className={shellClass}
     aria-label={t('Live Lecture')}
     data-live-lecture-mode={focusScreen ? 'focus' : miniMode ? (minimized ? 'pill' : 'mini') : 'page'}
+    data-tablet-broadcasting={isTablet && broadcasting ? 'true' : undefined}
+    data-tablet-compact={compactTabletBroadcast ? 'true' : undefined}
   >
     {miniMode && minimized && (
       <div className="flex items-center gap-2 rounded-full border border-line bg-canvas/95 py-1.5 ps-3 pe-1.5 shadow-2xl backdrop-blur-xl" data-live-pill="">
@@ -722,12 +952,47 @@ export function LiveLecturePage() {
         </>}
       </Card> : <>
         {lectureRoute && !focusScreen && (
-          <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2 py-1 sm:gap-2 sm:px-3" data-live-action-bar="">
+          <div className={`flex min-w-0 items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2 py-1 sm:gap-2 sm:px-3 ${isTablet ? 'flex-wrap' : ''}`} data-live-action-bar="">
             <span aria-hidden="true" className={`inline-block size-2 shrink-0 rounded-full ${statusDotClass}`} />
             <span role="status" aria-live="polite" className="min-w-0 truncate text-[11.5px] font-medium text-ink-muted max-sm:sr-only">{statusLabel}</span>
             <span className="shrink-0 whitespace-nowrap text-[11.5px] text-ink-muted">· {participantCount} {participantWord}</span>
             {showRejoin && <button type="button" className={barButton} onClick={rejoinMeeting}>{t('Rejoin')}</button>}
-            <span className="ms-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <span className={isTablet ? 'ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1' : 'ms-auto flex shrink-0 items-center gap-1 sm:gap-1.5'}>
+              {host && isTablet && (
+                <>
+                  <button
+                    type="button"
+                    data-live-broadcast-control=""
+                    className={broadcastControlClass}
+                    disabled={broadcastBusy}
+                    aria-pressed={broadcasting}
+                    aria-label={t(broadcasting ? 'Stop broadcast' : 'Broadcast board')}
+                    title={t(broadcasting ? 'Stop broadcast' : 'Broadcast board')}
+                    onClick={() => { if (broadcasting) releaseTabletBroadcast(); else void startTabletBroadcast() }}
+                  >
+                    {broadcasting
+                      ? <Square className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+                      : <Radio className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />}
+                    <span className="hidden sm:inline">{t(broadcasting ? 'Stop broadcast' : 'Broadcast board')}</span>
+                  </button>
+                  {broadcasting && (
+                    <button
+                      type="button"
+                      data-live-broadcast-control=""
+                      className={`${broadcastControlClass} border-line bg-surface-raised/60 text-ink-muted`}
+                      aria-pressed={micMuted}
+                      aria-label={t(micMuted ? 'Unmute microphone' : 'Mute microphone')}
+                      title={t(micMuted ? 'Unmute microphone' : 'Mute microphone')}
+                      onClick={toggleBroadcastMicrophone}
+                    >
+                      {micMuted
+                        ? <MicOff className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+                        : <Mic className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />}
+                      <span className="sr-only sm:not-sr-only">{t(micMuted ? 'Unmute microphone' : 'Mute microphone')}</span>
+                    </button>
+                  )}
+                </>
+              )}
               {host && (
                 <button
                   type="button"
@@ -753,7 +1018,14 @@ export function LiveLecturePage() {
           </div>
         )}
 
-        {lectureRoute && host && !focusScreen && detailsOpen && (
+        {lectureRoute && host && isTablet && broadcastMessage && (
+          <p role="alert" className="text-xs text-amber-300" data-live-broadcast-message="">{t(broadcastMessage)}</p>
+        )}
+        {lectureRoute && host && isTablet && broadcasting && broadcastLinkState === 'offline' && (
+          <p role="status" className="text-xs text-gold-200" data-live-broadcast-reconnecting="">{t('Broadcast is reconnecting…')}</p>
+        )}
+
+        {lectureRoute && host && !focusScreen && detailsOpen && !compactTabletBroadcast && (
           <div id="live-lecture-details" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface/60 p-2">
             <span className="max-w-full truncate rounded-lg bg-canvas/60 px-2 py-1 font-mono text-[10px] text-ink-muted" title={t('Room code')}>{t('Room code')}: <bdi>{room}</bdi></span>
             <button type="button" className={barButton} onClick={() => void copyInviteLink()}><Copy className="size-3.5 shrink-0" strokeWidth={1.9} aria-hidden="true"/>{t('Copy Invite Link')}</button>
@@ -798,6 +1070,20 @@ export function LiveLecturePage() {
               onEvent={handleEvent}
               onLoadError={() => { setStatus('failed'); setError('Jitsi API script failed to load. Check the configured provider and content security policy.') }}
             />
+            {host && isTablet && broadcasting && broadcastStream && (
+              <div
+                data-live-broadcast-preview=""
+                className="absolute bottom-2 start-2 z-20 w-36 overflow-hidden rounded-xl border border-turf-400/40 bg-black/90 shadow-2xl sm:w-44"
+              >
+                <BroadcastVideo stream={broadcastStream} muted label={t('Broadcast preview')} />
+                <p className="truncate border-t border-white/10 px-2 py-1 text-[10px] font-semibold text-turf-100">{t('Broadcast preview')}</p>
+              </div>
+            )}
+            {!host && remoteBroadcast && (
+              <div data-live-broadcast-viewer="" className="absolute inset-0 z-10 overflow-hidden bg-black">
+                <BroadcastVideo stream={remoteBroadcast} controls label={t('Live board broadcast')} />
+              </div>
+            )}
             {focusScreen && (
               <button
                 type="button"
@@ -818,13 +1104,13 @@ export function LiveLecturePage() {
             {config?.publicMode && <p className="text-xs text-amber-300">{t('Public Jitsi rooms are open to anyone with the invite link.')}</p>}
             {host && <p className="text-xs text-ink-muted">{t('Live edits are temporary. Your saved workspace is restored when you leave.')}</p>}
             {host && <div className={studioVisible ? '' : 'sr-only'} aria-hidden={!studioVisible}><StudioPage embedded/></div>}
-            <section className="rounded-2xl border border-line bg-surface/70">
+            {!compactTabletBroadcast && <section className="rounded-2xl border border-line bg-surface/70" data-live-participants="">
               <p className="p-3 text-sm font-semibold">{t('Participants')} ({participantCount})</p>
               <div className="flex flex-wrap gap-2 border-t border-line p-3">
                 {host && <span className="rounded-lg bg-surface-raised px-3 py-2 text-xs">{t('Coach')}</span>}
                 {[...participants].map(([id, person]) => <span key={id} className="rounded-lg bg-surface-raised px-3 py-2 text-xs"><bdi>{person.name}</bdi>{(person.microphoneMuted !== undefined || person.cameraMuted !== undefined || person.handRaised) && <span className="ms-2 text-ink-muted">{person.microphoneMuted ? t('Microphone off') : person.microphoneMuted === false ? t('Microphone on') : ''}{person.cameraMuted ? ` · ${t('Camera off')}` : person.cameraMuted === false ? ` · ${t('Camera on')}` : ''}{person.handRaised ? ` · ${t('Hand raised')}` : ''}</span>}</span>)}
               </div>
-            </section>
+            </section>}
           </div>
         )}
       </>}

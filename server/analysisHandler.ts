@@ -3,7 +3,7 @@
  *
  * The browser never receives provider keys. This handler verifies the Supabase
  * user, serves fingerprint-matched completed analyses, and enforces a rolling
- * 24-hour per-email quota of 5 AI requests plus the active-job lock (unless the authenticated
+ * 24-hour per-email quota of 3 AI requests plus the active-job lock (unless the authenticated
  * email is listed in ADMIN_PRIORITY_EMAILS), inserts one pending job with the
  * service-role key and returns immediately. A separate worker processes jobs.
  */
@@ -23,7 +23,7 @@ export interface AnalysisEnvironment {
 }
 
 /** Rolling-window daily allowance for one user email (admins in ADMIN_PRIORITY_EMAILS are unlimited). */
-export const DAILY_LIMIT = 5
+export const DAILY_LIMIT = 3
 export const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000
 const BODY_LIMIT = 1_500_000
 const UUID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
@@ -40,8 +40,8 @@ const FACT_UNITS = ['players', 'metres', 'degrees', 'count', 'ratio'] as const
 const EVIDENCE_KINDS = ['player', 'slot', 'drawing', 'fact', 'workspace'] as const
 
 export const DAILY_LIMIT_MESSAGE: Record<'en' | 'ar', string> = {
-  en: 'Daily limit reached (5 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.',
-  ar: 'وصلت للحد اليومي (5 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.',
+  en: 'Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.',
+  ar: 'وصلت للحد اليومي (3 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.',
 }
 
 export const ANALYSIS_IN_PROGRESS_MESSAGE: Record<'en' | 'ar', string> = {

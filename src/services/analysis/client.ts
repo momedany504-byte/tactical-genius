@@ -49,8 +49,8 @@ async function readErrorMessage(response: Response): Promise<string> {
 }
 
 export const DAILY_ANALYSIS_LIMIT = 5
-export const DAILY_LIMIT_EN_MESSAGE = 'Daily limit reached (5 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.'
-export const DAILY_LIMIT_AR_MESSAGE = 'وصلت للحد اليومي (5 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.'
+export const DAILY_LIMIT_EN_MESSAGE = 'Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.'
+export const DAILY_LIMIT_AR_MESSAGE = 'وصلت للحد اليومي (3 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.'
 
 /**
  * Checks the local completed-analysis cache first and only then enqueues a new

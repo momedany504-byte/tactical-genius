@@ -93,6 +93,39 @@
   html[dir='rtl'] .text-right { text-align: left; }
 }
 
+/* Tablet Live Lecture broadcast: prevent scroll/zoom over the pitch and give
+   touch controls a comfortable 44 px target. These rules only apply while the
+   tablet-only broadcast is active; desktop/laptop layout is untouched. */
+[data-tablet-broadcasting='true'] [data-studio-viewport] canvas,
+[data-tablet-broadcasting='true'] [data-pitch-canvas] {
+  touch-action: none;
+}
+
+[data-tablet-broadcasting='true'] [data-live-broadcast-control],
+[data-tablet-broadcasting='true'] [data-timeline-bar] button,
+[data-tablet-broadcasting='true'] [data-timeline-bar] select {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Landscape tablet broadcast: the inspector and participant panel collapse
+   into the compact floating control bar. */
+[data-tablet-compact='true'] aside[data-studio-inspector] {
+  display: none;
+}
+
+[data-tablet-compact='true'] [data-live-action-bar] {
+  position: fixed;
+  z-index: 130;
+  inset-inline-start: max(0.5rem, env(safe-area-inset-left));
+  inset-inline-end: max(0.5rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  margin: 0;
+  background: color-mix(in srgb, var(--color-canvas) 92%, transparent);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(16px);
+}
+
 /* Player label chips scale around their bottom centre so the anchor stays
    pinned above the projected 3D token silhouette while staying compact. */
 .tg-token-label > * {

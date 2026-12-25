@@ -81,6 +81,7 @@ export function StudioInspector({ format, workspace, quality }: StudioInspectorP
   return (
     <aside
       aria-label="Studio inspector"
+      data-studio-inspector=""
       className="tg-rise tg-rise-3 grid gap-4 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1.5"
     >
       <LineupCard workspace={workspace} />

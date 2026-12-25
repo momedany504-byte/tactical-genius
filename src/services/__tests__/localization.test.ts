@@ -114,6 +114,20 @@ describe('localization for Training Equipment and the Tactical Operations Room',
     expect(remaining).toMatch(ARABIC)
   })
 
+  it('localizes the tablet canvas broadcast controls and the new three-analysis quota', () => {
+    for (const key of [
+      'Broadcast board', 'Stop broadcast', 'Broadcast preview', 'Live board broadcast',
+      'Broadcast is reconnecting…', 'Mute microphone', 'Unmute microphone',
+      'Tablet broadcast is unavailable until Live Lecture connects.',
+      'The 3D pitch is still loading. Wait a moment and try again.',
+      'Broadcasting without microphone: permission was denied or no microphone is available.',
+      'Could not start the board broadcast. Check microphone permission and try again.',
+      'Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.',
+    ]) expectArabic(key)
+    expect(translate('Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.', 'ar')).toContain('3')
+    expect(translate('Live Lecture daily limit reached (2 new lectures per 24 hours). You can still rejoin an existing room, or start a new lecture after 24 hours.', 'ar')).toContain('24')
+  })
+
   it('localizes the simplified Account & workspace page and its short status badges', () => {
     for (const key of [
       'Your account, workspaces and team access.', 'Account', 'Team Members', 'More', 'Personal', 'Team', 'Open',

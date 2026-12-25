@@ -153,7 +153,7 @@ describe('POST /api/analyze queue handler', () => {
     const response = await handleAnalysisRequest(analyzeRequest(payload), env(), backend.fetcher)
     expect(response.status).toBe(202)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 4 })
+    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 2 })
 
     expect(backend.calls[0]).toMatchObject({ url: `${SUPABASE}/auth/v1/user`, method: 'GET' })
     expect(backend.calls[0]?.headers.authorization).toBe('Bearer user-token')
@@ -164,7 +164,7 @@ describe('POST /api/analyze queue handler', () => {
     expect(todayCall?.url).toContain('/rest/v1/analysis_queue?')
     expect(todayCall?.url).toContain('user_email=eq.coach%40example.test')
     expect(todayCall?.url).not.toContain('status=neq.failed')
-    expect(todayCall?.url).toContain('limit=6')
+    expect(todayCall?.url).toContain('limit=4')
     // Rolling 24-hour window: created_at >= now - 24h (ISO timestamp encoded).
     const since = todayCall?.url.match(/created_at=gte\.([^&]+)/)?.[1] ?? ''
     const sinceMs = Date.parse(decodeURIComponent(since))
@@ -205,21 +205,21 @@ describe('POST /api/analyze queue handler', () => {
     const backend = mockBackend({ user: defaultUser, today: [{ id: 'earlier-1' }, { id: 'earlier-2' }] })
     const response = await handleAnalysisRequest(analyzeRequest(makePayload()), env(), backend.fetcher)
     expect(response.status).toBe(202)
-    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 2 })
+    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 0 })
     const insert = backend.calls.find((call) => call.method === 'POST')
     expect(insert).toBeDefined()
     expect((insert?.body as { priority?: number } | undefined)?.priority).toBe(3)
   })
 
   it('returns localized 429 quota responses in English and Arabic without inserting', async () => {
-    expect(DAILY_LIMIT).toBe(5)
-    const today = Array.from({ length: 5 }, (_, index) => ({ id: `job-${index}` }))
+    expect(DAILY_LIMIT).toBe(3)
+    const today = Array.from({ length: 3 }, (_, index) => ({ id: `job-${index}` }))
     const english = mockBackend({ user: defaultUser, today })
     const englishResponse = await handleAnalysisRequest(analyzeRequest(makePayload({ language: 'en' })), env(), english.fetcher)
     expect(englishResponse.status).toBe(429)
     expect(await englishResponse.json()).toEqual({ error: 'daily_limit_reached', message: DAILY_LIMIT_MESSAGE.en })
-    expect(DAILY_LIMIT_MESSAGE.en).toBe('Daily limit reached (5 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.')
-    expect(DAILY_LIMIT_MESSAGE.ar).toBe('وصلت للحد اليومي (5 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.')
+    expect(DAILY_LIMIT_MESSAGE.en).toBe('Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.')
+    expect(DAILY_LIMIT_MESSAGE.ar).toBe('وصلت للحد اليومي (3 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.')
     expect(english.calls.some((call) => call.method === 'POST')).toBe(false)
 
     const arabic = mockBackend({ user: defaultUser, today })
@@ -381,9 +381,9 @@ describe('POST /api/analyze queue handler', () => {
     expect((secondInsert?.body as { payload_hash?: string } | undefined)?.payload_hash).toBe((firstInsert?.body as { payload_hash?: string } | undefined)?.payload_hash)
   })
 
-  it('allows the fifth request in a rolling window, then returns 429 for the sixth', async () => {
-    const fourRows = Array.from({ length: 4 }, (_, index) => ({ id: `job-${index}` }))
-    const allowed = mockBackend({ user: defaultUser, today: fourRows })
+  it('allows the third request in a rolling window, then returns 429 for the fourth', async () => {
+    const twoRows = Array.from({ length: 2 }, (_, index) => ({ id: `job-${index}` }))
+    const allowed = mockBackend({ user: defaultUser, today: twoRows })
     const ok = await handleAnalysisRequest(analyzeRequest(makePayload()), env(), allowed.fetcher)
     expect(ok.status).toBe(202)
     expect(await ok.json()).toEqual({ job_id: 'job-123', remaining_today: 0 })
@@ -395,7 +395,7 @@ describe('POST /api/analyze queue handler', () => {
       expect(await response.json()).toEqual({ error: 'daily_limit_reached', message: DAILY_LIMIT_MESSAGE[language] })
       expect(blocked.calls.some((call) => call.method === 'POST')).toBe(false)
     }
-    function fiveOrMore() { return Array.from({ length: 5 }, (_, index) => ({ id: `job-${index}` })) }
+    function fiveOrMore() { return Array.from({ length: 3 }, (_, index) => ({ id: `job-${index}` })) }
   })
 
   it('validates the new mode, pitch, equipment and simulation context fields', () => {

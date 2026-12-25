@@ -44,11 +44,64 @@ export interface ProviderDefinition {
 }
 
 export const ANALYSIS_TEMPERATURE = 0.2
-export const PROVIDER_TIMEOUT_MS = 30_000
+/** Keep a slow provider from consuming the whole Vercel function budget. */
+export const PROVIDER_TIMEOUT_MS = 11_000
 /** Short delay before the single Gemini retry on a transient HTTP 429/503. */
 export const PROVIDER_RETRY_DELAY_MS = 500
 /** Cloudflare defaults max_tokens to 256, far too small for the full analysis JSON. */
 export const CLOUDFLARE_MAX_TOKENS = 4096
+/** The quality-consistent primary pool. Cloudflare is always reserved for the final fallback. */
+export const PRIMARY_PROVIDER_ORDER = ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter'] as const
+export const FINAL_FALLBACK_PROVIDER = 'cloudflare' as const
+
+let providerRotationCounter = 0
+
+/**
+ * Pure round-robin index used by the worker. The module-level counter keeps
+ * successive requests moving while the timestamp term spreads independent
+ * serverless cold starts (which all begin with counter 0) across the pool.
+ * No database or network call is involved.
+ */
+export function providerRotationIndex(providerCount: number, sequence: number, now = Date.now()): number {
+  if (!Number.isFinite(providerCount) || providerCount <= 0) return 0
+  const counter = Number.isFinite(sequence) ? Math.trunc(sequence) : 0
+  const timestamp = Number.isFinite(now) ? Math.trunc(now) : 0
+  const mixed = counter + timestamp + Math.floor(timestamp / 1000)
+  return ((mixed % providerCount) + providerCount) % providerCount
+}
+
+/** Rotating counter plus timestamp jitter; safe when a Vercel instance is reused. */
+export function nextProviderRotationSeed(now = Date.now()): number {
+  providerRotationCounter = (providerRotationCounter + 1) % 1_000_003
+  return providerRotationCounter + now + Math.floor(now / 1000)
+}
+
+/**
+ * Orders configured providers for a single request: the configured primary
+ * providers are rotated by `seed`, while Cloudflare remains strictly last.
+ */
+export function orderProvidersForRequest<T extends { name: ProviderName }>(
+  registry: readonly T[],
+  seed: number,
+): T[] {
+  const primaryNames = new Set<ProviderName>(PRIMARY_PROVIDER_ORDER)
+  const primary = registry.filter((provider) => primaryNames.has(provider.name))
+  const fallback = registry.filter((provider) => provider.name === FINAL_FALLBACK_PROVIDER)
+  const other = registry.filter((provider) => !primaryNames.has(provider.name) && provider.name !== FINAL_FALLBACK_PROVIDER)
+
+  if (!primary.length) return [...other, ...fallback]
+  const safeSeed = Number.isFinite(seed) ? Math.trunc(seed) : 0
+  const start = ((safeSeed % primary.length) + primary.length) % primary.length
+  return [...primary.slice(start), ...primary.slice(0, start), ...other, ...fallback]
+}
+
+/** Convenience wrapper used by the queue worker; advances the rotation counter once per call. */
+export function orderedProviderRegistry<T extends { name: ProviderName }>(
+  registry: readonly T[],
+  now = Date.now(),
+): T[] {
+  return orderProvidersForRequest(registry, nextProviderRotationSeed(now))
+}
 
 export class ProviderRequestError extends Error {
   readonly provider: ProviderName

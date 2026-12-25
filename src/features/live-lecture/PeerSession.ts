@@ -2,6 +2,7 @@ import { DataChannelWriter, IceCandidateQueue, parseLiveDataMessage } from './da
 import type { LiveDataMessage } from './dataChannel'
 import { MessageRateLimit } from './signaling'
 import type { Signal } from './signaling'
+import { broadcastCodecFamily } from './broadcastMedia'
 
 type Options = {
   host: boolean; room: string; epoch: string; localId: string; remoteId: string; connectionId: string
@@ -66,6 +67,32 @@ export class PeerSession {
   setIceServers(iceServers: RTCIceServer[]): void {
     this.options.iceServers = iceServers
     if (!this.disposed) this.pc.setConfiguration({ iceServers })
+  }
+  /**
+   * Applies a container/codec hint to the offered video transceiver. This is
+   * best-effort: browsers without getCapabilities/setCodecPreferences silently
+   * keep their default H.264/VP8 negotiation. Call before the first offer.
+   */
+  preferVideoCodec(mimeType: string): void {
+    if (this.disposed || typeof RTCRtpSender === 'undefined' || typeof RTCRtpSender.getCapabilities !== 'function') return
+    try {
+      const capabilities = RTCRtpSender.getCapabilities('video')
+      const transceiver = this.pc.getTransceivers().find((item) =>
+        item.sender.track?.kind === 'video' || item.receiver.track?.kind === 'video')
+      if (!capabilities?.codecs?.length || !transceiver) return
+      const sender = transceiver.sender as RTCRtpSender & {
+        setCodecPreferences?: (codecs: ReadonlyArray<{ mimeType: string }>) => void
+      }
+      if (typeof sender.setCodecPreferences !== 'function') return
+      const family = broadcastCodecFamily(mimeType)
+      if (!family) return
+      const preferred = capabilities.codecs.filter((codec) => broadcastCodecFamily(codec.mimeType) === family)
+      if (!preferred.length) return
+      const remaining = capabilities.codecs.filter((codec) => broadcastCodecFamily(codec.mimeType) !== family)
+      sender.setCodecPreferences([...preferred, ...remaining])
+    } catch {
+      /* Browser-default codec negotiation remains available. */
+    }
   }
   private envelope() {
     return { v: 1 as const, room: this.options.room, epoch: this.options.epoch, from: this.options.localId, to: this.options.remoteId,

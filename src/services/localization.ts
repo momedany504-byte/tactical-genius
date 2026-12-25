@@ -264,7 +264,7 @@ Object.assign(messages, {
   'Simulation sequence:': 'تسلسل المحاكاة:',
   'frames': 'إطار',
   'Same setup found — loaded the saved analysis without a new request.': 'وُجد الإعداد نفسه — حُمّل التحليل المحفوظ دون طلب جديد.',
-  'Daily limit reached (5 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.': 'وصلت للحد اليومي (5 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.',
+  'Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.': 'وصلت للحد اليومي (3 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.',
   'Simulation Mode': 'وضع المحاكاة',
   'Simulate this tactic with keyframes on the board': 'حاكِ هذا التكتيك بإطارات مفتاحية على اللوحة',
   'Smart Ball Snap': 'تثبيت ذكي للكرة',
@@ -514,6 +514,21 @@ Object.assign(messages, {
   'Return': 'عودة',
   'participant': 'مشارك',
   'Live': 'مباشر',
+})
+
+Object.assign(messages, {
+  // Tablet canvas broadcast: touch controls, preview and graceful media fallbacks.
+  'Broadcast board': 'بث اللوحة',
+  'Stop broadcast': 'إيقاف البث',
+  'Broadcast preview': 'معاينة البث',
+  'Live board broadcast': 'بث اللوحة المباشر',
+  'Broadcast is reconnecting…': 'جارٍ إعادة اتصال البث…',
+  'Mute microphone': 'كتم الميكروفون',
+  'Unmute microphone': 'إلغاء كتم الميكروفون',
+  'Tablet broadcast is unavailable until Live Lecture connects.': 'بث الجهاز اللوحي غير متاح حتى تتصل المحاضرة المباشرة.',
+  'The 3D pitch is still loading. Wait a moment and try again.': 'لا يزال الملعب ثلاثي الأبعاد قيد التحميل. انتظر قليلاً ثم حاول مرة أخرى.',
+  'Broadcasting without microphone: permission was denied or no microphone is available.': 'يتم البث بدون ميكروفون: تم رفض الإذن أو لا يتوفر ميكروفون.',
+  'Could not start the board broadcast. Check microphone permission and try again.': 'تعذّر بدء بث اللوحة. تحقق من إذن الميكروفون ثم حاول مرة أخرى.',
 })
 
 Object.assign(messages, {

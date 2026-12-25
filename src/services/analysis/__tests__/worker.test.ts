@@ -14,8 +14,10 @@ const WORKER_URL = 'https://app.example.test/api/worker/process-queue'
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions'
+const CEREBRAS_URL = 'https://api.cerebras.ai/v1/chat/completions'
 const MISTRAL_URL = 'https://api.mistral.ai/v1/chat/completions'
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
+const CLOUDFLARE_URL = 'https://api.cloudflare.com/client/v4/accounts/cf-account/ai/v1/chat/completions'
 
 interface RecordedCall {
   url: string
@@ -196,6 +198,7 @@ describe('queue worker HTTP contract', () => {
       new Request(WORKER_URL, { method: 'POST', headers: { authorization: 'Bearer cron-secret' } }),
       fullEnv(),
       asFetch(backend),
+      { rotationSeed: 0 },
     )
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'gemini' })
@@ -251,7 +254,7 @@ describe('queue worker HTTP contract', () => {
 describe('queue worker job processing', () => {
   it('reports processed 0 when the queue is empty', async () => {
     const backend = createBackend({ pending: [[]] })
-    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend))
+    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend), undefined, { rotationSeed: 0 })
     expect(summary).toEqual({ processed: 0 })
     expect(backend.calls).toHaveLength(1)
     expect(backend.calls[0]).toMatchObject({
@@ -273,7 +276,7 @@ describe('queue worker job processing', () => {
         : [],
       provider: () => chatResponse(),
     })
-    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend))
+    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend), undefined, { rotationSeed: 0 })
     expect(summary).toEqual({ processed: 1, job_id: 'job-won', status: 'completed', provider_used: 'gemini' })
     expect(callsTo(backend.calls, (call) => call.method === 'GET' && call.url.includes('status=eq.pending'))).toHaveLength(3)
     const claims = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('status=eq.pending'))
@@ -293,7 +296,7 @@ describe('queue worker job processing', () => {
       },
     })
     const startedAt = Date.now()
-    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend))
+    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend), undefined, { rotationSeed: 0 })
     expect(summary).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'groq' })
 
     const claim = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('status=eq.pending'))[0]
@@ -378,10 +381,27 @@ describe('queue worker job processing', () => {
       ],
       provider: (url) => (url === GEMINI_URL ? chatResponse() : new Response('should not be called', { status: 500 })),
     })
-    const resumed = await processNextAnalysisJob(fullEnv(), asFetch(recovered))
+    const resumed = await processNextAnalysisJob(fullEnv(), asFetch(recovered), undefined, { rotationSeed: 0 })
     expect(resumed).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'gemini' })
     expect(callsTo(recovered.calls, (call) => call.url === GEMINI_URL)).toHaveLength(1)
     expect(callsTo(recovered.calls, (call) => call.url === GROQ_URL)).toHaveLength(0)
+  })
+
+  it('falls back through rotated primaries and tries Cloudflare strictly last', async () => {
+    const env = fullEnv({
+      CEREBRAS_API_KEY: 'cerebras-key',
+      MISTRAL_API_KEY: 'mistral-key',
+      OPENROUTER_API_KEY: 'openrouter-key',
+      CLOUDFLARE_ACCOUNT_ID: 'cf-account',
+      CLOUDFLARE_API_TOKEN: 'cf-token',
+    })
+    const backend = createBackend({
+      provider: (url) => (url === CLOUDFLARE_URL ? chatResponse() : new Response('provider down', { status: 500 })),
+    })
+    const summary = await processNextAnalysisJob(env, asFetch(backend), undefined, { rotationSeed: 0 })
+    expect(summary).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'cloudflare' })
+    expect(callsTo(backend.calls, (call) => [GEMINI_URL, GROQ_URL, CEREBRAS_URL, MISTRAL_URL, OPENROUTER_URL, CLOUDFLARE_URL].includes(call.url)).map((call) => call.url))
+      .toEqual([GEMINI_URL, GROQ_URL, CEREBRAS_URL, MISTRAL_URL, OPENROUTER_URL, CLOUDFLARE_URL])
   })
 
   it('fails the job after every provider fails, cooling providers down and redacting secrets', async () => {
@@ -432,7 +452,7 @@ describe('queue worker job processing', () => {
         return new Response('unexpected provider', { status: 500 })
       },
     })
-    const summary = await processNextAnalysisJob(env, asFetch(first))
+    const summary = await processNextAnalysisJob(env, asFetch(first), undefined, { rotationSeed: 0 })
     expect(summary).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'openrouter' })
     expect(callsTo(first.calls, (call) => call.url === MISTRAL_URL || call.url === OPENROUTER_URL).map((call) => call.url))
       .toEqual([MISTRAL_URL, OPENROUTER_URL])
@@ -463,7 +483,7 @@ describe('queue worker job processing', () => {
         return new Response('unexpected provider', { status: 500 })
       },
     })
-    const second = await processNextAnalysisJob(env, asFetch(later))
+    const second = await processNextAnalysisJob(env, asFetch(later), undefined, { rotationSeed: 0 })
     expect(second).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'openrouter' })
     expect(callsTo(later.calls, (call) => call.url === MISTRAL_URL)).toHaveLength(0)
     expect(callsTo(later.calls, (call) => call.url === OPENROUTER_URL)).toHaveLength(1)
@@ -507,7 +527,7 @@ describe('queue worker job processing', () => {
       pending: [[defaultJobRow({ id: 'job-bad', payload: { language: 'fr' } })]],
       provider: () => chatResponse(),
     })
-    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend))
+    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend), undefined, { rotationSeed: 0 })
     expect(summary).toEqual({
       processed: 1, job_id: 'job-bad', status: 'failed', provider_used: null, error: 'The queued analysis payload is invalid.',
     })
@@ -520,7 +540,7 @@ describe('queue worker job processing', () => {
 
   it('fails open when provider health cannot be read and still processes the job', async () => {
     const backend = createBackend({ failHealthStatus: 503, provider: () => chatResponse() })
-    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend))
+    const summary = await processNextAnalysisJob(fullEnv(), asFetch(backend), undefined, { rotationSeed: 0 })
     expect(summary).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'gemini' })
   })
 

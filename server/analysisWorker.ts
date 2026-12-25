@@ -13,6 +13,8 @@ import { buildTacticalAnalysisMessages } from './analysisPrompt.js'
 import {
   ProviderRequestError,
   buildProviderRegistry,
+  orderProvidersForRequest,
+  orderedProviderRegistry,
   requestProviderAnalysis,
   sanitizeProviderError,
 } from './analysisProviders.js'
@@ -53,6 +55,11 @@ export const ANALYSIS_RETENTION_HOURS = 36
 
 const MAX_CLAIM_ATTEMPTS = 4
 const JOB_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/
+
+export interface ProcessQueueOptions {
+  /** Deterministic rotation override for tests; production uses the serverless-safe counter/time seed. */
+  rotationSeed?: number
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -130,6 +137,7 @@ export async function processNextAnalysisJob(
   env: AnalysisWorkerEnvironment,
   fetcher: typeof fetch = fetch,
   targetJobId?: string,
+  options: ProcessQueueOptions = {},
 ): Promise<ProcessQueueSummary> {
   const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
@@ -279,9 +287,13 @@ export async function processNextAnalysisJob(
 
   // 3. Try each eligible provider, cooling down failures for 60 seconds
   // (24 hours for HTTP 402 billing errors, which cannot resolve on retry).
+  // Primary providers rotate per request; Cloudflare stays the final fallback.
+  const orderedRegistry = options.rotationSeed === undefined
+    ? orderedProviderRegistry(registry)
+    : orderProvidersForRequest(registry, options.rotationSeed)
   const failures: string[] = []
   let attempted = 0
-  for (const provider of registry) {
+  for (const provider of orderedRegistry) {
     const record = health.get(provider.name)
     if (record?.status === 'cooldown' && record.cooldownUntil) {
       const until = Date.parse(record.cooldownUntil)
@@ -371,6 +383,7 @@ export async function handleProcessQueueRequest(
   request: Request,
   env: AnalysisWorkerEnvironment,
   fetcher: typeof fetch = fetch,
+  options: ProcessQueueOptions = {},
 ): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405)
   if (!env.CRON_SECRET?.trim()) return jsonResponse({ error: 'worker_not_configured' }, 503)
@@ -381,7 +394,7 @@ export async function handleProcessQueueRequest(
   try {
     // Lightweight, best-effort retention cleanup: a failure here must never stop job processing.
     await cleanupFinishedAnalysisJobs(env, fetcher).catch(() => undefined)
-    const summary = await processNextAnalysisJob(env, fetcher)
+    const summary = await processNextAnalysisJob(env, fetcher, undefined, options)
     return jsonResponse(summary, 200)
   } catch (error) {
     const message = error instanceof WorkerStoreError ? error.message : 'Queue worker failed unexpectedly.'

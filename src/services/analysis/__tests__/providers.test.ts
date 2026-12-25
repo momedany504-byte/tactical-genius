@@ -2,10 +2,16 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   ANALYSIS_TEMPERATURE,
   CLOUDFLARE_MAX_TOKENS,
+  FINAL_FALLBACK_PROVIDER,
+  PRIMARY_PROVIDER_ORDER,
+  PROVIDER_TIMEOUT_MS,
   ProviderRequestError,
   buildProviderRegistry,
   compactAnalysisPayload,
   extractJsonObject,
+  orderProvidersForRequest,
+  orderedProviderRegistry,
+  providerRotationIndex,
   requestProviderAnalysis,
   sanitizeProviderError,
 } from '../../../../server/analysisProviders'
@@ -81,7 +87,7 @@ describe('analysis provider registry', () => {
     expect(buildProviderRegistry(FULL_ENV).map((item) => item.name)).not.toContain('github')
   })
 
-  it('always tries Gemini before other configured providers', () => {
+  it('keeps configured primary providers in canonical registration order', () => {
     expect(buildProviderRegistry({
       GROQ_API_KEY: 'groq-key',
       MISTRAL_API_KEY: 'mistral-key',
@@ -104,6 +110,76 @@ describe('analysis provider registry', () => {
     expect(registry.map((item) => item.model)).toEqual([
       'gemini-custom', 'groq-custom', 'cerebras-custom', 'mistral-custom', 'openrouter-custom', 'cf-custom',
     ])
+  })
+})
+
+describe('quality-consistent round-robin rotation', () => {
+  it('rotates the starting provider across every configured primary and keeps Cloudflare last', () => {
+    const registry = buildProviderRegistry(FULL_ENV)
+    const starts = Array.from({ length: PRIMARY_PROVIDER_ORDER.length }, (_, seed) => {
+      const ordered = orderProvidersForRequest(registry, seed)
+      expect(ordered.map((item) => item.name)).toEqual([
+        PRIMARY_PROVIDER_ORDER[seed],
+        ...PRIMARY_PROVIDER_ORDER.slice(seed + 1),
+        ...PRIMARY_PROVIDER_ORDER.slice(0, seed),
+        FINAL_FALLBACK_PROVIDER,
+      ])
+      return ordered[0]?.name
+    })
+    expect(new Set(starts)).toEqual(new Set(PRIMARY_PROVIDER_ORDER))
+    for (let seed = 0; seed < 12; seed += 1) {
+      expect(orderProvidersForRequest(registry, seed).at(-1)?.name).toBe('cloudflare')
+    }
+  })
+
+  it('skips missing keys cleanly and only rotates the configured primary providers', () => {
+    const registry = buildProviderRegistry({
+      CEREBRAS_API_KEY: 'cerebras-key',
+      MISTRAL_API_KEY: 'mistral-key',
+      OPENROUTER_API_KEY: 'openrouter-key',
+      CLOUDFLARE_ACCOUNT_ID: 'cf-account',
+      CLOUDFLARE_API_TOKEN: 'cf-token',
+    })
+    expect(orderProvidersForRequest(registry, 0).map((item) => item.name)).toEqual([
+      'cerebras', 'mistral', 'openrouter', 'cloudflare',
+    ])
+    expect(orderProvidersForRequest(registry, 1).map((item) => item.name)).toEqual([
+      'mistral', 'openrouter', 'cerebras', 'cloudflare',
+    ])
+    expect(orderProvidersForRequest(registry, 2).map((item) => item.name)).toEqual([
+      'openrouter', 'cerebras', 'mistral', 'cloudflare',
+    ])
+  })
+
+  it('uses a rotating sequence and timestamp jitter so cold starts spread over the pool', () => {
+    expect(providerRotationIndex(5, 0, 0)).toBe(0)
+    expect(providerRotationIndex(5, 1, 0)).toBe(1)
+    expect(providerRotationIndex(5, 0, 1000)).toBe(1)
+    expect(providerRotationIndex(5, 0, 2000)).toBe(2)
+    expect(providerRotationIndex(5, 0, 3000)).toBe(3)
+    expect(providerRotationIndex(5, 0, 4000)).toBe(4)
+    // Consecutive worker requests advance the starting point even at a fixed timestamp.
+    const registry = buildProviderRegistry(FULL_ENV)
+    const first = orderedProviderRegistry(registry, 5000)[0]?.name
+    const second = orderedProviderRegistry(registry, 5000)[0]?.name
+    expect(first).not.toBe(second)
+  })
+
+  it('sets a short 10–12 second timeout so a slow provider falls back quickly', () => {
+    expect(PROVIDER_TIMEOUT_MS).toBeGreaterThanOrEqual(10_000)
+    expect(PROVIDER_TIMEOUT_MS).toBeLessThanOrEqual(12_000)
+  })
+
+  it('uses the same prompt and structured-output contract for every OpenAI-compatible provider', async () => {
+    const output = makeTacticalOutput()
+    for (const name of ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter'] as const) {
+      const fetcher = vi.fn(async () => chatResponse(JSON.stringify(output)))
+      await expect(requestProviderAnalysis(provider({ name }), MESSAGES, fetcher as unknown as typeof fetch)).resolves.toEqual(output)
+      const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as Record<string, unknown>
+      expect(body.messages).toEqual(MESSAGES)
+      expect(body.temperature).toBe(ANALYSIS_TEMPERATURE)
+      expect(body.response_format).toEqual({ type: 'json_object' })
+    }
   })
 })
 

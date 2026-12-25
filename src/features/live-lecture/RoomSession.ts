@@ -21,6 +21,8 @@ type Capability = { token: string; sessionId: string; startedAt: number; expires
 type PresenceMetadata = Record<string, unknown>
 type Options = {
   room: string; host: boolean; name: string
+  /** Background P2P media-only mode for tablet canvas broadcasts (no board snapshots or UI side effects). */
+  mediaOnly?: boolean
   onPeople: (people: Person[]) => void; onStatus: (status: LiveStatus) => void
   onError: (message: string) => void; onLocked: (locked: boolean) => void
   onBoard: (snapshot: BoardSnapshot | null) => void; onStream: (id: string, stream: MediaStream | null) => void
@@ -60,6 +62,7 @@ export class RoomSession {
   private sequence = 0
   private accepted = 0
   private stream: MediaStream | null = null
+  private videoMimePreference: string | null = null
   private local = { mic: false, camera: false, hand: false, ready: true }
   private people: Person[] = []
   private throttle = createSnapshotThrottle((snapshot) => {
@@ -114,12 +117,14 @@ export class RoomSession {
       this.ready = true
       if (this.options.host) {
         await this.track()
-        this.unsubscribe = useStudioStore.subscribe((next, previous) => {
-          if (!this.disposed && next.session !== previous.session) {
-            this.stopPlayback(); this.paused = true; this.frames = []; this.frameIndex = 0
-            this.throttle.push(this.snapshot()); this.options.onBoard(this.snapshot())
-          }
-        })
+        if (!this.options.mediaOnly) {
+          this.unsubscribe = useStudioStore.subscribe((next, previous) => {
+            if (!this.disposed && next.session !== previous.session) {
+              this.stopPlayback(); this.paused = true; this.frames = []; this.frameIndex = 0
+              this.throttle.push(this.snapshot()); this.options.onBoard(this.snapshot())
+            }
+          })
+        }
       }
       this.syncHost()
       if (!this.options.host) await this.track()
@@ -180,8 +185,10 @@ export class RoomSession {
       this.activeHost = id; this.accepted = 0
       for (const peerId of new Set([...this.peers.keys(), ...this.signalChannels.keys()])) this.release(peerId)
       this.signalSeen.clear(); this.signalRates.clear(); this.retiredConnections.clear(); this.rejected.clear(); this.clearSnapshotTimer()
-      this.options.onBoard(null)
-      if (!this.options.host) useStudioStore.getState().clearRemoteWorkspace()
+      if (!this.options.mediaOnly) {
+        this.options.onBoard(null)
+        if (!this.options.host) useStudioStore.getState().clearRemoteWorkspace()
+      }
       if (active) this.hostStartedAt = Number(active.startedAt)
       if (this.options.host && id && id !== this.localId) {
         this.options.onError('Another coach session took over this room.'); this.options.onEnd(); this.dispose(); return
@@ -268,13 +275,27 @@ export class RoomSession {
     if (peer?.id === raw.connectionId) void peer.receive(raw)
   }
   private createPeer(id: string, connectionId: string): PeerSession {
-    return new PeerSession({ host: this.options.host, room: this.options.room, epoch: this.activeHost, localId: this.localId,
+    const peer = new PeerSession({ host: this.options.host, room: this.options.room, epoch: this.activeHost, localId: this.localId,
       remoteId: id, connectionId, iceServers: this.capability!.iceServers, stream: this.stream,
       signal: (signal) => this.signal(signal), onOpen: () => {
+        if (this.options.mediaOnly) return
         if (this.options.host) this.sendSnapshot(id)
         else this.requestSnapshot()
       }, onMessage: (message) => this.onData(id, message), onStream: (stream) => this.options.onStream(id, stream),
       onStatus: (status) => { if (!this.disposed && status !== 'idle') this.options.onStatus(status) }, onError: this.options.onError })
+    this.applyVideoPreference(peer)
+    return peer
+  }
+  /** Picks the WebRTC video codec family before peers create their first offer. */
+  setVideoMimePreference(mimeType: string | null): void {
+    this.videoMimePreference = mimeType
+    if (!mimeType) return
+    for (const peer of this.peers.values()) this.applyVideoPreference(peer)
+  }
+  private applyVideoPreference(peer: PeerSession): void {
+    if (!this.videoMimePreference) return
+    const candidate = peer as PeerSession & { preferVideoCodec?: (mimeType: string) => void }
+    if (typeof candidate.preferVideoCodec === 'function') candidate.preferVideoCodec(this.videoMimePreference)
   }
   private sendSnapshot(id: string): void {
     if (this.isActiveHost) this.peers.get(id)?.send({ ...this.envelope(), type: 'board', sequence: ++this.sequence, snapshot: this.snapshot() })
@@ -288,6 +309,7 @@ export class RoomSession {
   private clearSnapshotTimer(): void { if (this.snapshotTimer) clearTimeout(this.snapshotTimer); this.snapshotTimer = null }
   private onData(id: string, message: LiveDataMessage): void {
     if (this.disposed || this.rejected.has(id)) return
+    if (this.options.mediaOnly) return
     if (this.options.host) { if (this.isActiveHost && message.type === 'snapshot-request') this.sendSnapshot(id); return }
     if (id !== this.activeHost) return
     if (message.type === 'board' && shouldAcceptBoardSequence(message.sequence, this.accepted, message.epoch, this.activeHost)) {
@@ -376,6 +398,7 @@ export class RoomSession {
     this.stream?.getTracks().forEach((track) => track.stop()); this.stream = null
     this.pendingPeers.clear(); this.signalRates.clear(); this.signalSeen.clear(); this.retiredConnections.clear(); this.rejected.clear()
     if (this.client) { const client = this.client; void client.removeAllChannels().catch(() => undefined).finally(() => client.disconnect()) }
-    this.client = null; useStudioStore.getState().clearRemoteWorkspace()
+    this.client = null
+    if (!this.options.mediaOnly) useStudioStore.getState().clearRemoteWorkspace()
   }
 }
