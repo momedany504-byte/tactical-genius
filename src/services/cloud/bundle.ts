@@ -12,10 +12,21 @@ export function validateBundle(raw: unknown): WorkspaceBundle {
   if (new Set(simulations.map((record) => record.id)).size !== simulations.length) throw new Error('Duplicate simulation records in workspace backup.')
   return structuredClone({ schemaVersion: 1, project, simulations })
 }
+/**
+ * Timestamps the app rewrites on every local read/save are metadata, not
+ * coaching edits. Comparing them would make an already-synced cache look dirty
+ * (and would make two tabs disagree about the same unchanged workspace).
+ */
+const LOCAL_METADATA_KEYS = new Set(['savedAt', 'updatedAt'])
 /** Ignore envelope save timestamps and object key order; preserve meaningful array order. */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical)
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]))
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value)
+      .filter(([key]) => !LOCAL_METADATA_KEYS.has(key))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => [key, canonical(item)]))
+  }
   return value
 }
 export function sameBundle(a: WorkspaceBundle, b: WorkspaceBundle): boolean {

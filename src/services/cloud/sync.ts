@@ -8,6 +8,26 @@ import type { SyncJournal } from './journal'
 import { getLocalScopeKey, scopeForUserId } from '@/services/persistence/scope'
 
 export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'offline' | 'conflict' | 'error'
+export type WorkspaceSwitchBlockCode = 'conflict' | 'error' | 'offline' | 'timeout' | 'unsynced' | 'unavailable'
+/**
+ * The switch was stopped before the local cache was replaced. `canDiscardLocal`
+ * means the caller may retry with `discardLocalChanges` after the coach
+ * explicitly confirms that the unsynced edits on this device can be dropped.
+ */
+export class WorkspaceSwitchBlockedError extends Error {
+  readonly code: WorkspaceSwitchBlockCode
+  readonly canDiscardLocal: boolean
+  constructor(message: string, code: WorkspaceSwitchBlockCode, canDiscardLocal = false) {
+    super(message)
+    this.name = 'WorkspaceSwitchBlockedError'
+    this.code = code
+    this.canDiscardLocal = canDiscardLocal
+  }
+}
+export interface SelectCloudWorkspaceOptions { discardLocalChanges?: boolean }
+/** How long a workspace switch waits for an already-running background sync. */
+export const WORKSPACE_SWITCH_TIMEOUT_MS = 15_000
+const SWITCH_SYNC_ATTEMPTS = 4
 interface Review { local: WorkspaceBundle; remote: WorkspaceBundle | null; revision: number; workspaceId: string; userId: string; legacy: boolean }
 interface SyncSnapshot { status: CloudSyncStatus; message: string; workspaceId: string | null; review: Review | null; installing: boolean; recoveryPending: boolean }
 interface LocalAdapter { read: () => Promise<WorkspaceBundle>; install: (bundle: WorkspaceBundle) => Promise<void> }
@@ -23,7 +43,31 @@ let retryDelay = 3000
 let epoch = 0
 let rerun = false
 let resuming: Promise<void> | null = null
+let switching: Promise<void> | null = null
 function publish(patch: Partial<SyncSnapshot>) { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener() }
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message.trim() ? error.message : fallback
+}
+function logSyncFailure(error: unknown) {
+  if (typeof console === 'undefined') return
+  const code = error instanceof CloudClientError ? ` (${error.code})` : ''
+  console.error(`[cloud-sync] workspace sync failed${code}: ${errorText(error, 'Unknown error.')}`)
+}
+/** Wait for an in-flight sync without letting a hung request block a workspace switch forever. */
+function settleWithin(run: Promise<void>, deadline: number): Promise<boolean> {
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) return Promise.resolve(false)
+  return new Promise<boolean>((resolve) => {
+    const timeout = setTimeout(() => resolve(false), remaining)
+    void run.then(
+      () => { clearTimeout(timeout); resolve(true) },
+      () => { clearTimeout(timeout); resolve(true) },
+    )
+  })
+}
+function switchTimeoutError(): WorkspaceSwitchBlockedError {
+  return new WorkspaceSwitchBlockedError('The previous workspace sync did not finish in time. Retry sync before opening another workspace.', 'timeout')
+}
 export const getCloudSyncSnapshot = () => snapshot
 export function subscribeCloudSync(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } }
 export const getSelectedCloudWorkspace = () => snapshot.workspaceId
@@ -114,36 +158,124 @@ export async function initializeCloudSync(local: LocalAdapter, key: string = get
     }
   } catch (error) { if (generation === epoch) publish({ status: 'error', message: error instanceof Error ? error.message : 'Workspace recovery storage is unavailable.' }) }
 }
-/** Flush edits for the workspace we are leaving before its local cache is replaced by another workspace. */
-async function flushLeavingWorkspace(scope: string): Promise<boolean> {
+/**
+ * Flush edits for the workspace we are leaving before its local cache is
+ * replaced by another workspace. A clean cache compared with `sameBundle`
+ * (which ignores local-only timestamps) resolves immediately. An in-flight
+ * background sync is awaited instead of being reported as a failure. Any
+ * terminal sync failure is surfaced with its real reason so the caller can
+ * offer Retry or an explicit discard-and-switch.
+ */
+async function flushLeavingWorkspace(scope: string, deadline: number, discardLocalChanges: boolean): Promise<void> {
   const userId = readCloudSession()?.user.id
   const workspaceId = snapshot.workspaceId
-  const binding = journal.binding
-  if (!adapter || !userId || !workspaceId || !binding || binding.userId !== userId || binding.workspaceId !== workspaceId) return true
-  if (snapshot.review || journal.pendingInstall) return true
+  if (!adapter || !initialized || scopeKey !== scope || !userId || !workspaceId) return
   if (timer) { clearTimeout(timer); timer = null }
-  if (running) { try { await running } catch { /* refreshWorkspace publishes its own failure state. */ } }
-  if (!adapter || scopeKey !== scope) return false
-  let local: WorkspaceBundle
-  try { local = await adapter.read() } catch { return true }
-  if (sameBundle(local, binding.base)) return true
-  await refreshWorkspace()
-  if (!adapter || scopeKey !== scope) return false
-  const currentBinding = journal.binding
-  if (!currentBinding) return false
-  try { return sameBundle(await adapter.read(), currentBinding.base) } catch { return false }
+  if (journal.pendingInstall) {
+    throw new WorkspaceSwitchBlockedError('A workspace restore is interrupted. Recover the saved copy in More before opening another workspace.', 'unavailable')
+  }
+  if (snapshot.review && !discardLocalChanges) {
+    throw new WorkspaceSwitchBlockedError(snapshot.message || 'Review the device and shared copies before continuing.', 'conflict', true)
+  }
+  // Even an explicit discard must not race a refresh that is about to install
+  // another workspace, but it must not wait forever either.
+  if (running && !await settleWithin(running, deadline)) {
+    const blocked = switchTimeoutError()
+    publish({ status: 'error', message: blocked.message })
+    throw blocked
+  }
+  if (!adapter || !initialized || scopeKey !== scope) {
+    throw new WorkspaceSwitchBlockedError('The signed-in account or local workspace changed before the switch completed. Try again.', 'unavailable')
+  }
+  if (discardLocalChanges) return
+  for (let attempt = 0; attempt < SWITCH_SYNC_ATTEMPTS; attempt += 1) {
+    const binding = journal.binding
+    // Only the binding for the workspace we are leaving can prove its edits were synced.
+    if (!binding || binding.userId !== userId || binding.workspaceId !== snapshot.workspaceId) return
+    let local: WorkspaceBundle
+    try { local = await adapter.read() } catch (error) {
+      const message = errorText(error, 'The device copy could not be read.')
+      publish({ status: 'error', message })
+      throw new WorkspaceSwitchBlockedError(`The device copy could not be confirmed before switching. ${message}`, 'error')
+    }
+    if (sameBundle(local, binding.base)) return
+    if (snapshot.review) {
+      throw new WorkspaceSwitchBlockedError(snapshot.message || 'Review the device and shared copies before continuing.', 'conflict', true)
+    }
+    if (timer) { clearTimeout(timer); timer = null }
+    await refreshWorkspace()
+    if (!adapter || !initialized || scopeKey !== scope) {
+      throw new WorkspaceSwitchBlockedError('The signed-in account or local workspace changed before the switch completed. Try again.', 'unavailable')
+    }
+    if (snapshot.review) {
+      throw new WorkspaceSwitchBlockedError(snapshot.message || 'Review the device and shared copies before continuing.', 'conflict', true)
+    }
+    if (snapshot.status === 'error' || snapshot.status === 'offline') {
+      // Keep the real network/auth/RLS/conflict/HTTP reason from the sync
+      // instead of replacing it with the old generic "still syncing" lock.
+      throw new WorkspaceSwitchBlockedError(`The latest changes could not be synced: ${snapshot.message}`, snapshot.status, true)
+    }
+    // A sync that succeeded while more local edits arrived leaves a rerun
+    // queued; the next iteration waits for it and flushes the new edits too.
+  }
+  const binding = journal.binding
+  try {
+    if (binding && sameBundle(await adapter.read(), binding.base)) return
+  } catch { /* The blocked error below is clearer than a stale read. */ }
+  throw new WorkspaceSwitchBlockedError('Your latest local changes have not finished syncing. Retry sync, or confirm discarding them to open another workspace.', 'unsynced', true)
 }
-export async function selectCloudWorkspace(workspaceId: string) {
+async function openWorkspace(workspaceId: string, options: SelectCloudWorkspaceOptions): Promise<void> {
   if (!adapter || !initialized || !scopeKey) return
   const scope = scopeKey
-  if (!await flushLeavingWorkspace(scope)) throw new Error('Your latest changes are still syncing. Stay online and try again before opening another workspace.')
-  if (!adapter || !initialized || scopeKey !== scope || !scope) return
+  const discardLocalChanges = options.discardLocalChanges === true
+  if (snapshot.workspaceId === workspaceId) {
+    // Already open: only a retry is needed; never "switch" over the same cache.
+    await refreshWorkspace()
+    if (!adapter || !initialized || scopeKey !== scope) return
+    if (snapshot.status === 'error' || snapshot.status === 'offline') {
+      throw new WorkspaceSwitchBlockedError(`The workspace could not be synced: ${snapshot.message}`, snapshot.status)
+    }
+    return
+  }
+  const deadline = Date.now() + WORKSPACE_SWITCH_TIMEOUT_MS
+  await flushLeavingWorkspace(scope, deadline, discardLocalChanges)
+  if (!adapter || !initialized || scopeKey !== scope || !scopeKey) return
   epoch += 1
   if (timer) { clearTimeout(timer); timer = null }
-  if (running) { try { await running } catch { /* Previous work settled. */ } }
-  if (!adapter || !initialized || scopeKey !== scope || !scope) return
+  rerun = false
+  if (running) {
+    if (!await settleWithin(running, deadline)) {
+      const blocked = switchTimeoutError()
+      publish({ status: 'error', message: blocked.message })
+      throw blocked
+    }
+    if (!adapter || !initialized || scopeKey !== scope) return
+  }
   publish({ workspaceId, review: null, status: 'syncing', message: 'Checking workspace copies…' })
-  await refreshWorkspace()
+  await refreshWorkspace({ discardLeavingLocal: discardLocalChanges })
+  if (!adapter || !initialized || scopeKey !== scope) return
+  if (snapshot.workspaceId === workspaceId && snapshot.status === 'syncing' && !running && !timer && !snapshot.review && !journal.pendingInstall) {
+    // refreshWorkspace returns early when cloud sync is unavailable (for
+    // example misconfigured or offline). Never leave "Saving…" spinning.
+    publish({ status: 'error', message: 'The workspace sync did not complete. Check your connection and retry sync.' })
+  }
+}
+export async function selectCloudWorkspace(workspaceId: string, options: SelectCloudWorkspaceOptions = {}): Promise<void> {
+  // Serialize switches: two rapid Open clicks must never interleave their
+  // pre-switch flush, epoch increment and cache install. The latest click
+  // starts from the previous switch's settled state.
+  const scopeAtRequest = scopeKey
+  const previous = switching
+  const task = (async () => {
+    if (previous) { try { await previous } catch { /* The next switch starts from the previous attempt's settled state. */ } }
+    if (scopeAtRequest !== null && scopeKey !== scopeAtRequest) return
+    await openWorkspace(workspaceId, options)
+  })()
+  switching = task
+  // Callers still receive rejections from `task`; this only prevents an
+  // unhandled rejection when a superseded switch is not awaited by its caller.
+  void task.catch(() => { /* Reported through the returned promise. */ })
+  try { await task } finally { if (switching === task) switching = null }
 }
 async function locked(action: () => Promise<void>) {
   if (typeof navigator === 'undefined' || !navigator.locks) throw new Error('This browser cannot safely coordinate workspace sync. Keep working locally or use a current browser.')
@@ -182,7 +314,11 @@ async function reviewCopies(local: WorkspaceBundle, remote: WorkspaceBundle | nu
   if (!stillCurrent(userId, workspaceId, generation)) return
   publish({ status: 'conflict', message: 'Review the device and shared copies before continuing.', review: { local, remote, revision, userId, workspaceId, legacy } })
 }
-export async function refreshWorkspace(): Promise<void> {
+function sameBinding(current: SyncJournal['binding'], persisted: SyncJournal['binding']): boolean {
+  if (current === persisted) return true
+  return Boolean(current && persisted && current.userId === persisted.userId && current.workspaceId === persisted.workspaceId && sameBundle(current.base, persisted.base))
+}
+export async function refreshWorkspace(options: { discardLeavingLocal?: boolean } = {}): Promise<void> {
   if (running) { rerun = true; return running }
   const userId = readCloudSession()?.user.id
   const workspaceId = snapshot.workspaceId
@@ -198,7 +334,10 @@ export async function refreshWorkspace(): Promise<void> {
     const persisted = await readJournal(scope)
     if (!stillCurrent(userId, workspaceId, generation)) return
     if (persisted.pendingInstall) throw new Error('A restore needs recovery. Open Account and workspace.')
-    if (JSON.stringify(journal.binding) !== JSON.stringify(persisted.binding)) {
+    // Compare the actual coaching payload, never timestamps or object key
+    // order: reading/saving a clean workspace rewrites `savedAt`, and that
+    // local-only metadata must not look like another tab's newer work.
+    if (!sameBinding(journal.binding, persisted.binding)) {
       throw new Error('Another tab synced newer work. Export this tab’s work and reload before syncing.')
     }
     const cloud = await loadCloudProject(workspaceId, userId)
@@ -211,14 +350,18 @@ export async function refreshWorkspace(): Promise<void> {
     const previousBinding = binding && binding.userId === userId && binding.workspaceId !== workspaceId ? binding : null
     // A clean cache of the workspace being left may adopt the newly opened
     // workspace without a review: load its cloud copy, or seed it when empty.
-    const leavingClean = Boolean(previousBinding && sameBundle(local, previousBinding.base))
+    const leavingClean = Boolean(previousBinding && (options.discardLeavingLocal || sameBundle(local, previousBinding.base)))
     let decision: SyncDecision
-    if (cloud?.legacy) {
+    if (!established && leavingClean) {
+      // A clean cache of the workspace being left (or a cache the coach
+      // explicitly chose to discard) adopts the target workspace without a
+      // review: load its cloud copy, or seed it when empty. This also applies
+      // to older legacy rows so switching never depends on the row's shape.
+      decision = !remote ? 'push' : sameBundle(local, remote) ? 'equal' : 'pull'
+    } else if (cloud?.legacy) {
       // Legacy rows are migrated to the snapshot table on pull; only ask when
       // both sides actually hold different coaching work.
       decision = hasCoachingData(local) && (!remote || !hasCoachingData(remote) || !sameBundle(local, remote)) ? 'conflict' : 'pull'
-    } else if (!established && leavingClean) {
-      decision = !remote ? 'push' : sameBundle(local, remote) ? 'equal' : 'pull'
     } else {
       decision = decideSync(local, remote, established ? binding.base : null, established)
     }
@@ -255,7 +398,7 @@ export async function refreshWorkspace(): Promise<void> {
     } else {
       const offline = error instanceof CloudClientError && error.code === 'network'
       publish({ status: offline ? 'offline' : 'error', message: error instanceof Error ? error.message : 'Sync failed. Local work is available.' })
-      if (offline) { schedule(retryDelay); retryDelay = Math.min(60000, retryDelay * 2) }
+      if (offline) { schedule(retryDelay); retryDelay = Math.min(60000, retryDelay * 2) } else logSyncFailure(error)
     }
   }).finally(() => {
     running = null

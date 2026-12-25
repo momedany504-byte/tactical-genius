@@ -27,6 +27,9 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
   const activeModule = getModuleByPath(location.pathname)
   const groupLabel = activeModule ? getNavGroup(activeModule.group).label : 'Workspace'
   const pageLabel = activeModule?.label ?? 'Page not found'
+  const syncDetail = cloudSync.status === 'error' || cloudSync.status === 'conflict' || cloudSync.status === 'offline'
+    ? cloudSync.message
+    : 'Current session and local save status'
 
   const buildMenuItems: readonly DropdownMenuItem[] = [
     {
@@ -81,7 +84,7 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
         <div className="flex shrink-0 items-center gap-2">
           <span
             className="hidden items-center gap-2 rounded-full border border-line bg-surface/60 px-3 py-1.5 text-[11px] text-ink-muted xl:inline-flex"
-            title="Current session and local save status"
+            title={syncDetail}
           >
             <FolderKanban className="size-3.5 text-ink-subtle" strokeWidth={1.8} aria-hidden="true" />
             <span className="max-w-32 truncate">{sessionName}</span>

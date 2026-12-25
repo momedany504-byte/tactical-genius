@@ -34,6 +34,7 @@ import {
 import { forgetInvitationLink, readInvitationLink } from '@/services/cloud/invitationLink'
 import type { CloudOrganization, WorkspaceInvitation, WorkspaceMember } from '@/services/cloud/client'
 import {
+  WorkspaceSwitchBlockedError,
   getCloudSyncSnapshot,
   recoverInterruptedInstall,
   refreshWorkspace,
@@ -73,6 +74,7 @@ export function WorkspacePage() {
   const [allowLocalOnlySignOut, setAllowLocalOnlySignOut] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [pendingDiscard, setPendingDiscard] = useState<{ workspaceId: string; workspaceName: string; message: string } | null>(null)
   const acceptingInvitation = useRef(false)
   const [legacyState, setLegacyState] = useState<{ userId: string; data: LegacyLocalData | null } | null>(null)
   const userId = session?.user.id ?? null
@@ -85,9 +87,12 @@ export function WorkspacePage() {
   const syncBadge = !online || cloudSync.status === 'offline'
     ? { label: 'Offline', tone: 'neutral' as const, icon: WifiOff }
     : signedIn
-      ? projectStatus !== 'saved' || cloudSync.status === 'syncing' || cloudSync.status === 'conflict' || cloudSync.status === 'error' || cloudSync.status === 'local'
-        ? { label: 'Saving…', tone: 'gold' as const, icon: LoaderCircle }
-        : { label: 'Synced', tone: 'turf' as const, icon: Check }
+      ? cloudSync.status === 'error' || cloudSync.status === 'conflict'
+        // A terminal failure must not keep claiming it is saving.
+        ? { label: cloudSync.status === 'error' ? 'Sync issue' : 'Conflict', tone: 'gold' as const, icon: WifiOff }
+        : projectStatus !== 'saved' || cloudSync.status === 'syncing' || cloudSync.status === 'local'
+          ? { label: 'Saving…', tone: 'gold' as const, icon: LoaderCircle }
+          : { label: 'Synced', tone: 'turf' as const, icon: Check }
       : null
 
   useEffect(() => {
@@ -164,6 +169,16 @@ export function WorkspacePage() {
     catch (error) { setMessage(error instanceof CloudClientError ? error.message : error instanceof Error ? error.message : 'The action could not be completed.') }
     finally { setBusy(false) }
   }
+  const openCloudWorkspace = (workspaceId: string, workspaceName: string) => void run(async () => {
+    setPendingDiscard(null)
+    try { await selectCloudWorkspace(workspaceId) }
+    catch (error) {
+      if (error instanceof WorkspaceSwitchBlockedError && error.canDiscardLocal) {
+        setPendingDiscard({ workspaceId, workspaceName, message: error.message })
+      }
+      throw error
+    }
+  })
   const handleSignOut = (keepDeviceCopyOnly = false) => void run(async () => {
     const saveLocal = async () => {
       if (!await saveProject()) return false
@@ -238,6 +253,11 @@ export function WorkspacePage() {
                 </div>
               </div>
               {allowLocalOnlySignOut && cloudSync.status !== 'synced' ? <p className="mt-2 text-[11px] leading-5 text-gold-200">{t('Unsynced changes may not appear on another device.')}</p> : null}
+              {cloudSync.status === 'error' ? (
+                <p role="alert" data-sync-error="" className="mt-3 break-words rounded-lg border border-gold-300/25 bg-gold-300/[0.04] p-3 text-[11px] leading-5 text-gold-200">
+                  <bdi>{cloudSync.message}</bdi>
+                </p>
+              ) : null}
             </>
           ) : configured ? (
             <>
@@ -270,7 +290,7 @@ export function WorkspacePage() {
                           disabled={busy || active}
                           aria-current={active ? 'true' : undefined}
                           style={active ? { opacity: 1 } : undefined}
-                          onClick={() => void run(() => selectCloudWorkspace(organization.id))}
+                          onClick={() => openCloudWorkspace(organization.id, organization.name)}
                         >
                           {active ? <Check className="size-3.5" /> : <FolderSync className="size-3.5" />}
                           {t(active ? 'Active' : 'Open')}
@@ -280,6 +300,24 @@ export function WorkspacePage() {
                   })}
                 </ul>
               ) : <p className="mt-3 text-[12px] text-ink-muted">{t('Preparing your workspace…')}</p>}
+
+              {pendingDiscard && organizations.some((organization) => organization.id === pendingDiscard.workspaceId) ? (
+                <div role="alert" data-sync-switch-confirm="" className="mt-4 rounded-xl border border-gold-300/25 bg-gold-300/[0.04] p-3">
+                  <p className="text-[11px] font-semibold text-ink">{t('The workspace could not be opened yet.')}</p>
+                  <p className="mt-1 break-words text-[11px] leading-5 text-gold-200"><bdi>{pendingDiscard.message}</bdi></p>
+                  <p className="mt-1 text-[11px] leading-5 text-ink-muted"><bdi>{pendingDiscard.workspaceName}</bdi> · {t('Retry sync first. Continuing discards the unsynced changes on this device; a recovery copy is kept.')}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => openCloudWorkspace(pendingDiscard.workspaceId, pendingDiscard.workspaceName)}><FolderSync className="size-3.5" />{t('Retry sync')}</Button>
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => void run(async () => {
+                      const target = pendingDiscard
+                      if (!target) return
+                      await selectCloudWorkspace(target.workspaceId, { discardLocalChanges: true })
+                      setPendingDiscard(null)
+                    })}><FolderSync className="size-3.5" />{t('Discard local changes and switch')}</Button>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPendingDiscard(null)}>{t('Cancel')}</Button>
+                  </div>
+                </div>
+              ) : null}
 
               {creatingTeam ? (
                 <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
@@ -292,8 +330,15 @@ export function WorkspacePage() {
                       : { userId, organizations: [created] })
                     setOrganizationName('')
                     setCreatingTeam(false)
-                    await selectCloudWorkspace(created.id)
-                    setMessage('Team workspace created.')
+                    try {
+                      await selectCloudWorkspace(created.id)
+                      setMessage('Team workspace created.')
+                    } catch (error) {
+                      if (error instanceof WorkspaceSwitchBlockedError && error.canDiscardLocal) {
+                        setPendingDiscard({ workspaceId: created.id, workspaceName: created.name, message: error.message })
+                      }
+                      throw error
+                    }
                   })
                 }}>
                   <label className="min-w-[200px] flex-1 text-[11px] text-ink-muted">
@@ -396,6 +441,13 @@ export function WorkspacePage() {
               <Button size="sm" variant="secondary" onClick={downloadReport}><Download className="size-3.5" />{t('Export coaching report')}</Button>
               {signedIn && cloudSync.workspaceId && cloudSync.status !== 'synced' && !cloudSync.review ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => refreshWorkspace())}><FolderSync className="size-3.5" />{t('Retry sync')}</Button> : null}
             </div>
+
+            {signedIn && (cloudSync.status === 'error' || cloudSync.status === 'conflict' || cloudSync.status === 'offline') ? (
+              <section data-sync-details="" className="rounded-xl border border-gold-300/20 p-4">
+                <h3 className="text-[12px] font-semibold text-ink">{t('Sync details')}</h3>
+                <p className="mt-1 break-words text-[11px] leading-5 text-ink-muted"><bdi>{cloudSync.message}</bdi></p>
+              </section>
+            ) : null}
 
             {cloudSync.review ? (
               <section className="rounded-xl border border-gold-300/25 p-4">

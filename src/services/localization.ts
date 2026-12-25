@@ -642,4 +642,10 @@ Object.assign(messages, {
   'Synced': 'متزامن',
   'Saving…': 'جاري الحفظ…',
   'Offline': 'بدون إنترنت',
+  'Conflict': 'تعارض',
+  'Sync issue': 'مشكلة في المزامنة',
+  'Sync details': 'تفاصيل المزامنة',
+  'The workspace could not be opened yet.': 'تعذّر فتح مساحة العمل بعد.',
+  'Retry sync first. Continuing discards the unsynced changes on this device; a recovery copy is kept.': 'أعد محاولة المزامنة أولاً. المتابعة ستتجاهل التغييرات غير المتزامنة على هذا الجهاز؛ وستبقى نسخة للاستعادة.',
+  'Discard local changes and switch': 'تجاهل التغييرات المحلية والتبديل',
 })

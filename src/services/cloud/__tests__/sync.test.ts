@@ -203,4 +203,197 @@ describe('workspace recovery and automatic cloud sync', () => {
     await expect(offline.sync.flushWorkspaceSync()).resolves.toBe('pending')
     expect(offline.sync.getCloudSyncSnapshot().status).not.toBe('synced')
   })
+
+  it('switches rapidly between clean existing workspaces without locking or reporting a sync issue', async () => {
+    const personal = project('Personal plan')
+    const team = project('Team plan')
+    const third = project('Third plan')
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => {
+      if (workspaceId === 'workspace-1') return cloudRecord(personal)
+      if (workspaceId === 'team-workspace') return cloudRecord(team)
+      if (workspaceId === 'third-workspace') return cloudRecord(third)
+      return null
+    })
+    const history: string[] = []
+    const unsubscribe = app.sync.subscribeCloudSync(() => {
+      const current = app.sync.getCloudSyncSnapshot()
+      history.push(`${current.status}:${current.message}`)
+    })
+
+    // Two Open clicks fired before either switch settles must be serialized.
+    const results = await Promise.allSettled([
+      app.sync.selectCloudWorkspace('team-workspace'),
+      app.sync.selectCloudWorkspace('third-workspace'),
+    ])
+    unsubscribe()
+
+    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled'])
+    expect(app.sync.getCloudSyncSnapshot().workspaceId).toBe('third-workspace')
+    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+    expect(app.read().project.data.sessions[0]?.name).toBe('Third plan')
+    expect(history.some((entry) => entry.includes('still syncing'))).toBe(false)
+    expect(history.some((entry) => entry.startsWith('error:'))).toBe(false)
+
+    // Repeatedly cycling back and forth must keep settling on Synced.
+    for (const workspaceId of ['workspace-1', 'team-workspace', 'workspace-1', 'third-workspace', 'team-workspace']) {
+      await app.sync.selectCloudWorkspace(workspaceId)
+      expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+      expect(app.sync.getCloudSyncSnapshot().workspaceId).toBe(workspaceId)
+    }
+    expect(memory.migrateProject).not.toHaveBeenCalled()
+  })
+
+  it('ignores local-only timestamp metadata when deciding whether a workspace is clean', async () => {
+    const personal = project('Personal plan')
+    const team = project('Team plan')
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => workspaceId === 'workspace-1' ? cloudRecord(personal) : cloudRecord(team))
+
+    // Another tab re-saved the same clean bundle with a new envelope timestamp:
+    // it is the same coaching content, not newer work.
+    const binding = memory.journal.binding as { base: { project: { savedAt: string } } }
+    binding.base.project.savedAt = '2030-01-01T00:00:00.000Z'
+    await app.sync.refreshWorkspace()
+    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+
+    // A timestamp-only refresh of the local session is not an unsynced edit either.
+    const bumped = structuredClone(app.read())
+    bumped.project.data.sessions[0]!.updatedAt = '2030-01-01T00:00:00.000Z'
+    await app.install(bumped)
+    await app.sync.selectCloudWorkspace('team-workspace')
+    expect(memory.migrateProject).not.toHaveBeenCalled()
+    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+    expect(app.read().project.data.sessions[0]?.name).toBe('Team plan')
+  })
+
+  it('awaits an in-flight background save before switching and succeeds once it completes', async () => {
+    const personal = project('Personal plan')
+    const team = project('Team plan')
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => workspaceId === 'workspace-1' ? cloudRecord(personal) : cloudRecord(team))
+    await app.install({ schemaVersion: 1, project: project('Unsynced personal edit'), simulations: [] })
+    let release!: () => void
+    memory.migrateProject.mockImplementationOnce(() => new Promise<number>((resolve) => { release = () => resolve(4) }))
+    const inFlight = app.sync.refreshWorkspace()
+    await vi.waitFor(() => expect(memory.migrateProject).toHaveBeenCalledOnce())
+
+    const switching = app.sync.selectCloudWorkspace('team-workspace')
+    let settled = false
+    void switching.then(() => { settled = true }, () => { settled = true })
+    await new Promise((resolve) => setTimeout(resolve, 25))
+
+    // The switch is waiting for the background save instead of failing with "still syncing".
+    expect(settled).toBe(false)
+    expect(app.sync.getCloudSyncSnapshot().workspaceId).toBe('workspace-1')
+    expect(app.sync.getCloudSyncSnapshot().status).not.toBe('error')
+
+    release()
+    await inFlight
+    await expect(switching).resolves.toBeUndefined()
+    expect(app.sync.getCloudSyncSnapshot().workspaceId).toBe('team-workspace')
+    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+    expect(app.read().project.data.sessions[0]?.name).toBe('Team plan')
+  })
+
+  it('clears Saving… and surfaces the real error when a pre-switch flush fails, without locking switching', async () => {
+    const personal = project('Personal plan')
+    const team = project('Team plan')
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => workspaceId === 'workspace-1' ? cloudRecord(personal) : cloudRecord(team))
+    await app.install({ schemaVersion: 1, project: project('Unsynced personal edit'), simulations: [] })
+    memory.migrateProject.mockRejectedValueOnce(Object.assign(new Error('The cloud service returned HTTP 503.'), { code: 'server' }))
+
+    const failure = await app.sync.selectCloudWorkspace('team-workspace').then(
+      () => null,
+      (error: unknown) => error,
+    )
+    expect(failure).toBeInstanceOf(app.sync.WorkspaceSwitchBlockedError)
+    expect((failure as Error).message).toContain('HTTP 503')
+    expect((failure as Error).message).not.toContain('still syncing')
+
+    const failed = app.sync.getCloudSyncSnapshot()
+    expect(failed.status).toBe('error')
+    expect(failed.status).not.toBe('syncing')
+    expect(failed.message).toContain('HTTP 503')
+    expect(failed.message).not.toBe('Syncing changes…')
+    expect(failed.workspaceId).toBe('workspace-1')
+    expect(app.read().project.data.sessions[0]?.name).toBe('Unsynced personal edit')
+
+    // Once the service recovers a plain retry must still switch: the failure
+    // did not leave the previous workspace permanently locked.
+    memory.migrateProject.mockResolvedValue(4)
+    await expect(app.sync.selectCloudWorkspace('team-workspace')).resolves.toBeUndefined()
+    expect(app.sync.getCloudSyncSnapshot().workspaceId).toBe('team-workspace')
+    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+    expect(app.read().project.data.sessions[0]?.name).toBe('Team plan')
+  })
+
+  it('allows an explicit discard-and-switch after a failed flush and keeps a recovery copy', async () => {
+    const personal = project('Personal plan')
+    const team = project('Team plan')
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => workspaceId === 'workspace-1' ? cloudRecord(personal) : cloudRecord(team))
+    await app.install({ schemaVersion: 1, project: project('Unsynced personal edit'), simulations: [] })
+    memory.migrateProject.mockRejectedValueOnce(Object.assign(new Error('Cloud authentication has expired or does not allow this action. Sign in again.'), { code: 'unauthorized' }))
+
+    await expect(app.sync.selectCloudWorkspace('team-workspace')).rejects.toMatchObject({ canDiscardLocal: true, code: 'error' })
+    await expect(app.sync.selectCloudWorkspace('team-workspace', { discardLocalChanges: true })).resolves.toBeUndefined()
+
+    expect(app.sync.getCloudSyncSnapshot().workspaceId).toBe('team-workspace')
+    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+    expect(app.read().project.data.sessions[0]?.name).toBe('Team plan')
+    expect(memory.backups.map(({ label }) => label)).toContain('Before loading shared workspace')
+  })
+
+  it('stops waiting for a hung background sync at the switch timeout and clears Saving…', async () => {
+    const personal = project('Personal plan')
+    const team = project('Team plan')
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => workspaceId === 'workspace-1' ? cloudRecord(personal) : cloudRecord(team))
+    await app.install({ schemaVersion: 1, project: project('Unsynced personal edit'), simulations: [] })
+    let release!: () => void
+    memory.migrateProject.mockImplementationOnce(() => new Promise<number>((resolve) => { release = () => resolve(4) }))
+    const inFlight = app.sync.refreshWorkspace()
+    await vi.waitFor(() => expect(memory.migrateProject).toHaveBeenCalledOnce())
+
+    vi.useFakeTimers()
+    try {
+      const switching = app.sync.selectCloudWorkspace('team-workspace').then(
+        () => null,
+        (error: unknown) => error,
+      )
+      await vi.advanceTimersByTimeAsync(app.sync.WORKSPACE_SWITCH_TIMEOUT_MS + 25)
+      const failure = await switching
+      expect(failure).toBeInstanceOf(app.sync.WorkspaceSwitchBlockedError)
+      expect((failure as InstanceType<typeof app.sync.WorkspaceSwitchBlockedError>).code).toBe('timeout')
+      expect(app.sync.getCloudSyncSnapshot().status).toBe('error')
+      expect(app.sync.getCloudSyncSnapshot().message).toContain('did not finish in time')
+      expect(app.sync.getCloudSyncSnapshot().workspaceId).toBe('workspace-1')
+    } finally {
+      vi.useRealTimers()
+      release()
+      await inFlight
+    }
+  })
+
+  it('switches from a clean existing workspace to a legacy-backed workspace without a conflict', async () => {
+    const personal = project('Personal plan')
+    const legacyPlan = project('Older shared plan')
+    const app = await setup(personal, cloudRecord(personal), true, true)
+    memory.loadCloudProject.mockImplementation(async (workspaceId: string) => {
+      if (workspaceId === 'workspace-1') return cloudRecord(personal)
+      if (workspaceId === 'legacy-workspace') return { project: legacyPlan, revision: 2, simulations: [], legacy: true }
+      return null
+    })
+
+    await app.sync.selectCloudWorkspace('legacy-workspace')
+
+    const snapshot = app.sync.getCloudSyncSnapshot()
+    expect(snapshot.workspaceId).toBe('legacy-workspace')
+    expect(snapshot.status).toBe('synced')
+    expect(snapshot.review).toBeNull()
+    expect(app.read().project.data.sessions[0]?.name).toBe('Older shared plan')
+    expect(memory.migrateProject).toHaveBeenCalledWith(expect.any(Object), 'legacy-workspace', undefined, [], 'coach-1')
+  })
 })
