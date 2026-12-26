@@ -64,7 +64,7 @@ export const SOCIAL_LINKS: readonly SocialLinkConfig[] = [
   {
     platform: 'whatsapp',
     name: 'WhatsApp',
-    url: '',
+    url: 'https://wa.me/201091796005',
     ariaLabel: { en: 'Tactical Genius on WhatsApp', ar: 'Tactical Genius على واتساب' },
   },
   {
@@ -76,25 +76,25 @@ export const SOCIAL_LINKS: readonly SocialLinkConfig[] = [
   {
     platform: 'facebook',
     name: 'Facebook',
-    url: '',
+    url: 'https://www.facebook.com/profile.php?id=61598027134517',
     ariaLabel: { en: 'Tactical Genius on Facebook', ar: 'Tactical Genius على فيسبوك' },
   },
   {
     platform: 'tiktok',
     name: 'TikTok',
-    url: '',
+    url: 'https://www.tiktok.com/@tactical__genius',
     ariaLabel: { en: 'Tactical Genius on TikTok', ar: 'Tactical Genius على تيك توك' },
   },
   {
     platform: 'x',
     name: 'X',
-    url: '',
+    url: 'https://x.com/TacticallGenius',
     ariaLabel: { en: 'Tactical Genius on X', ar: 'Tactical Genius على منصة X' },
   },
   {
     platform: 'discord',
     name: 'Discord',
-    url: '',
+    url: 'https://discord.gg/VPF33ZDBtP',
     ariaLabel: { en: 'Join Tactical Genius on Discord', ar: 'انضم إلى Tactical Genius على ديسكورد' },
   },
   {
@@ -107,7 +107,7 @@ export const SOCIAL_LINKS: readonly SocialLinkConfig[] = [
 
 export const CONTACT_INFO: ContactConfig = {
   email: '',
-  whatsapp: '',
+  whatsapp: '201091796005',
 }
 
 export interface ActiveSocialLink extends SocialLinkConfig {
