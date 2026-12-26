@@ -58,7 +58,7 @@ export const SOCIAL_LINKS: readonly SocialLinkConfig[] = [
   {
     platform: 'youtube',
     name: 'YouTube',
-    url: '',
+    url: 'https://www.youtube.com/channel/UCAsn7cHQDLgEL7Mvi99TkYw',
     ariaLabel: { en: 'Tactical Genius on YouTube', ar: 'Tactical Genius على يوتيوب' },
   },
   {
