@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import workspacePage from '../WorkspacePage.tsx?raw'
 
-describe('simplified Account & workspace UI', () => {
-  it('keeps three cards and removes manual review and JSON transfer controls', () => {
-    expect((workspacePage.match(/<Card\b/g) ?? [])).toHaveLength(3)
-    for (const removed of [
-      'Download project JSON', 'Import workspace JSON', 'Review copies', 'Refresh copy review',
-      'No loaded shared copy', 'Shared copy · revision', 'Device storage', 'Sessions on this device',
-    ]) expect(workspacePage).not.toContain(removed)
+describe('local-first Account & workspace UI', () => {
+  it('gates Cloud Sync behind the server-verified admin capability and keeps guests on a calm account view', () => {
+    expect(workspacePage).toContain('useCapabilities')
+    expect(workspacePage).toContain('adminOnlyMode && !capabilities.isAdmin')
+    expect(workspacePage).toContain('data-account-local-first')
+    expect(workspacePage).toContain('data-account-checking')
+    expect(workspacePage).toContain("t('Projects stay saved on this device while cross-device sync is coming soon.')")
+    expect(workspacePage).toContain("allowSignUp={false}")
+    expect(workspacePage).toContain("CLOUD_SYNC_MODE !== 'admin_only'")
+    // The existing admin workspace UI stays available: reports and the More drawer.
     expect(workspacePage).toContain('Export coaching report')
     expect(workspacePage).toContain('<details')
     expect(workspacePage).toContain("t('More')")
@@ -19,7 +22,7 @@ describe('simplified Account & workspace UI', () => {
     expect(workspacePage).toContain('<bdi>{selectedOrganization.name}</bdi>')
   })
 
-  it('uses only the three short status labels', () => {
+  it('keeps the existing short admin sync status labels available', () => {
     for (const label of ['Synced', 'Saving…', 'Offline']) expect(workspacePage).toContain(`'${label}'`)
   })
 })

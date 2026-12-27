@@ -188,14 +188,22 @@ describe('analysis queue realtime transport', () => {
     await expect(fetchAnalysisJobRow('job-other')).resolves.toMatchObject({ id: 'job-other' })
   })
 
-  it('returns null without config or session when polling', async () => {
-    const fetchMock = vi.fn()
+  it('polls the signed guest endpoint with credentials when no session exists', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ row: ROW }))
     vi.stubGlobal('fetch', fetchMock)
-    await expect(fetchAnalysisJobRow('job-1')).resolves.toBeNull()
-    storage.set('tg:cloud-session:v1', JSON.stringify(SESSION))
-    vi.stubEnv('VITE_SUPABASE_ANON_KEY', '')
-    await expect(fetchAnalysisJobRow('job-1')).resolves.toBeNull()
-    expect(fetchMock).not.toHaveBeenCalled()
+    await expect(fetchAnalysisJobRow('job/1')).resolves.toEqual(ROW)
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/analyze?job_id=job%2F1')
+    expect(init.credentials).toBe('include')
+    expect(new Headers(init.headers).has('authorization')).toBe(false)
+    expect(new Headers(init.headers).get('accept')).toBe('application/json')
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })))
+    await expect(fetchAnalysisJobRow('missing')).resolves.toBeNull()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ not: 'row' })))
+    await expect(fetchAnalysisJobRow('odd')).resolves.toBeNull()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 500 })))
+    await expect(fetchAnalysisJobRow('broken')).rejects.toThrow(/could not be read/)
   })
 
   it('falls back cleanly when a live subscription cannot be opened', () => {

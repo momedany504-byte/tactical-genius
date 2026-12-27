@@ -91,53 +91,6 @@ describe('localization for Training Equipment and the Tactical Operations Room',
     for (const key of ['Saved Studio Frames', 'Auto Match Simulation']) expectArabic(key)
   })
 
-  it('localizes the Live Lecture room, invite and fallback controls', () => {
-    for (const key of [
-      'Start Lecture', 'Join Lecture', 'Join a live lecture', 'Room code', 'Paste a room code or invite link',
-      'Copy Invite Link', 'Copy Room Code', 'Rejoin', 'Open in New Tab',
-      'Invite link copied.', 'Room code copied.', 'Could not copy the room code.',
-      'Could not copy the invite link. Copy it from the address bar.',
-      'Enter a valid room code or invite link.',
-      'The meeting was disconnected. Rejoin to continue.',
-      'Public video rooms are open to anyone with the invite link.',
-    ]) expectArabic(key)
-  })
-
-  it('localizes the compact Live Lecture header, mini-player and Focus Screen controls', () => {
-    for (const key of [
-      'Focus Screen', 'Fullscreen', 'Exit Fullscreen', 'Lecture details', 'Leave',
-      'Minimize', 'Minimize to pill', 'Expand', 'Return', 'participant', 'Live',
-    ]) expectArabic(key)
-  })
-
-  it('localizes the Live Lecture host quota and active-room states', () => {
-    for (const key of [
-      'Unlimited',
-      'Live Lecture daily limit reached (2 new lectures per 24 hours). You can still rejoin an existing room, or start a new lecture after 24 hours.',
-      'You already have an active live lecture. Rejoin your existing room instead.',
-      'You already have an active live lecture. Reopened your existing room.',
-      'Live Lecture is temporarily unavailable. Please try again.',
-      'Live Lecture sign-in could not be verified. Please try again.',
-    ]) expectArabic(key)
-    const remaining = translate('1/2 remaining today', 'ar')
-    expect(remaining).not.toBe('1/2 remaining today')
-    expect(remaining).toMatch(ARABIC)
-  })
-
-  it('localizes the tablet canvas broadcast controls and the new three-analysis quota', () => {
-    for (const key of [
-      'Broadcast board', 'Stop broadcast', 'Broadcast preview', 'Live board broadcast',
-      'Broadcast is reconnecting…', 'Mute microphone', 'Unmute microphone',
-      'Tablet broadcast is unavailable until Live Lecture connects.',
-      'The 3D pitch is still loading. Wait a moment and try again.',
-      'Broadcasting without microphone: permission was denied or no microphone is available.',
-      'Could not start the board broadcast. Check microphone permission and try again.',
-      'Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.',
-    ]) expectArabic(key)
-    expect(translate('Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.', 'ar')).toContain('3')
-    expect(translate('Live Lecture daily limit reached (2 new lectures per 24 hours). You can still rejoin an existing room, or start a new lecture after 24 hours.', 'ar')).toContain('24')
-  })
-
   it('localizes the simplified Account & workspace page and its short status badges', () => {
     for (const key of [
       'Your account, workspaces and team access.', 'Account', 'Team Members', 'More', 'Personal', 'Team', 'Open',

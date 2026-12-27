@@ -136,6 +136,7 @@ function stubServerEnv(): void {
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-secret')
   vi.stubEnv('APP_ORIGIN', APP_ORIGIN)
   vi.stubEnv('ADMIN_PRIORITY_EMAILS', 'admin@example.test')
+  vi.stubEnv('GUEST_QUOTA_SECRET', 'guest-cookie-secret-for-tests')
   vi.stubEnv('CRON_SECRET', 'cron-secret')
   vi.stubEnv('GEMINI_API_KEY', 'gemini-key')
   for (const key of [
@@ -218,7 +219,7 @@ describe('Vercel function adapters', () => {
 
     const captured = await result
     expect(captured.statusCode).toBe(202)
-    expect(JSON.parse(captured.body.toString('utf8'))).toEqual({ job_id: 'job-1', remaining_today: null })
+    expect(JSON.parse(captured.body.toString('utf8'))).toEqual({ job_id: 'job-1', remaining_today: null, remaining_guest: null, limit: 3 })
 
     const insertIndex = backend.calls.findIndex((call) => call.method === 'POST' && call.url === `${BASE}/rest/v1/analysis_queue`)
     const pendingReadIndex = backend.calls.findIndex((call) => call.method === 'GET' && call.url.includes('status=eq.pending'))
@@ -253,7 +254,7 @@ describe('Vercel function adapters', () => {
 
     const captured = await result
     expect(captured.statusCode).toBe(202)
-    expect(JSON.parse(captured.body.toString('utf8'))).toEqual({ job_id: 'job-1', remaining_today: null })
+    expect(JSON.parse(captured.body.toString('utf8'))).toEqual({ job_id: 'job-1', remaining_today: null, remaining_guest: null, limit: 3 })
     expect(waitUntil).toHaveBeenCalledTimes(1)
     expect(tasks).toHaveLength(1)
     expect(backend.calls.some((call) => call.method === 'PATCH' && call.url === `${BASE}/rest/v1/analysis_queue?id=eq.job-1`)).toBe(false)

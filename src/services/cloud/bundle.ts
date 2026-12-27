@@ -56,7 +56,7 @@ export function hasCoachingData(bundle: WorkspaceBundle): boolean {
       JSON.stringify(workspace.display) !== JSON.stringify(DEFAULT_SCENE_DISPLAY)
   })
 }
-export type SyncDecision = 'equal' | 'pull' | 'push' | 'conflict'
+export type SyncDecision = 'equal' | 'pull' | 'push' | 'conflict' | 'merge'
 /**
  * Cloud is the account workspace source of truth; the device copy is a cache.
  * With a common base, only genuinely divergent edits conflict. Without a

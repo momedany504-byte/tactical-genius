@@ -6,8 +6,8 @@ import {
   LayoutDashboard,
   Library,
   Network,
-  Radio,
   Presentation,
+  Settings,
   Sparkles,
   Users,
 } from 'lucide-react'
@@ -65,15 +65,6 @@ export const MODULES: readonly ModuleDefinition[] = [
     status: 'live',
     summary:
       'Live 3D studio with three format-accurate pitches, camera presets, squad lineups and draggable player tokens.',
-  },
-  {
-    id: 'live-lecture',
-    label: 'Live Lecture',
-    path: '/live-lecture',
-    icon: Radio,
-    group: 'workspace',
-    status: 'live',
-    summary: 'Share a live, read-only tactical board and peer-to-peer audio with your class.',
   },
   {
     id: 'sessions',
@@ -139,6 +130,15 @@ export const MODULES: readonly ModuleDefinition[] = [
     group: 'intelligence',
     status: 'live',
     summary: 'Performance analysis from completed simulation runs and coach-entered workspace data.',
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    path: '/settings',
+    icon: Settings,
+    group: 'workspace',
+    status: 'live',
+    summary: 'Local club identity and workspace preferences, available without an account.',
   },
   {
     id: 'workspace',

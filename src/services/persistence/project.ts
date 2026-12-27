@@ -1,4 +1,4 @@
-import type { Formation, Squad, TacticalSession } from '@/domain'
+import type { ClubBrandKit, Formation, Squad, TacticalSession } from '@/domain'
 
 export const PROJECT_SCHEMA_VERSION = 1 as const
 export interface ProjectData {
@@ -6,6 +6,8 @@ export interface ProjectData {
   sessions: TacticalSession[]
   squads: Squad[]
   formations: Formation[]
+  /** Local-first Club Brand Kit; synced/exported inside the same project payload. */
+  brandKit?: ClubBrandKit
 }
 export interface PersistedEnvelope<T> {
   schemaVersion: typeof PROJECT_SCHEMA_VERSION

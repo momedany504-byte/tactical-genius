@@ -4,7 +4,7 @@ import type { LegalDocument, LegalDocumentId, LegalLanguage } from '../legalCont
 
 const ARABIC = /[\u0600-\u06FF]/
 const LANGUAGES: readonly LegalLanguage[] = ['en', 'ar']
-const DOCUMENT_IDS: readonly LegalDocumentId[] = ['privacy', 'terms']
+const DOCUMENT_IDS: readonly LegalDocumentId[] = ['privacy', 'terms', 'refund']
 
 function allText(document: LegalDocument): string[] {
   return document.sections.flatMap((section) => [
@@ -94,7 +94,7 @@ const BANNED_JARGON_IN_COPY = [
 ] as const
 
 describe('bilingual legal content', () => {
-  it('covers the ten privacy topics and eleven terms topics with stable anchors', () => {
+  it('covers the ten privacy topics, twelve terms topics and six refund topics with stable anchors', () => {
     expect(LEGAL_DOCUMENTS.en.privacy.sections.map((section) => section.id)).toEqual([
       'introduction',
       'information-we-collect',
@@ -119,9 +119,17 @@ describe('bilingual legal content', () => {
       'availability-and-warranty',
       'liability-and-indemnification',
       'changes-and-contact',
+      'refund-policy',
     ])
     expect(LEGAL_DOCUMENTS.en.privacy.sections).toHaveLength(10)
-    expect(LEGAL_DOCUMENTS.en.terms.sections).toHaveLength(11)
+    expect(LEGAL_DOCUMENTS.en.terms.sections).toHaveLength(12)
+    expect(LEGAL_DOCUMENTS.en.refund.sections.map((section) => section.id)).toEqual([
+      'current-status', 'upcoming-paid-digital-plans', 'failed-analyses-protection',
+      'cancellation', 'refund-eligibility', 'request-a-refund',
+    ])
+    expect(LEGAL_DOCUMENTS.ar.refund.sections.map((section) => section.id)).toEqual(
+      LEGAL_DOCUMENTS.en.refund.sections.map((section) => section.id),
+    )
   })
 
   it('keeps identical section ids and ordering in Arabic so shared links never break', () => {
@@ -178,8 +186,8 @@ describe('bilingual legal content', () => {
     // Previous full-copy character counts: EN privacy 9,359; EN terms 10,102;
     // AR privacy 8,213; AR terms 8,593. The rewritten copy must be at most half.
     const caps: Record<LegalLanguage, Record<LegalDocumentId, number>> = {
-      en: { privacy: 4_650, terms: 5_050 },
-      ar: { privacy: 4_100, terms: 4_300 },
+      en: { privacy: 4_650, terms: 5_050, refund: 3_500 },
+      ar: { privacy: 4_100, terms: 4_400, refund: 3_500 },
     }
     for (const language of LANGUAGES) {
       for (const id of DOCUMENT_IDS) {
@@ -210,7 +218,27 @@ describe('bilingual legal content', () => {
       expect(privacyContact.map((section) => section.id)).toEqual(['contact'])
       expect(termsContact.map((section) => section.id)).toEqual(['changes-and-contact'])
       expect(LEGAL_DOCUMENTS[language].privacy.sections.at(-1)?.contact).toBe(true)
-      expect(LEGAL_DOCUMENTS[language].terms.sections.at(-1)?.contact).toBe(true)
+      expect(LEGAL_DOCUMENTS[language].terms.sections.some((section) => section.contact)).toBe(true)
+    }
+  })
+
+  it('ships the standalone Refund & Cancellation Policy with honest Early Access and upcoming plan terms', () => {
+    for (const language of LANGUAGES) {
+      const refund = LEGAL_DOCUMENTS[language].refund
+      expect(refund.title).toMatch(language === 'ar' ? /الاسترجاع/ : /Refund/)
+      expect(refund.lastUpdatedLabel).toBe(language === 'ar' ? 'ديسمبر 2026' : 'December 2026')
+      const text = fullText(refund)
+      expect(text).toContain('$10')
+      expect(text).toContain('$12')
+      expect(text).toContain('25')
+      expect(text).toContain('50')
+      expect(text).toContain('14')
+      expect(text).toContain(language === 'ar' ? 'لا يتم تحصيل' : 'No payments are currently collected')
+      expect(text).toContain(language === 'ar' ? 'خلال 14 يوماً' : 'within 14 days')
+      expect(text).toContain(language === 'ar' ? '5–10' : '5–10')
+      expect(text.toLowerCase()).not.toContain('academy')
+      expect(refund.sections.find((section) => section.id === 'request-a-refund')?.refundContact).toBe(true)
+      expect(LEGAL_DOCUMENTS[language].terms.sections.find((section) => section.id === 'refund-policy')?.refundLink).toBe(true)
     }
   })
 
@@ -341,7 +369,7 @@ describe('bilingual legal content', () => {
     expect(copy).not.toMatch(/\d{3,}/)
 
     // Only the documented product numbers may appear in the copy.
-    const allowedNumbers = new Set(['2', '3', '5', '7', '11', '16', '24'])
+    const allowedNumbers = new Set(['2', '3', '5', '7', '10', '11', '12', '14', '16', '24', '25', '50'])
     for (const match of copy.matchAll(/\d+/g)) {
       expect(allowedNumbers.has(match[0]), `unexpected number "${match[0]}"`).toBe(true)
     }

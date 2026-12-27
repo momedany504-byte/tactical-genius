@@ -15,6 +15,7 @@ import type { DrillCardFields } from '@/services/export/drillCard'
 import { captureStudioSnapshot, exportStudioPng } from '@/services/export/png'
 import { useLanguage } from '@/services/localization'
 import { useStudioStore } from '@/store'
+import { useProjectFileTransfer } from '@/features/project-files/useProjectFileTransfer'
 
 type DrillExportFormat = 'pdf' | 'png'
 
@@ -27,6 +28,7 @@ export function StudioExportMenu() {
   const [busyPng, setBusyPng] = useState(false)
   const [error, setError] = useState('')
   const [drillOpen, setDrillOpen] = useState(false)
+  const projectFile = useProjectFileTransfer()
 
   const exportPng = async () => {
     if (busyPng) return
@@ -53,7 +55,22 @@ export function StudioExportMenu() {
       <FileText className="size-3.5" aria-hidden="true" />
       {t('Drill Card')}
     </Button>
+    <details className="relative" data-export-project-file="">
+      <summary className="inline-flex h-8 cursor-pointer list-none items-center rounded-lg border border-line bg-canvas/40 px-2.5 text-[11px] font-semibold text-ink-muted hover:text-ink">
+        {t('Project File')}
+      </summary>
+      <div className="absolute end-0 top-9 z-30 grid min-w-48 gap-1 rounded-xl border border-line bg-surface p-2 shadow-panel">
+        <Button size="sm" variant="secondary" onClick={projectFile.exportProject} data-export-project-json="">
+          <Download className="size-3.5" aria-hidden="true" />{t('Export Project (.json)')}
+        </Button>
+        <Button size="sm" variant="secondary" onClick={projectFile.openImport} disabled={projectFile.busy} data-import-project-json="">
+          {t('Import Project (.json)')}
+        </Button>
+        {projectFile.input}
+      </div>
+    </details>
     {error ? <p role="alert" className="text-[10.5px] text-red-300">{error}</p> : null}
+    {projectFile.message ? <p role={projectFile.message.tone === 'error' ? 'alert' : 'status'} className={projectFile.message.tone === 'error' ? 'text-[10.5px] text-red-300' : 'text-[10.5px] text-turf-200'}>{projectFile.message.text}</p> : null}
     {drillOpen ? <DrillCardDialog language={language} onClose={() => setDrillOpen(false)} /> : null}
   </div>
 }

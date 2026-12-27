@@ -6,6 +6,8 @@ import type { SyncDecision, WorkspaceBundle } from './bundle'
 import { preserveCopy, readJournal, writeJournal } from './journal'
 import type { SyncJournal } from './journal'
 import { getLocalScopeKey, scopeForUserId } from '@/services/persistence/scope'
+import { mergeProjectData } from '@/services/persistence/mergeProject'
+import { ensureAdminAccess } from '@/services/auth/capabilities'
 
 export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'offline' | 'conflict' | 'error'
 export type WorkspaceSwitchBlockCode = 'conflict' | 'error' | 'offline' | 'timeout' | 'unsynced' | 'unavailable'
@@ -45,6 +47,16 @@ let rerun = false
 let resuming: Promise<void> | null = null
 let switching: Promise<void> | null = null
 function publish(patch: Partial<SyncSnapshot>) { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener() }
+function mergeWorkspaceBundles(local: WorkspaceBundle, remote: WorkspaceBundle): WorkspaceBundle {
+  const data = mergeProjectData(remote.project.data, local.project.data, { boardSuffix: ' (Device)' })
+  const simulations: unknown[] = [...remote.simulations]
+  const seen = new Set(simulations.map((record) => String((record as { id?: unknown }).id ?? '')))
+  for (const record of local.simulations) {
+    const id = String((record as { id?: unknown }).id ?? '')
+    if (!seen.has(id)) { simulations.push(record); seen.add(id) }
+  }
+  return { schemaVersion: 1, project: { schemaVersion: 1, savedAt: new Date().toISOString(), data }, simulations }
+}
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message.trim() ? error.message : fallback
 }
@@ -106,6 +118,10 @@ export async function waitForActiveWorkspaceWrite(): Promise<void> {
 /** Finish any queued cloud write before sign-out; the device copy is saved separately first. */
 export async function flushWorkspaceSync(): Promise<'synced' | 'local-only' | 'pending'> {
   if (timer) { clearTimeout(timer); timer = null }
+  if (!(await ensureAdminAccess())) {
+    await waitForActiveWorkspaceWrite()
+    return 'local-only'
+  }
   const scope = scopeKey
   const userId = readCloudSession()?.user.id
   if (!snapshot.workspaceId || !cloudConfigured() || !adapter) {
@@ -269,6 +285,7 @@ export async function selectCloudWorkspace(workspaceId: string, options: SelectC
   const task = (async () => {
     if (previous) { try { await previous } catch { /* The next switch starts from the previous attempt's settled state. */ } }
     if (scopeAtRequest !== null && scopeKey !== scopeAtRequest) return
+    if (!(await ensureAdminAccess())) return
     await openWorkspace(workspaceId, options)
   })()
   switching = task
@@ -320,6 +337,10 @@ function sameBinding(current: SyncJournal['binding'], persisted: SyncJournal['bi
 }
 export async function refreshWorkspace(options: { discardLeavingLocal?: boolean } = {}): Promise<void> {
   if (running) { rerun = true; return running }
+  if (!(await ensureAdminAccess())) {
+    if (snapshot.workspaceId) stopCloudSync()
+    return
+  }
   const userId = readCloudSession()?.user.id
   const workspaceId = snapshot.workspaceId
   const scope = scopeKey
@@ -352,12 +373,23 @@ export async function refreshWorkspace(options: { discardLeavingLocal?: boolean 
     // workspace without a review: load its cloud copy, or seed it when empty.
     const leavingClean = Boolean(previousBinding && (options.discardLeavingLocal || sameBundle(local, previousBinding.base)))
     let decision: SyncDecision
+    let firstSyncMerge: WorkspaceBundle | null = null
     if (!established && leavingClean) {
       // A clean cache of the workspace being left (or a cache the coach
       // explicitly chose to discard) adopts the target workspace without a
       // review: load its cloud copy, or seed it when empty. This also applies
       // to older legacy rows so switching never depends on the row's shape.
       decision = !remote ? 'push' : sameBundle(local, remote) ? 'equal' : 'pull'
+    } else if (!established) {
+      // First sync from this device: never silently replace either copy when
+      // both sides contain real coaching work — union them instead.
+      if (!remote || !hasCoachingData(remote)) decision = 'push'
+      else if (!hasCoachingData(local)) decision = 'pull'
+      else if (sameBundle(local, remote)) decision = 'equal'
+      else {
+        firstSyncMerge = mergeWorkspaceBundles(local, remote)
+        decision = sameBundle(firstSyncMerge, local) ? 'push' : sameBundle(firstSyncMerge, remote) ? 'pull' : 'merge'
+      }
     } else if (cloud?.legacy) {
       // Legacy rows are migrated to the snapshot table on pull; only ask when
       // both sides actually hold different coaching work.
@@ -380,6 +412,13 @@ export async function refreshWorkspace(options: { discardLeavingLocal?: boolean 
         : cloud!.revision
       if (!stillCurrent(userId, workspaceId, generation)) return
       await installBundle(remote!, local, userId, workspaceId, revision, scope, generation)
+    } else if (decision === 'merge') {
+      const merged = firstSyncMerge ?? mergeWorkspaceBundles(local, remote!)
+      if (remote) await preserveCopy('Shared copy before first-sync merge', remote, scope)
+      if (!stillCurrent(userId, workspaceId, generation)) return
+      const revision = await migrateProject(merged.project, workspaceId, cloud?.revision, merged.simulations, userId)
+      if (!stillCurrent(userId, workspaceId, generation)) return
+      await installBundle(merged, local, userId, workspaceId, revision, scope, generation)
     } else await remember(local, userId, workspaceId, cloud!.revision, scope)
     if (!stillCurrent(userId, workspaceId, generation)) return
     const current = await currentAdapter.read()
@@ -503,6 +542,7 @@ export async function recoverInterruptedInstall(choice: 'before' | 'target') {
 /** After an explicit legacy import, drop any stale cloud base so the next sync always asks the coach to compare copies. */
 export async function reviewLocalReplacement(): Promise<void> {
   if (!initialized || !scopeKey) return
+  if (!(await ensureAdminAccess())) return
   const scope = scopeKey
   const userId = readCloudSession()?.user.id
   if (!userId || !isActiveScope(scope, userId)) return
@@ -519,6 +559,10 @@ export async function reviewLocalReplacement(): Promise<void> {
 }
 async function performResume(): Promise<void> {
   if (!initialized || !scopeKey) return
+  if (!(await ensureAdminAccess())) {
+    if (snapshot.workspaceId) stopCloudSync()
+    return
+  }
   const scope = scopeKey
   const userId = readCloudSession()?.user.id
   if (!userId || !isActiveScope(scope, userId)) {

@@ -4,6 +4,7 @@ import { isAnalysisJobStatus } from '@/domain'
 import type { AnalysisJobStatus, AnalysisQueueRow } from '@/domain'
 import { activeSession, readCloudSession } from '@/services/cloud/client'
 import { getCloudConfig } from '@/services/cloud/config'
+import { analysisEndpoint } from './client'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -40,7 +41,28 @@ export function canUseAnalysisRealtime(): boolean {
  */
 export async function fetchAnalysisJob(jobId: string, signal?: AbortSignal): Promise<AnalysisQueueRow | null> {
   const config = getCloudConfig()
-  if (!config || !readCloudSession()?.access_token) return null
+  if (!readCloudSession()?.access_token) {
+    // Guests poll the same server endpoint that issued their signed device
+    // cookie. No account, no Realtime channel and no provider call is involved.
+    let response: Response
+    try {
+      response = await fetch(`${analysisEndpoint()}?job_id=${encodeURIComponent(jobId)}`, {
+        headers: { accept: 'application/json' },
+        cache: 'no-store',
+        credentials: 'include',
+        referrerPolicy: 'no-referrer',
+        signal,
+      })
+    } catch {
+      throw new Error('The analysis status could not be read.')
+    }
+    if (response.status === 404) return null
+    if (!response.ok) throw new Error('The analysis status could not be read.')
+    let body: unknown
+    try { body = await response.json() } catch { return null }
+    return isRecord(body) ? parseAnalysisQueueRow(body.row) : null
+  }
+  if (!config) return null
   try {
     await activeSession()
   } catch {
@@ -203,21 +225,23 @@ export function watchAnalysisJob(jobId: string, handlers: AnalysisJobWatchHandle
     }
   }
 
-  try {
-    unsubscribeRealtime = subscribeToAnalysisJob(jobId, {
-      onRow: handleRow,
-      onError: handlers.onError,
-      onSubscribed: () => {
-        if (disposed) return
-        handlers.onSubscribed?.()
-        // Catch anything that finished between enqueue and the socket opening.
-        void poll()
-      },
-    })
-  } catch {
-    // A Realtime setup failure must never block the polling fallback.
-    unsubscribeRealtime = null
-    handlers.onError?.('Live analysis updates were unavailable; checking for the completed result instead.')
+  if (readCloudSession()?.access_token) {
+    try {
+      unsubscribeRealtime = subscribeToAnalysisJob(jobId, {
+        onRow: handleRow,
+        onError: handlers.onError,
+        onSubscribed: () => {
+          if (disposed) return
+          handlers.onSubscribed?.()
+          // Catch anything that finished between enqueue and the socket opening.
+          void poll()
+        },
+      })
+    } catch {
+      // A Realtime setup failure must never block the polling fallback.
+      unsubscribeRealtime = null
+      handlers.onError?.('Live analysis updates were unavailable; checking for the completed result instead.')
+    }
   }
   if (disposed) {
     const unsubscribe = unsubscribeRealtime

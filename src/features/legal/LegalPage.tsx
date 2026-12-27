@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, ChevronDown, Hash, ListTree, Mail, MessageCircle } from 'lucide-react'
 import { BrandMark } from '@/components/brand/BrandMark'
 import { SiteFooter } from '@/components/layout/SiteFooter'
-import { getContactLinks } from '@/config/socialLinks'
+import { CONTACT_INFO, getContactLinks } from '@/config/socialLinks'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { trackEvent } from '@/lib/analytics'
 import { setLanguage, useLanguage } from '@/services/localization'
@@ -79,6 +79,24 @@ function ContactChannels() {
   )
 }
 
+function RefundContactLine() {
+  const { t } = useLanguage()
+  const email = CONTACT_INFO.email.trim()
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return (
+      <p className="mt-4 rounded-xl border border-line bg-surface/50 px-4 py-3 text-[12px] leading-5 text-ink-muted">
+        {t('Refund requests:')}{' '}
+        <a href={`mailto:${email}`} className="font-semibold text-turf-200 hover:text-turf-100"><bdi>{email}</bdi></a>
+      </p>
+    )
+  }
+  return (
+    <p data-support-email-placeholder="" className="mt-4 rounded-xl border border-gold-300/30 bg-gold-300/[0.05] px-4 py-3 text-[12px] leading-5 text-gold-100">
+      {t('[Support email placeholder — add the official support email before launch]')}
+    </p>
+  )
+}
+
 /**
  * Standalone enterprise legal page (/privacy or /terms). It lives outside the
  * workspace shell and the landing gate: any visitor can open it directly, it
@@ -89,9 +107,8 @@ export function LegalPage({ document: documentId }: { document: LegalDocumentId 
   const { language, t } = useLanguage()
   const location = useLocation()
   const legalDocument = LEGAL_DOCUMENTS[language][documentId]
-  const otherId: LegalDocumentId = documentId === 'privacy' ? 'terms' : 'privacy'
-  const otherDocument = LEGAL_DOCUMENTS[language][otherId]
-  useDocumentTitle(t(documentId === 'privacy' ? 'Privacy Policy' : 'Terms of Service'))
+  const otherDocuments = (['privacy', 'terms', 'refund'] as const).filter((id) => id !== documentId)
+  useDocumentTitle(legalDocument.title)
 
   // Direct loads and in-page jumps should land on the referenced section; a
   // plain document navigation starts at the top of the new legal document.
@@ -176,15 +193,17 @@ export function LegalPage({ document: documentId }: { document: LegalDocumentId 
               <CalendarDays className="size-3.5 shrink-0 text-turf-300" strokeWidth={1.8} aria-hidden="true" />
               <span>{t('Last updated')}</span>
               <time dateTime={legalDocument.lastUpdated} className="font-medium text-ink-muted">
-                {formatLastUpdated(legalDocument.lastUpdated, language)}
+                {legalDocument.lastUpdatedLabel ?? formatLastUpdated(legalDocument.lastUpdated, language)}
               </time>
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/60 px-3 py-1.5">
-              <span>{t('Also available')}</span>
-              <Link to={`/${otherId}`} className="font-semibold text-turf-200 hover:text-turf-100">
-                {otherDocument.title}
-              </Link>
-            </span>
+            {otherDocuments.map((otherId) => (
+              <span key={otherId} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/60 px-3 py-1.5">
+                <span>{t('Also available')}</span>
+                <Link to={`/${otherId}`} className="font-semibold text-turf-200 hover:text-turf-100">
+                  {LEGAL_DOCUMENTS[language][otherId].title}
+                </Link>
+              </span>
+            ))}
           </div>
         </div>
 
@@ -268,6 +287,15 @@ export function LegalPage({ document: documentId }: { document: LegalDocumentId 
                     {paragraph}
                   </p>
                 ))}
+
+                {section.refundLink ? (
+                  <p className="mt-3 text-[13.5px] leading-7 text-ink-muted">
+                    <Link to="/refund" className="font-semibold text-turf-200 underline decoration-line underline-offset-2 hover:text-turf-100">
+                      {t('Read the Refund & Cancellation Policy')}
+                    </Link>
+                  </p>
+                ) : null}
+                {section.refundContact ? <RefundContactLine /> : null}
 
                 {section.contact ? <ContactChannels /> : null}
               </section>

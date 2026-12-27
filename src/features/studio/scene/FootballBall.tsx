@@ -52,7 +52,7 @@ const DEFAULT_BALL_ROTATION: readonly [number, number, number] = [0.22, 0.55, 0.
 
 /**
  * The shared realistic football used by Tactical Studio, Match Simulator,
- * Performance Analysis and the Live Lecture studio: a procedural 32-panel
+ * Performance Analysis and Studio exports: a procedural 32-panel
  * leather texture set over a high-segment sphere plus a filled, soft radial
  * contact shadow. The shadow grows and fades with `elevation`, and `roll`
  * spins the sphere around its ground travel axis, so the same ball works for

@@ -1,6 +1,9 @@
 import { useEffect } from 'react'
 import { useStudioStore } from '@/store'
 import { EDITOR_TOOLS } from './editorTools'
+import { canUseProFeature } from '@/config/entitlements'
+import { getCapabilitiesSnapshot } from '@/services/auth/capabilities'
+import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 
 export function useEditorKeyboard() {
   useEffect(() => {
@@ -21,10 +24,18 @@ export function useEditorKeyboard() {
       if (key === 'delete' || key === 'backspace') {
         if (state.selectedDrawingId) { event.preventDefault(); state.deleteSelectedDrawing() }
         else if (state.selectedEquipmentId) { event.preventDefault(); state.deleteEquipment() }
+        else if (state.selectedLayerId) { event.preventDefault(); state.deleteSelectedLayer() }
         return
       }
       const tool = EDITOR_TOOLS.find((item) => item.key.toLowerCase() === key)
-      if (tool) { event.preventDefault(); state.setEditorTool(tool.id) }
+      if (tool) {
+        event.preventDefault()
+        if (tool.pro && !canUseProFeature('pressing_tools', { isAdmin: getCapabilitiesSnapshot().isAdmin })) {
+          openEarlyAccess('pro_feature')
+          return
+        }
+        state.setEditorTool(tool.id)
+      }
     }
     window.addEventListener('keydown', handleKey)
     return () => {

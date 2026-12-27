@@ -1,17 +1,11 @@
-import { roomIdFromInput } from '@/features/live-lecture/protocol'
-
 /**
- * Query keys that identify an incoming deep / invite link. They must always
- * bypass the marketing landing page, even for anonymous visitors.
+ * Root-level deep-link normalisation.
+ *
+ * Tactical Genius is local-first: every ordinary visit to `/` opens the local
+ * Dashboard directly, with no landing gate, login redirect or onboarding step.
+ * Only links that explicitly target an in-app screen are normalised here.
  */
-export const DEEP_LINK_QUERY_KEYS = ['live', 'room', 'code', 'invite', 'tactic', 'share'] as const
-
-export interface RootRouteState {
-  pathname: string
-  search?: string
-  signedIn: boolean
-  standalone: boolean
-}
+export const DEEP_LINK_QUERY_KEYS = ['invite', 'tactic', 'share'] as const
 
 /** True when the URL carries a link that belongs to a specific in-app screen. */
 export function hasDeepLinkParams(search: string): boolean {
@@ -21,49 +15,23 @@ export function hasDeepLinkParams(search: string): boolean {
 
 /**
  * Normalises a shared link that landed on the site root into the screen it
- * targets. Returns `null` when the root URL is ordinary marketing traffic.
+ * targets. Returns `null` for ordinary root traffic, which opens the Dashboard.
  *
- * - `?live=` / `?room=` / `?code=`  -> the Live Lecture room
- * - `?invite=`                      -> the workspace invitation acceptance
- * - `?tactic=` / `?share=`          -> the Tactical Studio, query intact
+ * - `?invite=`    -> the workspace invitation acceptance
+ * - `?tactic=` or `?share=` -> the Tactical Studio, query intact
  */
 export function resolveRootDeepLink(search: string, hash = ''): string | null {
   const params = new URLSearchParams(search)
-
-  const rawRoom = params.get('live') ?? params.get('room') ?? params.get('code')
-  if (rawRoom !== null) {
-    const room = roomIdFromInput(rawRoom)
-    return room ? `/live-lecture?live=${encodeURIComponent(room)}` : '/live-lecture'
-  }
-
   const invite = params.get('invite')
   if (invite) return `/workspace?invite=${encodeURIComponent(invite)}`
-
   if (params.has('tactic') || params.has('share')) return `/studio${search}${hash}`
-
   return null
 }
 
-/** The dedicated legal pages always stand alone and never pass through the landing gate. */
+/** Dedicated legal pages that stand alone outside the workspace shell. */
 export function isLegalPath(pathname: string): boolean {
-  return pathname === '/privacy' || pathname === '/terms'
+  return pathname === '/privacy' || pathname === '/terms' || pathname === '/refund'
 }
 
-/**
- * Smart landing bypass:
- * - signed-in users go straight to the workspace dashboard
- * - installed (standalone / window-controls-overlay) apps skip marketing too
- * - deep/invite links and every non-root route (studio, live lecture,
- *   workspace invitation, /privacy, /terms …) are never blocked
- * - only anonymous, non-installed visitors at a clean `/` see the landing page
- */
-export function shouldShowLandingPage(state: RootRouteState): boolean {
-  const pathname = state.pathname || '/'
-  if (pathname !== '/') return false
-  if (state.signedIn || state.standalone) return false
-  if (isLegalPath(pathname)) return false
-  const search = state.search ?? ''
-  if (hasDeepLinkParams(search)) return false
-  if (resolveRootDeepLink(search)) return false
-  return true
-}
+/** The marketing page lives at /welcome and never gates the workspace root. */
+export const LANDING_PATH = '/welcome'

@@ -49,6 +49,8 @@ import {
   importLegacyLocalData,
   type LegacyLocalData,
 } from '@/services/persistence/legacy'
+import { useCapabilities } from '@/services/auth/capabilities'
+import { CLOUD_SYNC_MODE } from '@/config/features'
 
 export function WorkspacePage() {
   useDocumentTitle('Account & workspace')
@@ -67,7 +69,7 @@ export function WorkspacePage() {
   const [inviteRole, setInviteRole] = useState<'analyst' | 'coach'>('analyst')
   const [inviteUrl, setInviteUrl] = useState<{ organizationId: string; url: string } | null>(null)
   const [memberState, setMemberState] = useState<{ organizationId: string; members: WorkspaceMember[]; invitations: WorkspaceInvitation[] } | null>(null)
-  const [mode, setMode] = useState<'sign-in' | 'sign-up'>(() => searchParams.get('mode') === 'sign-up' ? 'sign-up' : 'sign-in')
+  const [mode, setMode] = useState<'sign-in' | 'sign-up'>(() => CLOUD_SYNC_MODE !== 'admin_only' && searchParams.get('mode') === 'sign-up' ? 'sign-up' : 'sign-in')
   const [online, setOnline] = useState(() => navigator.onLine)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -79,6 +81,10 @@ export function WorkspacePage() {
   const [legacyState, setLegacyState] = useState<{ userId: string; data: LegacyLocalData | null } | null>(null)
   const userId = session?.user.id ?? null
   const signedIn = Boolean(configured && session)
+  const capabilities = useCapabilities()
+  const adminOnlyMode = CLOUD_SYNC_MODE === 'admin_only'
+  const adminSync = !adminOnlyMode || capabilities.isAdmin
+  const allowSignUp = CLOUD_SYNC_MODE !== 'admin_only'
   // State from another account is never rendered while a new account is loading.
   const organizations = userId && organizationState?.userId === userId ? organizationState.organizations : []
   const legacy = userId && legacyState?.userId === userId ? legacyState.data : null
@@ -101,7 +107,7 @@ export function WorkspacePage() {
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
   }, [])
   useEffect(() => {
-    if (!userId || !configured) return
+    if (!adminSync || !userId || !configured) return
     let current = true
     void (async () => {
       try {
@@ -116,9 +122,10 @@ export function WorkspacePage() {
       }
     })()
     return () => { current = false }
-  }, [userId, configured, reloadKey])
+  }, [userId, configured, reloadKey, adminSync])
   useEffect(() => {
     const invitationLink = readInvitationLink()
+    if (!adminSync) return
     if (!invitationLink || acceptingInvitation.current) return
     acceptingInvitation.current = true
     void (async () => {
@@ -139,7 +146,7 @@ export function WorkspacePage() {
         acceptingInvitation.current = false
       }
     })()
-  }, [userId, searchParams])
+  }, [userId, searchParams, adminSync])
   const selectedOrganization = organizations.find((organization) => organization.id === cloudSync.workspaceId && organization.kind === 'team')
   const canManageSelected = Boolean(selectedOrganization && /^(owner|admin)$/.test(selectedOrganization.role))
   useEffect(() => {
@@ -197,6 +204,67 @@ export function WorkspacePage() {
       ? 'Signed out. Your device and shared workspace copies are saved.'
       : 'Signed out. Your work is saved on this device only; it will not appear on another device until you sync a workspace.')
   })
+  // While Cross-device Sync is admin-only, everyone else gets a calm account
+  // view with no workspace lists, sync controls, errors or background pushes.
+  if (adminOnlyMode && !capabilities.isAdmin) {
+    if (session && capabilities.status !== 'verified') {
+      return (
+        <div className="mx-auto w-full max-w-[760px] px-5 py-10 sm:px-8">
+          <Card className="p-6 text-center text-[12px] text-ink-muted" data-account-checking="">
+            {t('Checking your account…')}
+          </Card>
+        </div>
+      )
+    }
+    return (
+      <div className="mx-auto w-full max-w-[760px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+        <div className="space-y-4 sm:space-y-5">
+          <PageHeader eyebrow={t('Your account')} title={t('Account')} icon={Cloud} description={t('Optional sign-in. Your coaching work stays on this device.')} />
+          <Card className="p-5 sm:p-6" data-account-local-first="">
+            {session ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="min-w-0 truncate text-[13px] text-ink"><bdi>{session.user.email ?? session.user.id}</bdi></p>
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => handleSignOut()} data-account-sign-out="">
+                    <LogOut className="size-3.5" aria-hidden="true" />{t('Sign out')}
+                  </Button>
+                </div>
+                <p className="mt-3 rounded-lg border border-line bg-canvas/50 p-3 text-[12px] leading-6 text-ink-muted" data-account-local-note="">
+                  {t('Projects stay saved on this device while cross-device sync is coming soon.')}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-[12px] leading-6 text-ink-muted">{t('Sign in with your email. No account is needed to use the Studio and save on this device.')}</p>
+                {configured ? (
+                  <AuthForm
+                    mode="sign-in"
+                    allowSignUp={false}
+                    email={email}
+                    password={password}
+                    onMode={() => setMode('sign-in')}
+                    onEmail={setEmail}
+                    onPassword={setPassword}
+                    onSubmit={() => {
+                      if (mode !== 'sign-in') setMode('sign-in')
+                      void run(async () => {
+                        const next = await signIn(email, password)
+                        if (next) setMessage('Signed in.')
+                      })
+                    }}
+                    busy={busy}
+                  />
+                ) : (
+                  <p className="mt-3 text-[12px] text-ink-muted">{t('Sign-in is not available right now. You can keep working on this device.')}</p>
+                )}
+              </>
+            )}
+            {message ? <p role="status" aria-live="polite" className="mt-3 rounded-lg border border-line bg-canvas/50 p-3 text-[11px] leading-5 text-ink-muted">{t(message)}</p> : null}
+          </Card>
+        </div>
+      </div>
+    )
+  }
   const authenticate = () => void run(async () => {
     const next = mode === 'sign-in' ? await signIn(email, password) : await signUp(email, password)
     if (next) setMessage(mode === 'sign-in' ? 'Signed in. Loading your private workspace and local data…' : 'Account created and signed in. Loading your private workspace…')
@@ -262,7 +330,7 @@ export function WorkspacePage() {
           ) : configured ? (
             <>
               <p className="mt-3 text-[12px] text-ink-muted">{t('Sign in to sync across your devices.')}</p>
-              <AuthForm mode={mode} email={email} password={password} onMode={setMode} onEmail={setEmail} onPassword={setPassword} onSubmit={authenticate} busy={busy} />
+              <AuthForm mode={mode} allowSignUp={allowSignUp} email={email} password={password} onMode={setMode} onEmail={setEmail} onPassword={setPassword} onSubmit={authenticate} busy={busy} />
             </>
           ) : (
             <p className="mt-3 text-[12px] leading-5 text-ink-muted">{t('Cloud sync is not configured. Work stays on this device.')}</p>
@@ -504,14 +572,14 @@ export function WorkspacePage() {
   )
 }
 
-function AuthForm({ mode, email, password, onMode, onEmail, onPassword, onSubmit, busy }: { mode: 'sign-in' | 'sign-up'; email: string; password: string; onMode: (mode: 'sign-in' | 'sign-up') => void; onEmail: (value: string) => void; onPassword: (value: string) => void; onSubmit: () => void; busy: boolean }) {
+function AuthForm({ mode, email, password, onMode, onEmail, onPassword, onSubmit, busy, allowSignUp = true }: { mode: 'sign-in' | 'sign-up'; email: string; password: string; onMode: (mode: 'sign-in' | 'sign-up') => void; onEmail: (value: string) => void; onPassword: (value: string) => void; onSubmit: () => void; busy: boolean; allowSignUp?: boolean }) {
   return (
     <div className="mt-4 space-y-3">
       <label className="block text-[12px] font-semibold text-ink-muted">Email<input autoComplete="email" className="mt-1.5 h-10 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" type="email" value={email} onChange={(event) => onEmail(event.target.value)} /></label>
       <label className="block text-[12px] font-semibold text-ink-muted">Password<input autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'} className="mt-1.5 h-10 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" type="password" value={password} onChange={(event) => onPassword(event.target.value)} /></label>
       <div className="flex flex-wrap gap-2">
         <Button onClick={onSubmit} disabled={busy || !email.trim() || password.length < 8}>{mode === 'sign-in' ? 'Sign in' : 'Create account'}</Button>
-        <Button variant="ghost" onClick={() => onMode(mode === 'sign-in' ? 'sign-up' : 'sign-in')}>{mode === 'sign-in' ? 'Create account' : 'Already have an account? Sign in'}</Button>
+        {allowSignUp ? <Button variant="ghost" onClick={() => onMode(mode === 'sign-in' ? 'sign-up' : 'sign-in')}>{mode === 'sign-in' ? 'Create account' : 'Already have an account? Sign in'}</Button> : null}
       </div>
     </div>
   )

@@ -110,6 +110,10 @@ function createBackend(options: BackendOptions = {}) {
       }
       if (method === 'POST') return new Response(null, { status: 201 })
     }
+    if (url.startsWith(`${BASE}/rest/v1/guest_analysis_usage`)) {
+      if (method === 'PATCH') return new Response(null, { status: 204 })
+      return new Response('unexpected usage request', { status: 500 })
+    }
     if (options.provider) return options.provider(url, isRecord(body) ? body : {}, headers)
     return new Response('unexpected external request', { status: 500 })
   })
@@ -202,7 +206,7 @@ describe('queue worker HTTP contract', () => {
     )
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'gemini' })
-    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
+    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('/rest/v1/analysis_queue?') && !call.url.includes('status=eq.pending'))
     expect(queueUpdate).toHaveLength(1)
     expect(queueUpdate[0]?.url).toBe(`${BASE}/rest/v1/analysis_queue?id=eq.job-1`)
     expect(queueUpdate[0]?.body).toMatchObject({
@@ -211,6 +215,10 @@ describe('queue worker HTTP contract', () => {
       provider_used: 'gemini',
       error_message: null,
     })
+    const usageUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('/rest/v1/guest_analysis_usage'))
+    expect(usageUpdate).toHaveLength(1)
+    expect(usageUpdate[0]?.body).toMatchObject({ status: 'completed' })
+    expect(usageUpdate[0]?.headers.authorization).toBe('Bearer service-secret')
   })
 
   it('returns HTTP 200 and persists failed status when every provider fails', async () => {
@@ -230,10 +238,15 @@ describe('queue worker HTTP contract', () => {
     const body = await response.json() as { processed: number; job_id: string; status: string; provider_used: null; error: string }
     expect(body).toMatchObject({ processed: 1, job_id: 'job-1', status: 'failed', provider_used: null })
     expect(body.error).toContain('All analysis providers failed.')
-    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
+    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('/rest/v1/analysis_queue?') && !call.url.includes('status=eq.pending'))
     expect(queueUpdate).toHaveLength(1)
     expect(queueUpdate[0]?.url).toBe(`${BASE}/rest/v1/analysis_queue?id=eq.job-1`)
     expect(queueUpdate[0]?.body).toMatchObject({ status: 'failed', error_message: body.error })
+    // Failed provider calls mark the usage row failed (never completed), so the
+    // guest's lifetime allowance is not consumed.
+    const usageUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('/rest/v1/guest_analysis_usage'))
+    expect(usageUpdate).toHaveLength(1)
+    expect(usageUpdate[0]?.body).toMatchObject({ status: 'failed' })
   })
 
   it('maps store errors to 502 without leaking secrets', async () => {
@@ -346,7 +359,7 @@ describe('queue worker job processing', () => {
     expect(cooldownMs).toBeLessThanOrEqual(PROVIDER_COOLDOWN_MS + 5000)
     expect(healthWrites[1]?.body).toMatchObject({ provider_name: 'groq', status: 'active', cooldown_until: null, last_error: null })
 
-    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
+    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('/rest/v1/analysis_queue?') && !call.url.includes('status=eq.pending'))
     expect(queueUpdate).toHaveLength(1)
     expect(queueUpdate[0]?.url).toBe(`${BASE}/rest/v1/analysis_queue?id=eq.job-1`)
     expect(queueUpdate[0]?.headers.prefer).toBe('return=minimal')
@@ -431,7 +444,7 @@ describe('queue worker job processing', () => {
     expect(healthWrites).toHaveLength(2)
     expect(healthWrites.every((call) => (call.body as { status?: string }).status === 'cooldown')).toBe(true)
 
-    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
+    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('/rest/v1/analysis_queue?') && !call.url.includes('status=eq.pending'))
     expect(queueUpdate).toHaveLength(1)
     expect(queueUpdate[0]?.body).toMatchObject({ status: 'failed', error_message: summary.error })
   })
@@ -505,7 +518,7 @@ describe('queue worker job processing', () => {
     expect(summary).toEqual({ processed: 1, job_id: 'job-1', status: 'deferred', provider_used: null })
     expect(callsTo(backend.calls, (call) => call.method === 'POST' && call.url.includes('/rest/v1/provider_health'))).toHaveLength(0)
     expect(callsTo(backend.calls, (call) => call.url === GEMINI_URL || call.url === GROQ_URL)).toHaveLength(0)
-    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
+    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('/rest/v1/analysis_queue?') && !call.url.includes('status=eq.pending'))
     expect(queueUpdate).toHaveLength(1)
     expect(queueUpdate[0]?.body).toMatchObject({ status: 'pending', error_message: null })
   })
@@ -518,7 +531,7 @@ describe('queue worker job processing', () => {
       processed: 1, job_id: 'job-1', status: 'failed', provider_used: null, error: 'No analysis providers are configured.',
     })
     expect(callsTo(backend.calls, (call) => call.method === 'POST' && call.url.includes('/rest/v1/provider_health'))).toHaveLength(0)
-    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
+    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('/rest/v1/analysis_queue?') && !call.url.includes('status=eq.pending'))
     expect(queueUpdate[0]?.body).toMatchObject({ status: 'failed', error_message: 'No analysis providers are configured.' })
   })
 
@@ -532,7 +545,7 @@ describe('queue worker job processing', () => {
       processed: 1, job_id: 'job-bad', status: 'failed', provider_used: null, error: 'The queued analysis payload is invalid.',
     })
     expect(callsTo(backend.calls, (call) => call.method === 'GET' && call.url.includes('/rest/v1/provider_health'))).toHaveLength(0)
-    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && !call.url.includes('status=eq.pending'))
+    const queueUpdate = callsTo(backend.calls, (call) => call.method === 'PATCH' && call.url.includes('/rest/v1/analysis_queue?') && !call.url.includes('status=eq.pending'))
     expect(queueUpdate).toHaveLength(1)
     expect(queueUpdate[0]?.url).toBe(`${BASE}/rest/v1/analysis_queue?id=eq.job-bad`)
     expect(queueUpdate[0]?.body).toMatchObject({ status: 'failed', error_message: 'The queued analysis payload is invalid.' })
@@ -553,5 +566,28 @@ describe('queue worker job processing', () => {
     )
     expect(response.status).toBe(502)
     expect(await response.json()).toEqual({ error: 'worker_failed', message: 'Queue update failed with HTTP 500.' })
+  })
+
+  it('routes admin-priority jobs to the strongest healthy provider instead of the round-robin slot', async () => {
+    const adminBackend = createBackend({
+      pending: [[defaultJobRow({ priority: 0 })]],
+      provider: () => chatResponse(),
+    })
+    const adminSummary = await processNextAnalysisJob(fullEnv(), asFetch(adminBackend), undefined, { rotationSeed: 1 })
+    expect(adminSummary).toMatchObject({ status: 'completed', provider_used: 'gemini' })
+
+    // Non-admin jobs keep the existing rotation: seed 1 starts from Groq.
+    const regularBackend = createBackend({ provider: () => chatResponse() })
+    const regularSummary = await processNextAnalysisJob(fullEnv(), asFetch(regularBackend), undefined, { rotationSeed: 1 })
+    expect(regularSummary).toMatchObject({ status: 'completed', provider_used: 'groq' })
+
+    // A cooling-down strongest provider is skipped for the next healthy one.
+    const coolingBackend = createBackend({
+      pending: [[defaultJobRow({ priority: 0 })]],
+      health: [{ provider_name: 'gemini', status: 'cooldown', cooldown_until: new Date(Date.now() + 30_000).toISOString() }],
+      provider: () => chatResponse(),
+    })
+    const coolingSummary = await processNextAnalysisJob(fullEnv(), asFetch(coolingBackend), undefined, { rotationSeed: 1 })
+    expect(coolingSummary).toMatchObject({ status: 'completed', provider_used: 'groq' })
   })
 })

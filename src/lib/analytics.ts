@@ -26,7 +26,6 @@ export const ANALYTICS_EVENTS = [
   'social_click',
   'run_simulation',
   'ai_analysis_requested',
-  'live_lecture_started',
   'export_video',
   'language_changed',
 ] as const
@@ -51,7 +50,6 @@ export interface AnalyticsEventMap {
   social_click: { platform: SocialPlatform }
   run_simulation: { surface?: string; format?: string }
   ai_analysis_requested: { language?: 'en' | 'ar'; source?: string }
-  live_lecture_started: { surface?: string; format?: string }
   export_video: { surface?: string; format?: string }
   language_changed: { language: 'en' | 'ar' }
 }

@@ -6,7 +6,7 @@ import { useLanguage } from '@/services/localization'
 import { MobileNav } from './MobileNav'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
-import { LiveLecturePage } from '@/features/live-lecture/LiveLecturePage'
+import { LocalSaveWarning } from '@/features/project-files/LocalSaveStatus'
 
 const SIDEBAR_STORAGE_KEY = 'tg:ui:sidebar-collapsed'
 
@@ -101,6 +101,7 @@ export function AppShell() {
 
       <div className="flex min-h-dvh min-w-0 flex-1 flex-col">
         <Topbar onOpenNav={openMobileNav} navOpen={mobileOpen} />
+        <LocalSaveWarning />
 
         <main
           id="main-content"
@@ -109,7 +110,6 @@ export function AppShell() {
           className="min-w-0 flex-1 scroll-mt-16 outline-none"
         >
           <Outlet />
-          <LiveLecturePage />
         </main>
 
         <footer className="border-t border-line/70 px-5 py-5 sm:px-8 lg:px-10">
@@ -123,6 +123,9 @@ export function AppShell() {
               </Link>
               <Link to="/terms" className="transition-colors hover:text-ink">
                 {t('Terms of Service')}
+              </Link>
+              <Link to="/refund" className="transition-colors hover:text-ink">
+                {t('Refund Policy')}
               </Link>
               <span className="font-mono text-[10px] uppercase tracking-[0.12em]">
                 v{BRAND.version}

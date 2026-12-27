@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/Badge'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { MATCH_FORMATS } from '@/domain'
 import type { MatchFormatId, PitchStandard } from '@/domain'
+import { LocalSaveBadge } from '@/features/project-files/LocalSaveStatus'
 
 interface StudioHeaderProps {
   format: MatchFormatId
@@ -25,6 +26,7 @@ export function StudioHeader({ format, standard }: StudioHeaderProps) {
             {standard === 'official' ? 'Official' : 'Training'}
           </Badge>
           <Badge tone="neutral">{info.venue === 'indoor' ? 'Indoor court' : 'Outdoor grass'}</Badge>
+          <LocalSaveBadge />
         </>
       }
     />

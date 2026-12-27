@@ -5,7 +5,7 @@
  *   - HTML navigations: network-first, cached `/index.html` is only an offline fallback.
  *   - Hashed JS/CSS/fonts/icons: stale-while-revalidate in a build-scoped cache.
  *   - Never handled here: /api/*, Supabase auth/rest/realtime/storage/functions,
- *     any cross-origin request (Jitsi, Google Analytics/GTM, Supabase), any
+ *     any cross-origin request (analytics, sign-in services), any
  *     authorized request, or requests with Range headers. Those always go to
  *     the network and are never stored by this worker.
  *   - A new worker waits (no automatic skipWaiting) until the page's
@@ -133,7 +133,7 @@ self.addEventListener('fetch', (event) => {
   } catch {
     return
   }
-  // Cross-origin traffic (Supabase, Jitsi, Google Analytics/GTM, fonts CDNs) is left completely alone.
+  // Cross-origin traffic (analytics, sign-in services, font CDNs) is left completely alone.
   if (url.origin !== self.location.origin) return
   if (isLiveBackend(url)) return
   if (request.headers.has('authorization') || request.headers.has('range')) return

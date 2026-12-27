@@ -33,7 +33,6 @@ import type {
   AnalysisPrinciplesTransitions,
 } from '@/domain'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
-import { readCloudSession } from '@/services/cloud/session'
 import { buildTacticalFacts } from '@/services/analysis/facts'
 import { AnalysisClientError, enqueueAnalysis } from '@/services/analysis/client'
 import { saveCachedAnalysis } from '@/services/analysis/cache'
@@ -47,12 +46,16 @@ import { computeLocalGeometricMetrics } from '@/services/analysis/metrics'
 import type { LocalGeometricMetrics, TeamGeometricMetrics } from '@/services/analysis/metrics'
 import { buildAnalysisPayload, DEFAULT_ANALYSIS_MODE, linkedTeamPrinciples } from '@/services/analysis/payload'
 import { watchAnalysisJob } from '@/services/analysis/realtime'
+import { guestQuotaUsed, readGuestQuotaMirror, syncGuestQuotaFromServer, writeGuestQuotaMirror } from '@/services/analysis/quota'
 import { buildQueuedAnalysisResult } from '@/services/analysis/validation'
 import { readSimulationRunDraft } from '@/services/simulation/draftRun'
 import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
 import { useLanguage } from '@/services/localization'
 import { trackEvent } from '@/lib/analytics'
 import { selectActiveFormat, selectActiveWorkspace, useStudioStore } from '@/store'
+import { useIsAdmin } from '@/services/auth/capabilities'
+import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
+import { GUEST_ANALYSIS_LIFETIME_LIMIT } from '@/config/features'
 
 /** Localized progress stages. No queue position or job identifier is ever shown. */
 const STAGE_LABELS = [
@@ -102,8 +105,8 @@ const CLIENT_ERROR_KEYS: Record<AnalysisClientError['code'], string> = {
   'not-configured': 'Analysis is not available yet. Please check back later.',
   network: 'Analysis is not available right now. Please try again in a moment.',
   invalid: 'The analysis request could not be accepted. Please review your setup and try again.',
-  unauthorized: 'Sign in to request an analysis.',
-  'daily-limit': 'Daily analysis limit reached. Your limit resets tomorrow (UTC).',
+  unauthorized: 'Your session has expired. Sign in again.',
+  'quota-reached': "You've used your 3 free deep analyses.",
   'in-progress': 'An analysis is already pending for your account. Please wait for it to finish.',
   'rate-limit': 'Too many requests for now. Please wait a moment and try again.',
 }
@@ -144,6 +147,10 @@ export function AnalystPage() {
     setHistoryState({ key: targetKey, items: readQueuedAnalysisHistory(targetScope) })
   }, [])
   const [message, setMessage] = useState<DraftMessage>(null)
+  const isAdmin = useIsAdmin()
+  const [quotaMirror, setQuotaMirror] = useState(() => readGuestQuotaMirror())
+  const quotaUsed = guestQuotaUsed(quotaMirror)
+  const [localAnalysisOpen, setLocalAnalysisOpen] = useState(false)
 
   const facts = useMemo(() => buildTacticalFacts(workspace, squads), [workspace, squads])
   // Instant local geometric read: pure synchronous arithmetic, no network or AI call.
@@ -154,8 +161,26 @@ export function AnalystPage() {
   const assigned = assignedHome + assignedAway
   const hasInput = assigned > 0
   const busy = submitting || activeJob !== null
-  const signedIn = Boolean(readCloudSession())
   const simulationDraft = useMemo(() => readSimulationRunDraft(scope.key, format), [scope.key, format])
+
+  // Refresh the mirrored lifetime allowance from the server. This never queues
+  // a job or calls an AI provider; the server remains the source of truth.
+  useEffect(() => {
+    let active = true
+    void syncGuestQuotaFromServer({ isAdmin }).then((mirror) => { if (active) setQuotaMirror(mirror) })
+    return () => { active = false }
+  }, [isAdmin, scopeKey])
+
+  useEffect(() => {
+    const showLocalCheck = () => {
+      setLocalAnalysisOpen(true)
+      if (typeof document !== 'undefined') {
+        requestAnimationFrame(() => document.getElementById('local-engineering-analysis')?.scrollIntoView({ block: 'start' }))
+      }
+    }
+    window.addEventListener('tg:local-shape-check', showLocalCheck)
+    return () => window.removeEventListener('tg:local-shape-check', showLocalCheck)
+  }, [])
 
   // Advance the localized progress stages smoothly while the queued job runs.
   useEffect(() => {
@@ -190,8 +215,10 @@ export function AnalystPage() {
     setActiveJob(null)
     setSubmitting(false)
     setStage(1)
-    setMessage({ key: 'Analysis could not be completed. Please try again.' })
-  }, [])
+    setMessage({ key: 'The deep analysis could not be completed. Your free local shape check is ready below.' })
+    setLocalAnalysisOpen(true)
+    void syncGuestQuotaFromServer({ isAdmin }).then(setQuotaMirror)
+  }, [isAdmin])
 
   // Watch this specific job row with both Supabase Realtime and an immediate
   // 2.5 s polling fallback. The watcher clears polling and removes the channel
@@ -221,6 +248,10 @@ export function AnalystPage() {
 
   const runAnalysis = async () => {
     if (busy || !hasInput) return
+    if (!isAdmin && quotaMirror.remaining === 0) {
+      openEarlyAccess('quota_reached')
+      return
+    }
     setSubmitting(true)
     setMessage(null)
     setDisplayed(null)
@@ -246,6 +277,10 @@ export function AnalystPage() {
       })
       const payloadHash = await hashAnalysisPayload(payload)
       const receipt = await enqueueAnalysis(payload)
+      if (typeof receipt.remaining_guest === 'number') {
+        writeGuestQuotaMirror(receipt.remaining_guest)
+        setQuotaMirror({ remaining: receipt.remaining_guest, limit: GUEST_ANALYSIS_LIFETIME_LIMIT })
+      }
       if (receipt.cached_record) {
         const record = receipt.cached_record
         setDisplayed({ record, language })
@@ -263,7 +298,11 @@ export function AnalystPage() {
     } catch (error) {
       setStage(1)
       if (error instanceof AnalysisClientError) {
-        if ((error.code === 'daily-limit' || error.code === 'in-progress') && error.message) {
+        if (error.code === 'quota-reached') {
+          writeGuestQuotaMirror(0)
+          setQuotaMirror({ remaining: 0, limit: GUEST_ANALYSIS_LIFETIME_LIMIT })
+          openEarlyAccess('quota_reached')
+        } else if ((error.code === 'in-progress' || error.code === 'rate-limit') && error.message) {
           setMessage({ text: error.message })
         } else {
           setMessage({ key: CLIENT_ERROR_KEYS[error.code] })
@@ -299,7 +338,7 @@ export function AnalystPage() {
         />
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
           <div className="min-w-0 space-y-4">
-            <InstantGeometricMetrics metrics={metrics} />
+            <InstantGeometricMetrics metrics={metrics} highlighted={localAnalysisOpen} />
             {busy ? <OperationsProgress stage={activeJob ? stage : 1} /> : null}
             {displayed ? <ResultView key={displayed.record.analysisId} record={displayed.record} language={displayed.language} /> : null}
           </div>
@@ -347,9 +386,10 @@ export function AnalystPage() {
                 <Link to="/squads" className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-turf-200 hover:text-turf-100">
                   <Settings2 className="size-3.5" />{t('Edit team principles in squad settings')}
                 </Link>
-                {!signedIn ? (
-                  <p className="rounded-lg border border-gold-300/25 bg-gold-300/[0.06] p-3 text-[11px] leading-5 text-gold-200">
-                    {t('Sign in to request an analysis.')}
+                {!isAdmin && quotaUsed !== null ? (
+                  <p data-analysis-quota-mirror="" className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11px] text-ink-muted">
+                    <span>{t('Free deep analyses used')}</span>
+                    <span className="font-mono font-semibold text-ink">{quotaUsed} / {GUEST_ANALYSIS_LIFETIME_LIMIT}</span>
                   </p>
                 ) : null}
                 <Button className="w-full" onClick={() => void runAnalysis()} disabled={busy || !hasInput}>
@@ -360,6 +400,22 @@ export function AnalystPage() {
                     </span>
                   ) : t('Analyse my setup')}
                 </Button>
+                <Button
+                  className="w-full"
+                  variant="secondary"
+                  onClick={() => {
+                    setLocalAnalysisOpen(true)
+                    document.getElementById('local-engineering-analysis')?.scrollIntoView({ block: 'start' })
+                  }}
+                  disabled={!hasInput}
+                  data-run-local-shape-check=""
+                >
+                  <Ruler className="size-4" aria-hidden="true" />
+                  {t('Run free shape check')}
+                </Button>
+                <p className="text-[10.5px] leading-4 text-ink-subtle">
+                  {t('Local shape check runs in your browser, is always free and never uses your deep analyses.')}
+                </p>
                 {!hasInput ? (
                   <p className="text-[11px] leading-4 text-gold-200">{t('Add at least one player to your lineup before asking for analysis.')}</p>
                 ) : null}
@@ -415,6 +471,13 @@ function TeamMetricsBlock({ team }: { team: TeamGeometricMetrics }) {
         <MetricStat label="Team depth" value={`${team.depthMeters} m`} />
         <MetricStat label="Line spacing" value={team.lineSpacingMeters === null ? '—' : `${team.lineSpacingMeters} m`} />
         <MetricStat label="Average depth" value={`${team.averageDepthMeters} m`} />
+        <MetricStat label="Left / right balance" value={`${team.leftRightBalance.left} · ${team.leftRightBalance.right} (${team.leftRightBalance.balance > 0 ? '+' : ''}${team.leftRightBalance.balance})`} />
+        <MetricStat label="Compactness" value={team.compactnessMeters === null ? '—' : `${team.compactnessMeters} m`} />
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2" data-team-thirds={team.side}>
+        <MetricStat label="Defensive third" value={String(team.thirds.defensive)} />
+        <MetricStat label="Middle third" value={String(team.thirds.middle)} />
+        <MetricStat label="Attacking third" value={String(team.thirds.attacking)} />
       </div>
       <div className="mt-3">
         <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle">{t('Formation lines')}</p>
@@ -435,20 +498,37 @@ function TeamMetricsBlock({ team }: { team: TeamGeometricMetrics }) {
   )
 }
 
-function InstantGeometricMetrics({ metrics }: { metrics: LocalGeometricMetrics }) {
+function InstantGeometricMetrics({ metrics, highlighted = false }: { metrics: LocalGeometricMetrics; highlighted?: boolean }) {
   const { t } = useLanguage()
   return (
-    <Card className="p-5 sm:p-6" data-local-metrics="">
+    <Card className="p-5 sm:p-6" data-local-metrics="" data-local-engineering-analysis="" data-local-engineering-active={highlighted ? 'true' : 'false'}>
+      <div id="local-engineering-analysis" className="scroll-mt-24">
       <SectionHeader
-        eyebrow="Local geometry"
-        title="Instant geometric read"
+        eyebrow="Free · unlimited"
+        title="Local Engineering Analysis"
         headingLevel="h2"
-        description="Computed instantly in your browser from the assigned players, measured in metres."
-        actions={<Badge tone="turf" icon={Gauge}>{t('Instant')}</Badge>}
+        description="Computed instantly in your browser from the assigned players — no account and no deep analysis needed. Line spacing, left/right balance, numerical superiority per third and compactness are measured in metres."
+        actions={<Badge tone="turf" icon={Gauge}>{t('Free · unlimited')}</Badge>}
       />
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
         <TeamMetricsBlock team={metrics.home} />
         <TeamMetricsBlock team={metrics.away} />
+      </div>
+      <div className="mt-4 grid gap-2 sm:grid-cols-3" data-numerical-superiority="">
+        {(['defensive', 'middle', 'attacking'] as const).map((third) => {
+          const value = metrics.numericalSuperiority[third]
+          return (
+            <div key={third} className="rounded-lg border border-line/70 bg-surface/50 px-2.5 py-2">
+              <p className="text-[10px] text-ink-subtle">{t(third === 'defensive' ? 'Defensive third' : third === 'middle' ? 'Middle third' : 'Attacking third')}</p>
+              <p className="mt-0.5 font-mono text-[12px] text-ink">
+                {t('Numerical superiority')}: {value > 0 ? '+' : ''}{value}
+              </p>
+              <p className="text-[10px] text-ink-subtle">
+                {t('Home')} {metrics.home.thirds[third]} · {t('Away')} {metrics.away.thirds[third]}
+              </p>
+            </div>
+          )
+        })}
       </div>
       <div className="mt-4 flex flex-wrap gap-2 text-[11px] text-ink-muted">
         <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
@@ -463,6 +543,7 @@ function InstantGeometricMetrics({ metrics }: { metrics: LocalGeometricMetrics }
         <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
           {t('Pitch')}: <span className="font-mono text-ink">{metrics.pitch.lengthMeters} × {metrics.pitch.widthMeters} m</span>
         </span>
+      </div>
       </div>
     </Card>
   )

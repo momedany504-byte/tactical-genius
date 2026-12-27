@@ -103,6 +103,23 @@ export function orderedProviderRegistry<T extends { name: ProviderName }>(
   return orderProvidersForRequest(registry, nextProviderRotationSeed(now))
 }
 
+/**
+ * Admin Priority routing: try the strongest configured provider first rather
+ * than rotating. The worker still skips providers that are cooling down from a
+ * recent failure, so the healthiest available provider in this strength order
+ * receives the request. Cloudflare remains the final fallback.
+ */
+export function orderProvidersForAdmin<T extends { name: ProviderName }>(registry: readonly T[]): T[] {
+  const primary: T[] = []
+  for (const name of PRIMARY_PROVIDER_ORDER) {
+    for (const provider of registry) if (provider.name === name) primary.push(provider)
+  }
+  const primaryNames = new Set<ProviderName>(PRIMARY_PROVIDER_ORDER)
+  const fallback = registry.filter((provider) => provider.name === FINAL_FALLBACK_PROVIDER)
+  const other = registry.filter((provider) => !primaryNames.has(provider.name) && provider.name !== FINAL_FALLBACK_PROVIDER)
+  return [...primary, ...other, ...fallback]
+}
+
 export class ProviderRequestError extends Error {
   readonly provider: ProviderName
   readonly status: number | null

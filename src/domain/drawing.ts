@@ -3,7 +3,9 @@ import { pointDistance, polygonArea } from './drawingGeometry'
 import { DRAWING_KINDS, DRAWING_KIND_INFO, isZoneDrawing } from './tactics'
 import type { DrawingKind, DrawingStyle, TacticalDrawing } from './tactics'
 
-export type EditorTool = 'select' | DrawingKind
+/** Smart Pro layer tools are editor tools but commit into `tacticalLayers`, not `drawings`. */
+export type TacticalLayerTool = 'press-zone' | 'cover-shadow'
+export type EditorTool = 'select' | DrawingKind | TacticalLayerTool
 export const MAX_DRAWING_POINTS = 256
 export const MAX_ZONE_POINTS = 64
 export const MAX_DRAWINGS = 200

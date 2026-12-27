@@ -143,10 +143,6 @@ export interface AnalysisPayload {
   equipmentSummary?: AnalysisEquipmentSummary
   /** Simulation sequence summary when frames are available. */
   simulationSummary?: AnalysisSimulationSummary
-  /** Live broadcast context grants priority 1 without bypassing the daily quota. */
-  liveBroadcast?: boolean
-  /** VIP context grants priority 1 without bypassing the daily quota. */
-  vip?: boolean
   runSummary?: unknown
 }
 

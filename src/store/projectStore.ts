@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { MatchFormatId, TacticalSession } from '@/domain'
+import type { ClubBrandKit, MatchFormatId, TacticalSession } from '@/domain'
+import { isValidBrandKit } from '@/domain'
 import { createInitialStudioState, createStudioSession } from './studioState'
 import { useStudioStore } from './studioStore'
 import { emptyHistory } from './editorHistory'
@@ -13,6 +14,7 @@ import { currentLocalScope, projectDatabaseName, subscribeLocalScope, type Local
 import { initializeCloudSync, localWorkspaceChanged, resumeAccountSync, stopCloudSync } from '@/services/cloud/sync'
 import type { WorkspaceBundle } from '@/services/cloud/bundle'
 import { readValidSimulationRecords, replaceSimulationRecords } from '@/services/simulation/storage'
+import { buildSetPieceSession, getSetPieceTemplate } from './setPieceTemplates'
 
 interface ProjectState {
   ready: boolean
@@ -21,6 +23,7 @@ interface ProjectState {
   error: string | null
   rawBackup: unknown
   savedAt: string | null
+  brandKit: ClubBrandKit | null
 }
 interface ScopeRuntime {
   scope: LocalScope
@@ -35,7 +38,7 @@ interface ScopeRuntime {
   timer: ReturnType<typeof setTimeout> | null
   load: Promise<void>
 }
-export const useProjectStore = create<ProjectState>()(() => ({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null }))
+export const useProjectStore = create<ProjectState>()(() => ({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null, brandKit: null }))
 let runtime: ScopeRuntime | null = null
 let suppress = false
 let listening = false
@@ -43,18 +46,28 @@ const pendingPreservations = new Set<Promise<void>>()
 
 export function currentProject(): ProjectEnvelope {
   const state = useStudioStore.getState()
-  const studio = state.liveLectureBackup ?? state
   const sessions = useProjectStore.getState().sessions
-  const catalog = sessions.some((s) => s.id === studio.session.id) ? sessions.map((s) => s.id === studio.session.id ? studio.session : s) : [...sessions, studio.session]
-  return { schemaVersion: 1, savedAt: nowIso(), data: { activeSessionId: studio.session.id, sessions: catalog, squads: studio.squads, formations: studio.customFormations } }
+  const catalog = sessions.some((s) => s.id === state.session.id) ? sessions.map((s) => s.id === state.session.id ? state.session : s) : [...sessions, state.session]
+  const brandKit = useProjectStore.getState().brandKit
+  return {
+    schemaVersion: 1,
+    savedAt: nowIso(),
+    data: {
+      activeSessionId: state.session.id,
+      sessions: catalog,
+      squads: state.squads,
+      formations: state.customFormations,
+      ...(brandKit ? { brandKit: structuredClone(brandKit) } : {}),
+    },
+  }
 }
 function install(rt: ScopeRuntime, data: ProjectData): void {
   if (runtime !== rt) return
   const session = data.sessions.find((s) => s.id === data.activeSessionId)!
   suppress = true
   try {
-    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality, smartBallSnap: useStudioStore.getState().smartBallSnap }), session, squads: data.squads, customFormations: data.formations, history: emptyHistory(), liveLectureBackup: null })
-    useProjectStore.setState({ sessions: data.sessions })
+    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality, smartBallSnap: useStudioStore.getState().smartBallSnap }), session, squads: data.squads, customFormations: data.formations, history: emptyHistory() })
+    useProjectStore.setState({ sessions: data.sessions, brandKit: data.brandKit ? structuredClone(data.brandKit) : null })
   } finally { suppress = false }
 }
 function markChanged(rt: ScopeRuntime): void {
@@ -68,7 +81,6 @@ function markChanged(rt: ScopeRuntime): void {
 }
 function onStudioChange(next: ReturnType<typeof useStudioStore.getState>, previous: ReturnType<typeof useStudioStore.getState>): void {
   if (suppress) return
-  if (next.liveLectureBackup || previous.liveLectureBackup) return
   const rt = runtime
   if (!rt || !rt.ready || rt.disposed) return
   if (next.session === previous.session && next.squads === previous.squads && next.customFormations === previous.customFormations) return
@@ -177,8 +189,8 @@ function switchToScope(scope: LocalScope): void {
   // Replace every in-memory project/studio value immediately so the previous account is never rendered again.
   suppress = true
   try {
-    useProjectStore.setState({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null })
-    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality, smartBallSnap: useStudioStore.getState().smartBallSnap }), history: emptyHistory(), liveLectureBackup: null, liveRemoteWorkspace: null })
+    useProjectStore.setState({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null, brandKit: null })
+    useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality, smartBallSnap: useStudioStore.getState().smartBallSnap }), history: emptyHistory() })
   } finally { suppress = false }
   rt.load = loadScope(rt)
 }
@@ -310,4 +322,36 @@ export async function replaceProject(project: ProjectEnvelope): Promise<boolean>
   const rt = runtime
   if (!rt) return false
   return replaceProjectInScope(rt, project)
+}
+
+/**
+ * Local-first Club Brand Kit. No account or cloud session is required; the
+ * kit is saved inside the same project payload (and therefore inside project
+ * file exports and admin Cloud Sync workspace snapshots).
+ */
+export function saveBrandKit(kit: ClubBrandKit | null): boolean {
+  const rt = runtime
+  if (!rt || !rt.ready || rt.disposed || rt.storageBlocked) return false
+  if (kit !== null && !isValidBrandKit(kit)) return false
+  useProjectStore.setState({ brandKit: kit ? structuredClone(kit) : null })
+  markChanged(rt)
+  return true
+}
+
+/**
+ * Creates a new set-piece board from a starter template and activates it.
+ * The normal Studio then opens on a valid workspace. Free/Pro gating happens
+ * at the UI call site through the centralized entitlement helper.
+ */
+export function createProjectSessionFromTemplate(templateId: string, language: 'en' | 'ar'): string | null {
+  const rt = runtime
+  if (!rt || !rt.ready || rt.disposed) return null
+  const template = getSetPieceTemplate(templateId)
+  if (!template) return null
+  const current = currentProject().data
+  if (current.sessions.length >= 500) return null
+  const session = buildSetPieceSession(template, language)
+  install(rt, { ...current, sessions: [...current.sessions, session], activeSessionId: session.id })
+  markChanged(rt)
+  return session.id
 }

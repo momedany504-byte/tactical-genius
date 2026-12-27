@@ -3,11 +3,13 @@ import type { ReactNode } from 'react'
 import { initializeProjects, saveProject, useProjectStore } from '@/store/projectStore'
 import { getLocalScopeKey, subscribeLocalScope } from '@/services/persistence/scope'
 import { startActiveDraftAutosave } from '@/services/persistence/draft'
+import { bindCapabilitySessionWatch } from '@/services/auth/capabilities'
 
 export function PersistenceBoundary({ children }: { children: ReactNode }) {
   const ready = useProjectStore((state) => state.ready)
   const scopeKey = useSyncExternalStore(subscribeLocalScope, getLocalScopeKey, getLocalScopeKey)
   useEffect(() => {
+    bindCapabilitySessionWatch()
     void initializeProjects()
     const stopDraftAutosave = startActiveDraftAutosave()
     const onUnload = (event: BeforeUnloadEvent) => {

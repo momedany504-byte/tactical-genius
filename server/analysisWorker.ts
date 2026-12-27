@@ -13,6 +13,7 @@ import { buildTacticalAnalysisMessages } from './analysisPrompt.js'
 import {
   ProviderRequestError,
   buildProviderRegistry,
+  orderProvidersForAdmin,
   orderProvidersForRequest,
   orderedProviderRegistry,
   requestProviderAnalysis,
@@ -110,6 +111,8 @@ async function readJsonArray(response: Response): Promise<unknown[]> {
 interface ClaimedJob {
   id: string
   payload: Record<string, unknown>
+  /** 0 means the server verified an admin for this job (never set by the client). */
+  priority: number
 }
 
 function parseClaimedRow(value: unknown, fallbackId: string): ClaimedJob | null {
@@ -118,7 +121,8 @@ function parseClaimedRow(value: unknown, fallbackId: string): ClaimedJob | null 
   if (!isRecord(value.payload)) return null
   const payload = value.payload
   if (payload.language !== 'en' && payload.language !== 'ar') return null
-  return { id, payload }
+  const priority = typeof value.priority === 'number' && Number.isFinite(value.priority) ? value.priority : 2
+  return { id, payload, priority }
 }
 
 interface ProviderHealthRecord {
@@ -147,12 +151,26 @@ export async function processNextAnalysisJob(
   const queueUrl = (query: string) => `${baseUrl}/rest/v1/analysis_queue?${query}`
   const healthUrl = (query = '') => `${baseUrl}/rest/v1/provider_health${query ? `?${query}` : ''}`
 
+  const finishGuestUsage = async (candidateId: string, status: 'completed' | 'failed'): Promise<void> => {
+    try {
+      await fetcher(`${baseUrl}/rest/v1/guest_analysis_usage?job_id=eq.${encodeURIComponent(candidateId)}`, {
+        method: 'PATCH',
+        headers: { ...headers, 'content-type': 'application/json', prefer: 'return=minimal' },
+        body: JSON.stringify({ status, completed_at: new Date().toISOString() }),
+        cache: 'no-store',
+      })
+    } catch {
+      /* Usage accounting is best-effort after the job's terminal state is stored. */
+    }
+  }
+
   const failInvalidPayload = async (candidateId: string): Promise<ProcessQueueSummary> => {
     const failed = await updateQueueJob(fetcher, queueUrl, headers, candidateId, {
       status: 'failed',
       error_message: 'The queued analysis payload is invalid.',
     })
     if (!failed.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${failed.status}.`)
+    await finishGuestUsage(candidateId, 'failed')
     return { processed: 1, job_id: candidateId, status: 'failed', provider_used: null, error: 'The queued analysis payload is invalid.' }
   }
 
@@ -282,15 +300,21 @@ export async function processNextAnalysisJob(
     const error = 'No analysis providers are configured.'
     const updated = await updateQueueJob(fetcher, queueUrl, headers, jobId, { status: 'failed', error_message: error })
     if (!updated.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${updated.status}.`)
+    await finishGuestUsage(jobId, 'failed')
     return { processed: 1, job_id: jobId, status: 'failed', provider_used: null, error }
   }
 
   // 3. Try each eligible provider, cooling down failures for 60 seconds
   // (24 hours for HTTP 402 billing errors, which cannot resolve on retry).
   // Primary providers rotate per request; Cloudflare stays the final fallback.
-  const orderedRegistry = options.rotationSeed === undefined
-    ? orderedProviderRegistry(registry)
-    : orderProvidersForRequest(registry, options.rotationSeed)
+  // Admin Priority jobs (priority 0, set only after server-side verification)
+  // always try the strongest healthy provider first; everyone else keeps the
+  // existing round-robin distribution across the primary pool.
+  const orderedRegistry = job.priority === 0
+    ? orderProvidersForAdmin(registry)
+    : options.rotationSeed === undefined
+      ? orderedProviderRegistry(registry)
+      : orderProvidersForRequest(registry, options.rotationSeed)
   const failures: string[] = []
   let attempted = 0
   for (const provider of orderedRegistry) {
@@ -321,6 +345,7 @@ export async function processNextAnalysisJob(
       error_message: null,
     })
     if (!updated.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${updated.status}.`)
+    await finishGuestUsage(jobId, 'completed')
     return { processed: 1, job_id: jobId, status: 'completed', provider_used: provider.name }
   }
 
@@ -335,6 +360,7 @@ export async function processNextAnalysisJob(
   const error = sanitizeProviderError(`All analysis providers failed. ${failures.join(' | ')}`, [serviceKey, env.CRON_SECRET ?? '']).slice(0, 1000)
   const updated = await updateQueueJob(fetcher, queueUrl, headers, jobId, { status: 'failed', error_message: error })
   if (!updated.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${updated.status}.`)
+  await finishGuestUsage(jobId, 'failed')
   return { processed: 1, job_id: jobId, status: 'failed', provider_used: null, error }
 }
 

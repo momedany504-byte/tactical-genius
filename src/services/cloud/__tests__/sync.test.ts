@@ -25,6 +25,7 @@ vi.mock('../session', () => ({
   readCloudSession: () => ({ access_token: 'test-token', user: { id: 'coach-1' } }),
 }))
 vi.mock('../config', () => ({ cloudConfigured: () => true }))
+vi.mock('@/services/auth/capabilities', () => ({ ensureAdminAccess: vi.fn(async () => true) }))
 vi.mock('../journal', () => ({
   readJournal: async () => structuredClone(memory.journal),
   writeJournal: async (journal: typeof memory.journal) => { memory.journal = structuredClone(journal) },
@@ -65,19 +66,21 @@ async function setup(local: ProjectEnvelope, remote: ReturnType<typeof cloudReco
 describe('workspace recovery and automatic cloud sync', () => {
   beforeEach(() => { vi.unstubAllGlobals() })
 
-  it('restores an existing shared workspace on a new device after preserving the device copy', async () => {
+  it('merges local and cloud boards on the first sync without overwriting either side', async () => {
     const local = project('Device copy')
     const shared = project('Shared coaching plan')
     const app = await setup(local, cloudRecord(shared))
 
     await app.sync.selectCloudWorkspace('workspace-1')
-    expect(app.sync.getCloudSyncSnapshot().status).toBe('conflict')
-    await app.sync.resolveWorkspace('shared')
 
-    expect(app.read().project.data.sessions[0]?.name).toBe('Shared coaching plan')
+    const snapshot = app.sync.getCloudSyncSnapshot()
+    expect(snapshot.status).toBe('synced')
+    expect(snapshot.review).toBeNull()
+    // Both the device board and the cloud board survive the first merge.
+    expect(app.read().project.data.sessions.map((session) => session.name).sort()).toEqual(['Device copy', 'Shared coaching plan'])
     expect(app.install).toHaveBeenCalledOnce()
-    expect(memory.backups.map(({ label }) => label)).toEqual(expect.arrayContaining(['Local copy at sync review', 'Shared copy at sync review', 'Device copy before resolution', 'Before loading shared workspace']))
-    expect(app.sync.getCloudSyncSnapshot().status).toBe('synced')
+    expect(memory.migrateProject).toHaveBeenCalledOnce()
+    expect(memory.backups.map(({ label }) => label)).toEqual(expect.arrayContaining(['Shared copy before first-sync merge', 'Before loading shared workspace']))
   })
 
   it('automatically loads an existing cloud workspace onto a fresh starter device without a review prompt', async () => {
@@ -195,7 +198,8 @@ describe('workspace recovery and automatic cloud sync', () => {
   })
 
   it('does not report an offline or conflicted workspace as synced', async () => {
-    const app = await setup(project('Local'), cloudRecord(project('Shared')))
+    const base = project('Base plan')
+    const app = await setup(project('Local edited'), cloudRecord(project('Shared edited')), true, true, base)
     await app.sync.selectCloudWorkspace('workspace-1')
     expect(app.sync.getCloudSyncSnapshot().status).toBe('conflict')
     await expect(app.sync.flushWorkspaceSync()).resolves.toBe('pending')

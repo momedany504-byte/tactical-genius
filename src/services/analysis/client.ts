@@ -12,7 +12,7 @@ export type AnalysisClientErrorCode =
   | 'network'
   | 'invalid'
   | 'unauthorized'
-  | 'daily-limit'
+  | 'quota-reached'
   | 'in-progress'
   | 'rate-limit'
 
@@ -29,6 +29,8 @@ export class AnalysisClientError extends Error {
 export interface AnalysisJobReceipt {
   job_id: string
   remaining_today: number | null
+  /** Lifetime remaining allowance for non-admin callers; `null` for admins and cache hits. */
+  remaining_guest?: number | null
   /** Present when an identical completed analysis was served from cache without a new job. */
   cached_record?: QueuedAnalysisResult
 }
@@ -48,9 +50,8 @@ async function readErrorMessage(response: Response): Promise<string> {
   return ''
 }
 
-export const DAILY_ANALYSIS_LIMIT = 5
-export const DAILY_LIMIT_EN_MESSAGE = 'Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.'
-export const DAILY_LIMIT_AR_MESSAGE = 'وصلت للحد اليومي (3 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.'
+export const QUOTA_REACHED_EN_MESSAGE = "You've used your 3 free deep analyses. Continue with the free shape check, or join Early Access for Pro."
+export const QUOTA_REACHED_AR_MESSAGE = 'خلّصت تحليلاتك العميقة المجانية الثلاث. كمّل بالتحليل الهندسي المجاني، أو احجز مكانك في Early Access لاستخدام Pro.'
 
 /**
  * Checks the local completed-analysis cache first and only then enqueues a new
@@ -74,7 +75,8 @@ export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSi
       headers: { 'content-type': 'application/json', ...(session ? { authorization: `Bearer ${session.access_token}` } : {}) },
       body: JSON.stringify(authorizedPayload),
       cache: 'no-store',
-      credentials: 'omit',
+      // Guests receive a signed HttpOnly device cookie from the analysis response.
+      credentials: 'include',
       referrerPolicy: 'no-referrer',
       signal,
     })
@@ -88,8 +90,19 @@ export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSi
   }
   if (response.status === 429) {
     const message = await readErrorMessage(response)
-    const fallback = payload.language === 'ar' ? DAILY_LIMIT_AR_MESSAGE : DAILY_LIMIT_EN_MESSAGE
-    throw new AnalysisClientError(message || fallback, 'daily-limit', 429)
+    let errorCode = ''
+    try {
+      const body: unknown = await response.clone().json()
+      if (body && typeof body === 'object' && !Array.isArray(body)) {
+        const value = (body as { error?: unknown }).error
+        if (typeof value === 'string') errorCode = value
+      }
+    } catch { /* Fall back to a generic rate-limit message. */ }
+    if (errorCode === 'quota_reached') throw new AnalysisClientError(message, 'quota-reached', 429)
+    const fallback = payload.language === 'ar'
+      ? 'طلبات كثيرة الآن. يُرجى الانتظار قليلاً ثم المحاولة مرة أخرى.'
+      : 'Too many requests for now. Please wait a moment and try again.'
+    throw new AnalysisClientError(message || fallback, 'rate-limit', 429)
   }
   if (response.status === 409) {
     const message = await readErrorMessage(response)
@@ -102,7 +115,7 @@ export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSi
   let body: unknown
   try { body = await response.json() } catch { throw new AnalysisClientError('The analysis response could not be read. Please try again.', 'invalid', response.status) }
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AnalysisClientError('The analysis response could not be read. Please try again.', 'invalid', response.status)
-  const record = body as { job_id?: unknown; remaining_today?: unknown; cached?: unknown; result?: unknown }
+  const record = body as { job_id?: unknown; remaining_today?: unknown; remaining_guest?: unknown; cached?: unknown; result?: unknown }
   if (record.cached === true && record.result && typeof record.result === 'object' && !Array.isArray(record.result)) {
     try {
       const cachedRecord = buildQueuedAnalysisResult(record.result as Parameters<typeof buildQueuedAnalysisResult>[0])
@@ -112,9 +125,13 @@ export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSi
     }
   }
   if (typeof record.job_id !== 'string' || !record.job_id.trim()) throw new AnalysisClientError('The analysis response could not be read. Please try again.', 'invalid', response.status)
+  const remainingGuest = record.remaining_guest === undefined ? null : record.remaining_guest
+  if (remainingGuest !== null && (typeof remainingGuest !== 'number' || !Number.isFinite(remainingGuest))) {
+    throw new AnalysisClientError('The analysis response could not be read. Please try again.', 'invalid', response.status)
+  }
   const remaining = record.remaining_today
   if (remaining !== null && (typeof remaining !== 'number' || !Number.isFinite(remaining))) {
     throw new AnalysisClientError('The analysis response could not be read. Please try again.', 'invalid', response.status)
   }
-  return { job_id: record.job_id.trim(), remaining_today: remaining }
+  return { job_id: record.job_id.trim(), remaining_today: remaining, remaining_guest: remainingGuest }
 }

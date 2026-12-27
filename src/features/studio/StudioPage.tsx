@@ -16,7 +16,6 @@ import { StudioViewport } from './StudioViewport'
 import { EditorToolbar } from './editor/EditorToolbar'
 import { NoteDialog } from './editor/NoteDialog'
 import { useEditorKeyboard } from './editor/useEditorKeyboard'
-import type { SimulationFrame } from '@/domain/simulation'
 import { useStudioSimulation } from './simulation/useStudioSimulation'
 import { SimulationTimelineBar } from './simulation/SimulationTimelineBar'
 
@@ -25,9 +24,9 @@ import { SimulationTimelineBar } from './simulation/SimulationTimelineBar'
  * squad-linked lineups with draggable player tokens, custom formations and
  * player label modes.
  */
-export function StudioPage({ embedded = false, simulationFrame }: { embedded?: boolean; simulationFrame?: SimulationFrame | null }) {
+export function StudioPage() {
   useEditorKeyboard()
-  useDocumentTitle(embedded ? 'Live Lecture' : 'Tactical Studio')
+  useDocumentTitle('Tactical Studio')
   const format = useStudioStore(selectActiveFormat)
   const workspace = useStudioStore(selectActiveWorkspace)
   const preset = useStudioStore(selectActiveCameraPreset)
@@ -81,7 +80,6 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
             onClearSlotSelection={clearSlotSelection}
             onSelectPreset={setCameraPreset}
             onResetCamera={resetActiveCamera}
-            simulationFrame={simulationFrame}
             ball={displayWorkspace.ball}
             equipmentOverride={displayWorkspace.equipment}
             hiddenDrawingIds={simulation.hiddenDrawingIds}
@@ -96,7 +94,7 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
           <StudioInspector format={format} workspace={displayWorkspace} quality={quality} />
         </div>
 
-        {!embedded && <section
+        <section
           id="formats"
           aria-labelledby="studio-formats-heading"
           className="tg-rise tg-rise-3 scroll-mt-24"
@@ -115,7 +113,7 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
             />
             <FormatSpecExplorer idPrefix="studio-format-tabs" className="mt-5" />
           </Card>
-        </section>}
+        </section>
       </div>
     </div>
   )

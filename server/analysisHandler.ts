@@ -1,11 +1,15 @@
 /**
  * Asynchronous queue entry point for POST /api/analyze.
  *
- * The browser never receives provider keys. This handler verifies the Supabase
- * user, serves fingerprint-matched completed analyses, and enforces a rolling
- * 24-hour per-email quota of 3 AI requests plus the active-job lock (unless the authenticated
- * email is listed in ADMIN_PRIORITY_EMAILS), inserts one pending job with the
- * service-role key and returns immediately. A separate worker processes jobs.
+ * Guests do not need an account. They receive a signed HttpOnly device cookie
+ * and a lifetime allowance of 3 successful deep analyses, persisted in
+ * `guest_analysis_usage` (failed jobs never count). Signed-in non-admins use
+ * the same lifetime allowance keyed by their user id. Only a JWT verified by
+ * Supabase whose email is in the server-only ADMIN_PRIORITY_EMAILS allowlist
+ * bypasses the quota/active-job lock, gets priority 0 and is routed to the
+ * strongest healthy provider by the worker.
+ *
+ * GET `?usage=1` mirrors remaining quota; GET `?job_id=` polls a guest's job.
  */
 import { ANALYSIS_MATCH_FORMATS, ANALYSIS_MODES } from '../src/domain/analysis.js'
 import type { AnalysisEquipmentSummary, AnalysisMode, AnalysisPayload, AnalysisMatchFormat, AnalysisSimulationSummary, TacticalFact } from '../src/domain/analysis.js'
@@ -13,6 +17,21 @@ import { EQUIPMENT_TYPES } from '../src/domain/equipment.js'
 import type { MatchFormatId } from '../src/domain/format.types.js'
 import { validateTacticalAnalysisOutput } from '../src/domain/analysisQueue.js'
 import { hashAnalysisPayload } from '../src/services/analysis/fingerprint.js'
+import { GUEST_ANALYSIS_LIFETIME_LIMIT, GUEST_IP_BURST_LIMIT, GUEST_IP_BURST_WINDOW_MS, GUEST_IP_WINDOW_LIMIT, GUEST_IP_WINDOW_MS } from '../src/config/features.js'
+import { adminPriorityEmails, verifyBearerIdentity } from './adminAuth.js'
+import {
+  GUEST_COOKIE_NAME,
+  guestCookieHeader,
+  guestQuotaSecret,
+  hashClientIp,
+  hashGuestDeviceToken,
+  hashUserQuotaKey,
+  isSecureDeployment,
+  newGuestToken,
+  readCookieValue,
+  requestClientIp,
+  verifyGuestCookieValue,
+} from './guestQuota.js'
 
 export interface AnalysisEnvironment {
   SUPABASE_URL?: string
@@ -20,11 +39,15 @@ export interface AnalysisEnvironment {
   SUPABASE_SERVICE_ROLE_KEY?: string
   APP_ORIGIN?: string
   ADMIN_PRIORITY_EMAILS?: string
+  GUEST_QUOTA_SECRET?: string
+  NODE_ENV?: string
+  VERCEL_ENV?: string
 }
 
-/** Rolling-window daily allowance for one user email (admins in ADMIN_PRIORITY_EMAILS are unlimited). */
-export const DAILY_LIMIT = 3
-export const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000
+/** Lifetime allowance for guests and signed-in non-admins. It never resets daily. */
+export const GUEST_LIMIT = GUEST_ANALYSIS_LIFETIME_LIMIT
+/** A pending usage row older than this no longer blocks a new request. */
+const GUEST_ACTIVE_WINDOW_MS = 10 * 60 * 1000
 const BODY_LIMIT = 1_500_000
 const UUID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const HEX_COLOUR = /^#[0-9a-f]{6}$/i
@@ -39,9 +62,19 @@ const MAX_INSTRUCTION_TAGS = 35
 const FACT_UNITS = ['players', 'metres', 'degrees', 'count', 'ratio'] as const
 const EVIDENCE_KINDS = ['player', 'slot', 'drawing', 'fact', 'workspace'] as const
 
-export const DAILY_LIMIT_MESSAGE: Record<'en' | 'ar', string> = {
-  en: 'Daily limit reached (3 AI analyses per 24 hours). Please try again after 24 hours or review your saved analyses.',
-  ar: 'وصلت للحد اليومي (3 تحليلات بالذكاء الاصطناعي كل 24 ساعة). يمكنك المحاولة بعد 24 ساعة أو مراجعة تحليلاتك المحفوظة.',
+export const QUOTA_REACHED_MESSAGE: Record<'en' | 'ar', string> = {
+  en: "You've used your 3 free deep analyses. Continue with the free shape check, or join Early Access for Pro.",
+  ar: 'خلّصت تحليلاتك العميقة المجانية الثلاث. كمّل بالتحليل الهندسي المجاني، أو احجز مكانك في Early Access لاستخدام Pro.',
+}
+
+export const GUEST_IP_LIMIT_MESSAGE: Record<'en' | 'ar', string> = {
+  en: 'Free guest analyses from this network are unavailable for now. Try again later or use the free shape check.',
+  ar: 'التحليلات المجانية للضيوف من هذه الشبكة غير متاحة الآن. حاول لاحقاً أو استخدم التحليل الهندسي المجاني.',
+}
+
+export const GUEST_BURST_MESSAGE: Record<'en' | 'ar', string> = {
+  en: 'Too many requests for now. Please wait a minute and try again.',
+  ar: 'طلبات كثيرة الآن. يُرجى الانتظار دقيقة ثم المحاولة مرة أخرى.',
 }
 
 export const ANALYSIS_IN_PROGRESS_MESSAGE: Record<'en' | 'ar', string> = {
@@ -49,13 +82,14 @@ export const ANALYSIS_IN_PROGRESS_MESSAGE: Record<'en' | 'ar', string> = {
   ar: 'يوجد تحليل قيد الانتظار لحسابك. يُرجى الانتظار حتى يكتمل قبل طلب تحليل آخر.',
 }
 
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
+      ...extraHeaders,
     },
   })
 }
@@ -196,17 +230,11 @@ export function validateAnalysisRequestPayload(value: unknown): value is Analysi
   }
   if (!isRecord(value.teams) || !validTeam(value.teams.home) || !validTeam(value.teams.away)) return false
   if (!Array.isArray(value.equipment) || value.equipment.length > 120 || !value.equipment.every(validEquipment)) return false
-  if (value.liveBroadcast !== undefined && typeof value.liveBroadcast !== 'boolean') return false
-  if (value.vip !== undefined && typeof value.vip !== 'boolean') return false
   if (value.mode !== undefined && !ANALYSIS_MODES.includes(value.mode as AnalysisMode)) return false
   if (value.pitch !== undefined && !validPitchSummary(value.pitch, value.matchFormat)) return false
   if (value.equipmentSummary !== undefined && !validEquipmentSummary(value.equipmentSummary)) return false
   if (value.simulationSummary !== undefined && !validSimulationSummary(value.simulationSummary)) return false
   return true
-}
-
-function adminPriorityEmails(env: AnalysisEnvironment): Set<string> {
-  return new Set((env.ADMIN_PRIORITY_EMAILS ?? '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean))
 }
 
 async function readRows(response: Response): Promise<unknown[]> {
@@ -215,7 +243,122 @@ async function readRows(response: Response): Promise<unknown[]> {
   return body
 }
 
+interface QuotaIdentity {
+  deviceHash: string
+  ipHash: string
+  guest: boolean
+  setCookie: string | null
+}
+
+function cookieHeaders(setCookie: string | null): Record<string, string> {
+  return setCookie ? { 'set-cookie': setCookie } : {}
+}
+
+function serviceHeaders(serviceKey: string): Record<string, string> {
+  return { apikey: serviceKey, authorization: `Bearer ${serviceKey}` }
+}
+
+async function fetchUsageRows(
+  fetcher: typeof fetch,
+  baseUrl: string,
+  serviceKey: string,
+  query: string,
+): Promise<unknown[] | null> {
+  try {
+    const response = await fetcher(`${baseUrl}/rest/v1/guest_analysis_usage?${query}`, {
+      headers: serviceHeaders(serviceKey),
+      cache: 'no-store',
+    })
+    if (!response.ok) return null
+    return await readRows(response)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * GET reads: `?usage=1` mirrors the lifetime allowance; `?job_id=` returns a
+ * job row to the guest who owns the signed device cookie (or the signed-in
+ * user who owns the bearer session).
+ */
+async function handleAnalysisRead(
+  request: Request,
+  env: AnalysisEnvironment,
+  fetcher: typeof fetch,
+): Promise<Response> {
+  const url = new URL(request.url)
+  const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (!baseUrl || !serviceKey) return json({ error: 'analysis_not_configured' }, 503)
+
+  const authorization = request.headers.get('authorization')
+  let userId: string | null = null
+  let isAdmin = false
+  if (authorization) {
+    const check = await verifyBearerIdentity(authorization, env, fetcher)
+    if (!check.ok) {
+      if (check.reason === 'unavailable') return json({ error: 'authentication_unavailable' }, 502)
+      if (check.reason === 'not_configured') return json({ error: 'analysis_not_configured' }, 503)
+      return json({ error: 'unauthorized' }, 401)
+    }
+    userId = check.identity.userId
+    isAdmin = Boolean(check.identity.email) && adminPriorityEmails(env).has(check.identity.email)
+  }
+
+  if (url.searchParams.get('usage') !== '1') {
+    const jobId = url.searchParams.get('job_id') ?? ''
+    if (!UUID_PATTERN.test(jobId)) return json({ error: 'invalid_request' }, 400)
+    let ownership: string
+    if (userId) {
+      ownership = `user_id=eq.${encodeURIComponent(userId)}`
+    } else {
+      const secret = guestQuotaSecret(env)
+      const token = verifyGuestCookieValue(readCookieValue(request.headers.get('cookie'), GUEST_COOKIE_NAME), secret)
+      if (!token) return json({ error: 'unauthorized' }, 401)
+      ownership = `guest_device_hash=eq.${hashGuestDeviceToken(token)}`
+    }
+    let response: Response
+    try {
+      response = await fetcher(
+        `${baseUrl}/rest/v1/analysis_queue?select=id,user_id,status,priority,attempts,provider_used,result,error_message,created_at,updated_at&id=eq.${jobId}&${ownership}&limit=1`,
+        { headers: serviceHeaders(serviceKey), cache: 'no-store' },
+      )
+    } catch { return json({ error: 'queue_unavailable' }, 502) }
+    if (!response.ok) return json({ error: 'queue_unavailable' }, 502)
+    let rows: unknown[]
+    try { rows = await readRows(response) } catch { return json({ error: 'queue_unavailable' }, 502) }
+    const row = rows[0]
+    if (!isRecord(row)) return json({ error: 'not_found' }, 404)
+    return json({ row })
+  }
+
+  if (isAdmin) return json({ remaining_guest: null, remaining_today: null, limit: GUEST_LIMIT, isAdmin: true })
+
+  let deviceHash: string
+  let setCookie: string | null = null
+  if (userId) {
+    deviceHash = hashUserQuotaKey(userId)
+  } else {
+    const secret = guestQuotaSecret(env)
+    if (!secret) return json({ error: 'analysis_not_configured' }, 503)
+    const existing = verifyGuestCookieValue(readCookieValue(request.headers.get('cookie'), GUEST_COOKIE_NAME), secret)
+    const token = existing ?? newGuestToken()
+    if (!existing) setCookie = guestCookieHeader(token, secret, isSecureDeployment(env, request.url))
+    deviceHash = hashGuestDeviceToken(token)
+  }
+  const rows = await fetchUsageRows(
+    fetcher,
+    baseUrl,
+    serviceKey,
+    `select=id&device_hash=eq.${encodeURIComponent(deviceHash)}&status=eq.completed&limit=${GUEST_LIMIT + 1}`,
+  )
+  if (!rows) return json({ error: 'queue_unavailable' }, 502, cookieHeaders(setCookie))
+  const remaining = Math.max(0, GUEST_LIMIT - rows.length)
+  return json({ remaining_guest: remaining, remaining_today: remaining, limit: GUEST_LIMIT, isAdmin: false }, 200, cookieHeaders(setCookie))
+}
+
 export async function handleAnalysisRequest(request: Request, env: AnalysisEnvironment, fetcher: typeof fetch = fetch): Promise<Response> {
+  if (request.method === 'GET') return handleAnalysisRead(request, env, fetcher)
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
   const origin = request.headers.get('origin')
   let allowedOrigin: string
@@ -234,33 +377,35 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   if (!validateAnalysisRequestPayload(payload)) return json({ error: 'unsupported_payload' }, 400)
 
   const authorization = request.headers.get('authorization')
-  if (!authorization?.startsWith('Bearer ') || authorization.length <= 'Bearer '.length) return json({ error: 'authentication_required' }, 401)
-  const baseUrl = env.SUPABASE_URL?.replace(/\/$/, '')
-  const anonKey = env.SUPABASE_ANON_KEY
-  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY
-  if (!baseUrl || !anonKey) return json({ error: 'analysis_not_configured' }, 503)
+  const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
+  const anonKey = env.SUPABASE_ANON_KEY?.trim()
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (!baseUrl || !serviceKey) return json({ error: 'analysis_not_configured' }, 503)
 
-  let identityResponse: Response
-  try {
-    identityResponse = await fetcher(`${baseUrl}/auth/v1/user`, { headers: { apikey: anonKey, authorization } })
-  } catch { return json({ error: 'authentication_unavailable' }, 502) }
-  if (!identityResponse.ok) return json({ error: 'unauthorized' }, 401)
-  let identity: unknown
-  try { identity = await identityResponse.json() } catch { return json({ error: 'unauthorized' }, 401) }
-  if (!isRecord(identity) || !textWithin(identity.id, 200)) return json({ error: 'unauthorized' }, 401)
-  const userId = identity.id
-  const email = typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : ''
-  const isAdmin = Boolean(email && adminPriorityEmails(env).has(email))
+  let userId: string | null = null
+  let email = ''
+  let isAdmin = false
+  if (authorization) {
+    const check = await verifyBearerIdentity(authorization, env, fetcher)
+    if (!check.ok) {
+      if (check.reason === 'unavailable') return json({ error: 'authentication_unavailable' }, 502)
+      if (check.reason === 'not_configured') return json({ error: 'analysis_not_configured' }, 503)
+      return json({ error: 'unauthorized' }, 401)
+    }
+    userId = check.identity.userId
+    email = check.identity.email
+    isAdmin = Boolean(email) && adminPriorityEmails(env).has(email)
+  }
 
-  if (!serviceKey) return json({ error: 'analysis_not_configured' }, 503)
-
-  // Preserve workspace authorization for workspace-scoped requests; platform admins bypass it.
+  // Preserve workspace authorization for workspace-scoped requests; platform
+  // admins bypass it. Guests have no server-side workspace membership.
   if (payload.organizationId && !isAdmin) {
+    if (!userId || !anonKey) return json({ error: 'workspace_access_denied' }, 403)
     let accessResponse: Response
     try {
       accessResponse = await fetcher(`${baseUrl}/rest/v1/rpc/tg_can_analyze_workspace`, {
         method: 'POST',
-        headers: { apikey: anonKey, authorization, 'content-type': 'application/json' },
+        headers: { apikey: anonKey, authorization: authorization!, 'content-type': 'application/json' },
         body: JSON.stringify({ target_organization: payload.organizationId }),
       })
     } catch { return json({ error: 'authorization_unavailable' }, 502) }
@@ -270,7 +415,7 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     if (allowed !== true) return json({ error: 'workspace_access_denied' }, 403)
   }
 
-  const serviceHeaders = { apikey: serviceKey, authorization: `Bearer ${serviceKey}` }
+  const serviceAuth = serviceHeaders(serviceKey)
   const now = new Date()
   const payloadHash = await hashAnalysisPayload(payload)
 
@@ -280,7 +425,7 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   try {
     const cacheResponse = await fetcher(
       `${baseUrl}/rest/v1/analysis_queue?select=id,user_id,status,provider_used,result,created_at,updated_at&payload_hash=eq.${payloadHash}&status=eq.completed&result=not.is.null&order=updated_at.desc&limit=1`,
-      { headers: serviceHeaders, cache: 'no-store' },
+      { headers: serviceAuth, cache: 'no-store' },
     )
     if (!cacheResponse.ok) return json({ error: 'queue_unavailable' }, 502)
     cachedRows = await readRows(cacheResponse)
@@ -305,49 +450,107 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     } catch { /* A malformed cached row is ignored and a fresh job is enqueued. */ }
   }
 
-  let todayCount = 0
-  let priority: number
-  let remainingToday: number | null
+  let priority = 2
+  let remainingGuest: number | null = null
+  let quotaIdentity: QuotaIdentity | null = null
 
   if (isAdmin) {
     priority = 0
-    remainingToday = null
   } else {
-    const encodedUser = encodeURIComponent(userId)
-    const windowStart = encodeURIComponent(new Date(now.getTime() - DAILY_WINDOW_MS).toISOString())
-    // Per-email rolling 24h count; legacy rows without an email fall back to user_id.
-    const emailFilter = email ? `user_email=eq.${encodeURIComponent(email)}` : `user_id=eq.${encodedUser}`
-    let todayRows: unknown[]
-    let activeRows: unknown[]
-    try {
-      const [todayResponse, activeResponse] = await Promise.all([
-        fetcher(`${baseUrl}/rest/v1/analysis_queue?select=id&${emailFilter}&created_at=gte.${windowStart}&limit=${DAILY_LIMIT + 1}`, { headers: serviceHeaders, cache: 'no-store' }),
-        fetcher(`${baseUrl}/rest/v1/analysis_queue?select=id&user_id=eq.${encodedUser}&status=in.(pending,processing)&limit=1`, { headers: serviceHeaders }),
-      ])
-      if (!todayResponse.ok || !activeResponse.ok) return json({ error: 'queue_unavailable' }, 502)
-      ;[todayRows, activeRows] = await Promise.all([readRows(todayResponse), readRows(activeResponse)])
-    } catch { return json({ error: 'queue_unavailable' }, 502) }
+    const ipHash = hashClientIp(requestClientIp(request))
+    let deviceHash: string
+    let setCookie: string | null = null
+    let guest = false
+    if (userId) {
+      deviceHash = hashUserQuotaKey(userId)
+    } else {
+      const secret = guestQuotaSecret(env)
+      if (!secret) return json({ error: 'analysis_not_configured' }, 503)
+      const existing = verifyGuestCookieValue(readCookieValue(request.headers.get('cookie'), GUEST_COOKIE_NAME), secret)
+      const token = existing ?? newGuestToken()
+      if (!existing) setCookie = guestCookieHeader(token, secret, isSecureDeployment(env, request.url))
+      deviceHash = hashGuestDeviceToken(token)
+      guest = true
+    }
+    quotaIdentity = { deviceHash, ipHash, guest, setCookie }
+    const responseHeaders = cookieHeaders(setCookie)
+    const baseQuery = 'select=id'
+    const device = encodeURIComponent(deviceHash)
+    const completedQuery = `${baseQuery}&device_hash=eq.${device}&status=eq.completed&limit=${GUEST_LIMIT + 1}`
+    const activeSince = encodeURIComponent(new Date(now.getTime() - GUEST_ACTIVE_WINDOW_MS).toISOString())
+    const activeQuery = `${baseQuery}&device_hash=eq.${device}&status=eq.pending&created_at=gte.${activeSince}&limit=1`
+    const ip = encodeURIComponent(ipHash)
+    const ipWindowSince = encodeURIComponent(new Date(now.getTime() - GUEST_IP_WINDOW_MS).toISOString())
+    const ipWindowQuery = `${baseQuery}&ip_hash=eq.${ip}&status=eq.completed&completed_at=gte.${ipWindowSince}&limit=${GUEST_IP_WINDOW_LIMIT + 1}`
+    const burstSince = encodeURIComponent(new Date(now.getTime() - GUEST_IP_BURST_WINDOW_MS).toISOString())
+    const burstQuery = `${baseQuery}&ip_hash=eq.${ip}&created_at=gte.${burstSince}&limit=${GUEST_IP_BURST_LIMIT + 1}`
 
-    todayCount = todayRows.length
-    if (todayCount >= DAILY_LIMIT) return json({ error: 'daily_limit_reached', message: DAILY_LIMIT_MESSAGE[payload.language] }, 429)
-    if (activeRows.length > 0) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409)
-    const livePriority = payload.liveBroadcast === true || payload.vip === true
-    priority = livePriority ? 1 : todayCount === 0 ? 2 : 3
-    remainingToday = Math.max(0, DAILY_LIMIT - (todayCount + 1))
+    const queries = [completedQuery, activeQuery]
+    if (guest) queries.push(ipWindowQuery, burstQuery)
+    const results = await Promise.all(queries.map((query) => fetchUsageRows(fetcher, baseUrl, serviceKey, query)))
+    if (results.some((rows) => rows === null)) return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+    const completed = results[0]!.length
+    const active = results[1]!.length
+    const ipWindow = guest ? results[2]!.length : 0
+    const burst = guest ? results[3]!.length : 0
+
+    if (completed >= GUEST_LIMIT) {
+      return json({ error: 'quota_reached', message: QUOTA_REACHED_MESSAGE[payload.language], limit: GUEST_LIMIT, remaining_guest: 0 }, 429, responseHeaders)
+    }
+    if (active > 0) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409, responseHeaders)
+    if (guest && ipWindow >= GUEST_IP_WINDOW_LIMIT) {
+      return json({ error: 'guest_ip_limit_reached', message: GUEST_IP_LIMIT_MESSAGE[payload.language] }, 429, responseHeaders)
+    }
+    if (guest && burst >= GUEST_IP_BURST_LIMIT) {
+      return json({ error: 'rate_limited', message: GUEST_BURST_MESSAGE[payload.language] }, 429, responseHeaders)
+    }
+    remainingGuest = Math.max(0, GUEST_LIMIT - (completed + 1))
   }
 
+  const responseHeaders = cookieHeaders(quotaIdentity?.setCookie ?? null)
   let insertResponse: Response
   try {
     insertResponse = await fetcher(`${baseUrl}/rest/v1/analysis_queue`, {
       method: 'POST',
-      headers: { ...serviceHeaders, 'content-type': 'application/json', prefer: 'return=representation' },
-      body: JSON.stringify({ user_id: userId, user_email: email || null, payload_hash: payloadHash, payload, priority, status: 'pending' }),
+      headers: { ...serviceAuth, 'content-type': 'application/json', prefer: 'return=representation' },
+      body: JSON.stringify({
+        user_id: userId,
+        user_email: email || null,
+        payload_hash: payloadHash,
+        payload,
+        priority,
+        status: 'pending',
+        ...(quotaIdentity?.guest ? { guest_device_hash: quotaIdentity.deviceHash, guest_ip_hash: quotaIdentity.ipHash } : {}),
+      }),
+      cache: 'no-store',
     })
-  } catch { return json({ error: 'queue_unavailable' }, 502) }
-  if (!insertResponse.ok) return json({ error: 'queue_unavailable' }, 502)
+  } catch { return json({ error: 'queue_unavailable' }, 502, responseHeaders) }
+  if (!insertResponse.ok) return json({ error: 'queue_unavailable' }, 502, responseHeaders)
   let inserted: unknown
-  try { inserted = await insertResponse.json() } catch { return json({ error: 'queue_unavailable' }, 502) }
+  try { inserted = await insertResponse.json() } catch { return json({ error: 'queue_unavailable' }, 502, responseHeaders) }
   const row = Array.isArray(inserted) ? inserted[0] : inserted
-  if (!isRecord(row) || !textWithin(row.id, 200)) return json({ error: 'queue_unavailable' }, 502)
-  return json({ job_id: row.id, remaining_today: remainingToday }, 202)
+  if (!isRecord(row) || !textWithin(row.id, 200)) return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+
+  if (quotaIdentity) {
+    let usageResponse: Response
+    try {
+      usageResponse = await fetcher(`${baseUrl}/rest/v1/guest_analysis_usage`, {
+        method: 'POST',
+        headers: { ...serviceAuth, 'content-type': 'application/json', prefer: 'return=minimal' },
+        body: JSON.stringify({ job_id: row.id, device_hash: quotaIdentity.deviceHash, ip_hash: quotaIdentity.ipHash, status: 'pending' }),
+        cache: 'no-store',
+      })
+    } catch {
+      await fetcher(`${baseUrl}/rest/v1/analysis_queue?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE', headers: serviceAuth }).catch(() => undefined)
+      return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+    }
+    if (!usageResponse.ok) {
+      // Never leave an uncounted job behind if its persistent quota entry could not be created.
+      await fetcher(`${baseUrl}/rest/v1/analysis_queue?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE', headers: serviceAuth }).catch(() => undefined)
+      if (usageResponse.status === 409) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409, responseHeaders)
+      return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+    }
+  }
+
+  return json({ job_id: row.id, remaining_today: remainingGuest, remaining_guest: remainingGuest, limit: GUEST_LIMIT }, 202, responseHeaders)
 }

@@ -4,6 +4,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { FormatSpecExplorer } from '@/features/formats/FormatSpecExplorer'
 import { DashboardHero } from './DashboardHero'
 import { SessionLibraryCard } from './SessionLibraryCard'
+import { LocalSaveBadge } from '@/features/project-files/LocalSaveStatus'
 
 export function DashboardPage() {
   useDocumentTitle()
@@ -11,6 +12,9 @@ export function DashboardPage() {
   return (
     <div className="mx-auto w-full max-w-[1240px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
       <div className="space-y-5 sm:space-y-6">
+        <div className="flex justify-end sm:justify-start">
+          <LocalSaveBadge />
+        </div>
         <DashboardHero />
 
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,0.9fr)] xl:items-start">

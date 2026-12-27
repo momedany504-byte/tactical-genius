@@ -80,14 +80,13 @@ export function startActiveDraftAutosave(): () => void {
     if (!active) return
     try {
       const state = useStudioStore.getState()
-      if (state.liveLectureBackup) return
       writeActiveDraft(currentLocalScope(), state)
     } catch { /* Draft caching is best-effort and must never interrupt editing. */ }
   }
   flush()
   const unsubscribe = useStudioStore.subscribe((state, previous) => {
     if (!active) return
-    if (state.session === previous.session && state.liveLectureBackup === previous.liveLectureBackup) return
+    if (state.session === previous.session) return
     flush()
   })
   return () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalysisPayload } from '@/domain/analysis'
-import { AnalysisClientError, analysisEndpoint, DAILY_LIMIT_EN_MESSAGE, enqueueAnalysis } from '../client'
+import { AnalysisClientError, analysisEndpoint, enqueueAnalysis, QUOTA_REACHED_EN_MESSAGE } from '../client'
 import { hashAnalysisPayload } from '../fingerprint'
 import { analysisCacheKey } from '../cache'
 import { makeQueuedResult, makeTacticalOutput } from '@/test/analysisFixture'
@@ -48,13 +48,13 @@ describe('analysis queue client', () => {
     const fetchMock = vi.fn(async () => Response.json({ job_id: ' job-1 ', remaining_today: 9 }, { status: 202 }))
     vi.stubGlobal('fetch', fetchMock)
     const receipt = await enqueueAnalysis(PAYLOAD)
-    expect(receipt).toEqual({ job_id: 'job-1', remaining_today: 9 })
+    expect(receipt).toEqual({ job_id: 'job-1', remaining_today: 9, remaining_guest: null })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('/api/analyze')
     expect(init.method).toBe('POST')
     expect(init.cache).toBe('no-store')
-    expect(init.credentials).toBe('omit')
+    expect(init.credentials).toBe('include')
     expect(init.referrerPolicy).toBe('no-referrer')
     expect(new Headers(init.headers).get('content-type')).toBe('application/json')
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer access-token')
@@ -65,7 +65,7 @@ describe('analysis queue client', () => {
   it('accepts an admin receipt with a null remaining quota and omits auth for guests', async () => {
     storage.delete('tg:cloud-session:v1')
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ job_id: 'job-admin', remaining_today: null }, { status: 202 })))
-    await expect(enqueueAnalysis(PAYLOAD)).resolves.toEqual({ job_id: 'job-admin', remaining_today: null })
+    await expect(enqueueAnalysis(PAYLOAD)).resolves.toEqual({ job_id: 'job-admin', remaining_today: null, remaining_guest: null })
     const init = (vi.mocked(fetch).mock.calls[0] as unknown as [string, RequestInit])[1]
     expect(new Headers(init.headers).has('authorization')).toBe(false)
   })
@@ -86,14 +86,15 @@ describe('analysis queue client', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })))
     await expect(enqueueAnalysis(PAYLOAD)).rejects.toMatchObject({ code: 'unauthorized', status: 401 })
 
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'daily_limit_reached', message: 'تم بلوغ الحد اليومي للتحليل.' }, { status: 429 })))
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'quota_reached', message: 'تم استهلاك التحليلات العميقة المجانية.' }, { status: 429 })))
     const limited = await enqueueAnalysis(PAYLOAD).catch((error: unknown) => error as AnalysisClientError)
     expect(limited).toBeInstanceOf(AnalysisClientError)
-    expect(limited).toMatchObject({ code: 'daily-limit', status: 429, message: 'تم بلوغ الحد اليومي للتحليل.' })
+    expect(limited).toMatchObject({ code: 'quota-reached', status: 429, message: 'تم استهلاك التحليلات العميقة المجانية.' })
+    expect(QUOTA_REACHED_EN_MESSAGE).toContain('3')
 
     vi.stubGlobal('fetch', vi.fn(async () => new Response('not json', { status: 429 })))
     await expect(enqueueAnalysis(PAYLOAD)).rejects.toMatchObject({
-      code: 'daily-limit', message: DAILY_LIMIT_EN_MESSAGE,
+      code: 'rate-limit', message: 'Too many requests for now. Please wait a moment and try again.',
     })
 
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'analysis_in_progress', message: 'يوجد تحليل قيد الانتظار.' }, { status: 409 })))
@@ -121,6 +122,7 @@ describe('analysis queue client', () => {
       { body: { remaining_today: 1 } },
       { body: { job_id: '   ', remaining_today: 1 } },
       { body: { job_id: 'job-1', remaining_today: 'many' } },
+      { body: { job_id: 'job-1', remaining_today: 1, remaining_guest: 'many' } },
       { body: { job_id: 'job-1' } },
       { body: [] },
       { body: 'plain text' },

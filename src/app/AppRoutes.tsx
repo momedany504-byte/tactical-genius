@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { PLANNED_MODULES } from '@/config/modules'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { FormationsPage } from '@/features/formations/FormationsPage'
@@ -14,7 +14,9 @@ import { AnalystPage } from '@/features/analyst/AnalystPage'
 import { WorkspacePage } from '@/features/workspace/WorkspacePage'
 import { PerformancePage } from '@/features/performance/PerformancePage'
 import { LegalPage } from '@/features/legal/LegalPage'
+import { LandingPage } from '@/features/landing/LandingPage'
 import { RootGate } from './RootGate'
+import { SettingsPage } from '@/features/settings/SettingsPage'
 
 /**
  * Implemented product modules render inside the shared application shell;
@@ -32,12 +34,16 @@ export function AppRoutes() {
       {/* Standalone legal pages: reachable logged out, outside the workspace shell and the landing gate. */}
       <Route path="privacy" element={<LegalPage document="privacy" />} />
       <Route path="terms" element={<LegalPage document="terms" />} />
+      <Route path="refund" element={<LegalPage document="refund" />} />
+      <Route path="welcome" element={<LandingPage />} />
 
       <Route element={<RootGate />}>
         <Route element={<AppShell />}>
           <Route index element={<DashboardPage />} />
           <Route path="studio" element={<StudioPage />} />
-          <Route path="live-lecture" element={null} />
+          <Route path="settings" element={<SettingsPage />} />
+          {/* Retired address: clean redirect to the Dashboard; no live room can mount. */}
+          <Route path="live-lecture" element={<Navigate to="/" replace />} />
           <Route path="squads" element={<SquadsPage />} />
           <Route path="formations" element={<FormationsPage />} />
           <Route path="sessions" element={<SessionsPage />} />

@@ -157,8 +157,6 @@ export function buildAnalysisPayload(input: {
   squads: readonly (SquadPrinciples & { players?: Squad['players'] })[]
   language: Language
   includeTeamPrinciples: boolean
-  liveBroadcast?: boolean
-  vip?: boolean
   /** Explicit mode override; defaults to Match Tactic. Legacy callers may still pass `'auto'`. */
   mode?: AnalysisModeSelection
   /** Active simulated sequence (frames/events) to summarize for the analyst. */
@@ -194,7 +192,5 @@ export function buildAnalysisPayload(input: {
     equipmentSummary,
     ...(simulationSummary ? { simulationSummary } : {}),
     ...(principles.length ? { teamPrinciples: principles } : {}),
-    ...(input.liveBroadcast ? { liveBroadcast: true } : {}),
-    ...(input.vip ? { vip: true } : {}),
   }
 }

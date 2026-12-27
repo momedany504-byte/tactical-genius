@@ -7,8 +7,9 @@ import {
   normalizeRotation,
   sanitizeEquipmentConfig,
   PLAYER_DUTY_OPTIONS, TEAM_MENTALITY_OPTIONS, TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS, TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, getActiveWorkspace,
+  MAX_TACTICAL_LAYERS, TACTICAL_LAYER_KINDS, defaultTacticalLayerStyle, validTacticalLayer,
 } from '@/domain'
-import type { EntityId, EquipmentType, NormalizedPoint, PlayerInstruction, SessionWorkspace, TeamSide, TeamTactics, TacticalDrawing, TrainingEquipmentConfig, TrainingEquipmentItem } from '@/domain'
+import type { EntityId, EquipmentType, NormalizedPoint, PlayerInstruction, SessionWorkspace, TeamSide, TeamTactics, TacticalDrawing, TacticalLayer, TacticalLayerKind, TacticalLayerStyle, TrainingEquipmentConfig, TrainingEquipmentItem } from '@/domain'
 import { defaultDrawingStyle, MAX_DRAWINGS, validDrawing } from '@/domain/drawing'
 import { resolvePlayerInstructionTags } from '@/domain/tactics'
 import type { DrawingInput, EditorTool } from '@/domain/drawing'
@@ -26,6 +27,12 @@ export interface EditorActions {
   updateDrawing: (id: EntityId, patch: Pick<TacticalDrawing, 'style' | 'label'>) => boolean
   deleteSelectedDrawing: () => void
   clearDrawings: () => void
+  addTacticalLayer: (input: TacticalLayerInput) => boolean
+  updateTacticalLayer: (id: EntityId, patch: TacticalLayerPatch) => boolean
+  deleteSelectedLayer: () => void
+  clearTacticalLayers: () => void
+  selectLayer: (id: EntityId | null) => void
+  setShowTacticalLayers: (visible: boolean) => void
   addEquipment: (type: EquipmentType, point?: NormalizedPoint, config?: TrainingEquipmentConfig) => EntityId | null
   moveEquipment: (id: EntityId, point: NormalizedPoint) => boolean
   rotateEquipment: (id: EntityId, rotation: number) => boolean
@@ -43,6 +50,24 @@ export interface EditorActions {
   cancelEditGroup: () => void
   undo: () => void
   redo: () => void
+}
+
+export interface TacticalLayerInput {
+  kind: TacticalLayerKind
+  points: NormalizedPoint[]
+  directionDeg?: number
+  angleDeg?: number
+  rangeMeters?: number
+  label?: string | null
+}
+
+export interface TacticalLayerPatch {
+  style?: Partial<TacticalLayerStyle>
+  label?: string | null
+  directionDeg?: number
+  angleDeg?: number
+  rangeMeters?: number
+  anchor?: NormalizedPoint
 }
 
 type SetState = (update: Partial<StudioState> | ((state: StudioState) => Partial<StudioState>)) => void
@@ -70,14 +95,26 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
       return replaceActiveWorkspace(state, workspaceWithEquipment(workspace, next))
     })
   }
+  const layers = (transform: (items: TacticalLayer[]) => TacticalLayer[]) => {
+    set((state) => {
+      const workspace = getActiveWorkspace(state.session)
+      const current = workspace.tacticalLayers ?? []
+      const next = transform(current)
+      if (next === current) return state
+      const updated: SessionWorkspace = { ...workspace }
+      if (next.length) updated.tacticalLayers = next
+      else delete updated.tacticalLayers
+      return replaceActiveWorkspace(state, updated)
+    })
+  }
   return {
-    setEditorTool: (editorTool) => set({ editorTool, editorMessage: null, selectedDrawingId: null, selectedEquipmentId: null, selectedSlot: null, pendingNote: null }),
-    selectDrawing: (selectedDrawingId) => set({ selectedDrawingId, selectedEquipmentId: null, selectedSlot: null }),
+    setEditorTool: (editorTool) => set({ editorTool, editorMessage: null, selectedDrawingId: null, selectedEquipmentId: null, selectedLayerId: null, selectedSlot: null, pendingNote: null }),
+    selectDrawing: (selectedDrawingId) => set({ selectedDrawingId, selectedEquipmentId: null, selectedLayerId: null, selectedSlot: null }),
     selectEquipment: (selectedEquipmentId) => set((state) => {
       if (selectedEquipmentId === null) return state.selectedEquipmentId === null ? state : { selectedEquipmentId: null }
       const exists = (getActiveWorkspace(state.session).equipment ?? []).some((item) => item.id === selectedEquipmentId)
       if (!exists) return state
-      return { selectedEquipmentId, selectedDrawingId: null, selectedSlot: null, pendingNote: null, editorTool: 'select' }
+      return { selectedEquipmentId, selectedDrawingId: null, selectedLayerId: null, selectedSlot: null, pendingNote: null, editorTool: 'select' }
     }),
     setPendingNote: (pendingNote) => set({ pendingNote }),
     addDrawing: (input) => {
@@ -95,7 +132,7 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
         return false
       }
       drawings((items) => [...items, drawing])
-      set({ selectedDrawingId: drawing.id, selectedEquipmentId: null, selectedSlot: null, pendingNote: null, editorMessage: null })
+      set({ selectedDrawingId: drawing.id, selectedEquipmentId: null, selectedLayerId: null, selectedSlot: null, pendingNote: null, editorMessage: null })
       return true
     },
     updateDrawing: (id, patch) => {
@@ -115,6 +152,69 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
       drawings(() => [])
       set({ selectedDrawingId: null })
     },
+    addTacticalLayer: (input) => {
+      if (!TACTICAL_LAYER_KINDS.includes(input.kind)) return false
+      const current = getActiveWorkspace(get().session).tacticalLayers ?? []
+      if (current.length >= MAX_TACTICAL_LAYERS) {
+        set({ editorMessage: 'This workspace has reached the tactical layer limit. Delete a layer before adding another.' })
+        return false
+      }
+      const layer: TacticalLayer = {
+        id: createId('layer'),
+        kind: input.kind,
+        points: input.points.map((point) => ({ ...point })),
+        style: defaultTacticalLayerStyle(input.kind),
+        label: input.label?.trim() || null,
+        createdAt: nowIso(),
+        ...(input.kind === 'cover_shadow' ? {
+          anchor: { ...(input.points[0] ?? { x: 0.5, y: 0.5 }) },
+          directionDeg: input.directionDeg ?? 0,
+          angleDeg: input.angleDeg ?? 60,
+          rangeMeters: input.rangeMeters ?? 12,
+        } : {}),
+      }
+      if (!validTacticalLayer(layer)) {
+        set({ editorMessage: 'Add a valid Press Zone polygon with at least three corners, or drag a Cover Shadow from its anchor.' })
+        return false
+      }
+      layers((items) => [...items, layer])
+      set({ selectedLayerId: layer.id, selectedDrawingId: null, selectedEquipmentId: null, selectedSlot: null, pendingNote: null, editorMessage: null })
+      return true
+    },
+    updateTacticalLayer: (id, patch) => {
+      const original = (getActiveWorkspace(get().session).tacticalLayers ?? []).find((layer) => layer.id === id)
+      if (!original) return false
+      const next: TacticalLayer = {
+        ...original,
+        ...(patch.label !== undefined ? { label: patch.label?.trim() || null } : {}),
+        ...(patch.directionDeg !== undefined ? { directionDeg: patch.directionDeg } : {}),
+        ...(patch.angleDeg !== undefined ? { angleDeg: patch.angleDeg } : {}),
+        ...(patch.rangeMeters !== undefined ? { rangeMeters: patch.rangeMeters } : {}),
+        ...(patch.anchor !== undefined && original.kind === 'cover_shadow' ? { anchor: { ...patch.anchor }, points: [{ ...patch.anchor }] } : {}),
+        style: patch.style ? { ...original.style, ...patch.style } : { ...original.style },
+      }
+      if (!validTacticalLayer(next)) return false
+      layers((items) => items.map((layer) => layer.id === id ? next : layer))
+      return true
+    },
+    deleteSelectedLayer: () => {
+      const id = get().selectedLayerId
+      if (!id) return
+      layers((items) => items.filter((layer) => layer.id !== id))
+      set({ selectedLayerId: null })
+    },
+    clearTacticalLayers: () => {
+      if (!(getActiveWorkspace(get().session).tacticalLayers ?? []).length) return
+      layers(() => [])
+      set({ selectedLayerId: null })
+    },
+    selectLayer: (selectedLayerId) => set((state) => {
+      if (selectedLayerId === null) return state.selectedLayerId === null ? state : { selectedLayerId: null }
+      const exists = (getActiveWorkspace(state.session).tacticalLayers ?? []).some((layer) => layer.id === selectedLayerId)
+      if (!exists) return state
+      return { selectedLayerId, selectedDrawingId: null, selectedEquipmentId: null, selectedSlot: null, pendingNote: null, editorTool: 'select' }
+    }),
+    setShowTacticalLayers: (showTacticalLayers) => set({ showTacticalLayers }),
     addEquipment: (type, point, config) => {
       if (!EQUIPMENT_TYPES.includes(type)) return null
       const current = getActiveWorkspace(get().session).equipment ?? []
@@ -131,7 +231,7 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
         ...(cleanConfig ? { config: cleanConfig } : {}),
       }
       equipment((items) => [...items, item])
-      set({ selectedEquipmentId: item.id, selectedDrawingId: null, selectedSlot: null, pendingNote: null, editorTool: 'select', editorMessage: null })
+      set({ selectedEquipmentId: item.id, selectedDrawingId: null, selectedLayerId: null, selectedSlot: null, pendingNote: null, editorTool: 'select', editorMessage: null })
       return item.id
     },
     moveEquipment: (id, point) => {

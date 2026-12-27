@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import analystPage from '../AnalystPage.tsx?raw'
 import workspacePage from '../../workspace/WorkspacePage.tsx?raw'
-import liveLecturePage from '../../live-lecture/LiveLecturePage.tsx?raw'
-import jitsi from '../../live-lecture/jitsi.ts?raw'
-import roomSession from '../../live-lecture/RoomSession.ts?raw'
-import peerSession from '../../live-lecture/PeerSession.ts?raw'
 import aboutBuildDialog from '../../../app/shell/AboutBuildDialog.tsx?raw'
 import roadmap from '../../../config/roadmap.ts?raw'
 import cloudClient from '../../../services/cloud/client.ts?raw'
@@ -12,6 +8,18 @@ import persistenceProject from '../../../services/persistence/project.ts?raw'
 import localization from '../../../services/localization.ts?raw'
 import studioCanvas from '../../studio/scene/StudioCanvas.tsx?raw'
 import studio3dSupport from '../../studio/scene/webgl.ts?raw'
+import earlyAccessCopy from '../../early-access/earlyAccessCopy.ts?raw'
+import earlyAccessModal from '../../early-access/EarlyAccessModal.tsx?raw'
+import brandKitCard from '../../settings/BrandKitCard.tsx?raw'
+import settingsPage from '../../settings/SettingsPage.tsx?raw'
+import sessionLibraryCard from '../../dashboard/SessionLibraryCard.tsx?raw'
+import newBoardDialog from '../../dashboard/NewBoardDialog.tsx?raw'
+import studioExportMenu from '../../studio/StudioExportMenu.tsx?raw'
+import editorToolbar from '../../studio/editor/EditorToolbar.tsx?raw'
+import legalContent from '../../legal/legalContent.ts?raw'
+import legalPage from '../../legal/LegalPage.tsx?raw'
+import pricing from '../../../config/pricing.ts?raw'
+import landingPage from '../../landing/LandingPage.tsx?raw'
 
 describe('user-facing copy avoids internal vendor and backend names', () => {
   it('shows friendly product labels instead of internal service names in rendered UI copy', () => {
@@ -29,29 +37,6 @@ describe('user-facing copy avoids internal vendor and backend names', () => {
     expect(roadmap).toContain('Sign-in and cloud sync, team collaboration, sharing and launch.')
     expect(roadmap).toContain('Grounded, evidence-linked analysis delivered securely.')
     expect(roadmap).not.toMatch(/Supabase auth|server-side API function|\bRLS\b/)
-  })
-
-  it('keeps Live Lecture errors friendly and free of provider, transport and deployment terms', () => {
-    for (const leaked of [
-      'Jitsi is not configured', 'Could not authorize the Jitsi meeting', 'Jitsi returned invalid meeting configuration',
-      'Jitsi API script failed to load. Check the configured provider', 'Public Jitsi rooms', 'Jitsi API did not initialize',
-      'Jitsi API script timed out', 'Jitsi device permission failed', 'Jitsi meeting could not be started',
-      'Live Lecture needs Supabase', 'Live service is not configured', 'Check Realtime authorization',
-      'P2P unavailable', 'configure TURN',
-    ]) {
-      for (const source of [liveLecturePage, jitsi, roomSession, peerSession]) {
-        expect(source, leaked).not.toContain(leaked)
-      }
-    }
-    expect(liveLecturePage).toContain("'Live video rooms are not configured yet.'")
-    expect(liveLecturePage).toContain("'Public video rooms are open to anyone with the invite link.'")
-    expect(liveLecturePage).toContain("'The video room could not load. Please check your connection and try again.'")
-    expect(jitsi).toContain("'Camera or microphone permission was denied.'")
-    expect(jitsi).toContain("'The video room could not be started. Please try again.'")
-    expect(roomSession).toContain("'Live Lecture needs Cloud Sync to be configured.'")
-    expect(roomSession).toContain("'Private room connection failed. Please try again.'")
-    expect(roomSession).toContain("'Direct video connection unavailable. Check your network and try again.'")
-    expect(peerSession).toContain("'Direct video connection unavailable. Check your network and try again.'")
   })
 
   it('keeps cloud sync and local-save errors free of deployment, HTTP and storage-engine details', () => {
@@ -83,5 +68,30 @@ describe('user-facing copy avoids internal vendor and backend names', () => {
     expect(studioCanvas).not.toContain('WebGL is unavailable or disabled')
     expect(studioCanvas).not.toContain('Graphics context lost')
     expect(studio3dSupport).not.toContain("reason: error instanceof Error ? error.message")
+  })
+
+  it('keeps Batch 1 Pro, Early Access, Brand Kit, set-piece and project-file copy free of vendor, storage and payment-processor names', () => {
+    const newCopy = [
+      earlyAccessCopy, earlyAccessModal, brandKitCard, settingsPage, sessionLibraryCard, newBoardDialog,
+      studioExportMenu, editorToolbar, legalContent, legalPage, pricing, landingPage,
+    ].join('\n')
+    for (const leaked of [
+      'Supabase', 'Vercel', 'Jitsi', 'meet.jit.si', 'Stripe', 'Paddle', 'Lemon Squeezy', 'Polar', 'Gumroad',
+      'Gemini', 'Groq', 'OpenRouter', 'Cerebras', 'Mistral', 'DeepSeek', 'Postgres', 'IndexedDB', 'localStorage',
+      'local storage', 'Realtime',
+    ]) {
+      expect(newCopy.toLowerCase(), `new user-facing copy leaks ${leaked}`).not.toContain(leaked.toLowerCase())
+    }
+    expect(earlyAccessCopy).toContain('Early Access')
+    expect(earlyAccessCopy).toContain('final preparation')
+    expect(earlyAccessCopy).not.toContain('Academy')
+  })
+
+  it('removes every Live Lecture / Jitsi mention from the landing page, its features, steps and CTAs', () => {
+    for (const leaked of ['Live Lecture', 'Live Lectures', 'live lecture', 'live session', 'live-broadcast', 'Jitsi', 'meet.jit.si', 'Go live with']) {
+      expect(landingPage, `landing page still mentions ${leaked}`).not.toContain(leaked)
+    }
+    expect(landingPage).not.toContain('Teach the game live')
+    expect(landingPage).not.toContain('voice and screen sharing')
   })
 })

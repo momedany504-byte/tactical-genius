@@ -7,6 +7,7 @@ import type { PlayerInstruction, TacticalDrawing, TeamTactics } from './tactics'
 import type { TrainingEquipmentItem } from './equipment'
 import type { BallState } from './ball'
 import type { SimulationTimeline } from './simulationMode'
+import type { TacticalLayer } from './tacticalLayer'
 
 /**
  * Version of the serialised tactical session shape. Increment when an existing
@@ -14,6 +15,10 @@ import type { SimulationTimeline } from './simulationMode'
  * validation and migrations for every stored version.
  */
 export const SESSION_SCHEMA_VERSION = 1 as const
+export const BOARD_CATEGORIES = ['open_play', 'set_piece'] as const
+export type BoardCategory = (typeof BOARD_CATEGORIES)[number]
+export const SET_PIECE_TYPES = ['corner_attack', 'corner_defense', 'free_kick', 'kick_in', 'kick_off'] as const
+export type SetPieceType = (typeof SET_PIECE_TYPES)[number]
 
 /**
  * A placed player slot in a team's starting lineup.
@@ -76,6 +81,8 @@ export interface SessionWorkspace {
   ball?: BallState
   /** Optional keyframe animation timeline for Simulation Mode (compact rounded snapshots). */
   simulation?: SimulationTimeline
+  /** Optional smart coaching layers (Press Zone / Cover Shadow); players stay untouched. */
+  tacticalLayers?: TacticalLayer[]
 }
 
 /**
@@ -94,7 +101,12 @@ export interface TacticalSession {
   workspaces: Partial<Record<MatchFormatId, SessionWorkspace>>
   createdAt: ISODateString
   updatedAt: ISODateString
+  /** Backward-compatible board classification used by the Dashboard filter. */
+  boardCategory?: BoardCategory
+  /** Present only on set-piece boards. */
+  setPieceType?: SetPieceType
 }
+
 
 export interface SessionSummary {
   id: EntityId

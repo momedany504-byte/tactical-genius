@@ -7,9 +7,11 @@ import {
   EQUIPMENT_CONFIG_LIMITS,
   validatePitchConfiguration, validateFormation, validateSquadDraft, validatePlayerDraft,
   createPitchConfiguration,
+  BOARD_CATEGORIES, SET_PIECE_TYPES, isValidBrandKit, isBrandLogoDataUrl, validTacticalLayer,
+  MAX_TACTICAL_LAYERS,
 } from '@/domain'
 import { resolvePlayerInstructionTags } from '@/domain/tactics'
-import type { Formation, MatchFormatId, PitchConfiguration, TacticalDrawing, TeamSetup } from '@/domain'
+import type { ClubBrandKit, Formation, MatchFormatId, PitchConfiguration, TacticalDrawing, TacticalLayer, TeamSetup } from '@/domain'
 import { validDrawing } from '@/domain/drawing'
 import { BUILT_IN_FORMATIONS } from '@/domain/formationPresets'
 import type { ProjectEnvelope, ProjectData } from './project'
@@ -72,6 +74,26 @@ const formation = shape({ id, name: text(200, 1), format: choice(MATCH_FORMAT_ID
 const drawing: Validator = (value, path) => {
   shape({ id, kind: choice(DRAWING_KINDS), points: list(shape(point), 256, 1), style: shape({ color: colour, lineWidthMeters: number(0.05, 1.5), dashed: choice([true, false]), opacity: number(0.1, 1) }), label: nullable(text(240)), team: choice(['home', 'away', null]), createdAt: date })(value, path)
   if (!validDrawing(value as TacticalDrawing)) fail(path, 'degenerate drawing or invalid point count')
+}
+const tacticalLayer: Validator = (value, path) => {
+  shape({
+    id, kind: choice(['press_zone', 'cover_shadow']), points: list(shape(point), 64, 1),
+    anchor: optional(shape(point)), directionDeg: optional(number(0, 360)), angleDeg: optional(number(5, 170)),
+    rangeMeters: optional(number(1, 80)),
+    style: shape({ color: colour, opacity: number(0.1, 1) }),
+    label: optional(nullable(text(240))), createdAt: date,
+  })(value, path)
+  if (!validTacticalLayer(value as TacticalLayer)) fail(path, 'degenerate or incomplete tactical layer')
+}
+const brandKit: Validator = (value, path) => {
+  shape({
+    teamName: text(120, 1), primaryColor: colour, secondaryColor: colour, coachName: optional(text(120)),
+    logoDataUrl: optional(nullable((logo, logoPath) => {
+      if (!isBrandLogoDataUrl(logo)) fail(logoPath, 'expected a downscaled PNG Data URL')
+    })),
+    updatedAt: date,
+  })(value, path)
+  if (!isValidBrandKit(value as ClubBrandKit)) fail(path, 'invalid Club Brand Kit')
 }
 const equipmentConfig = shape({
   count: optional(number(EQUIPMENT_CONFIG_LIMITS.count.min, EQUIPMENT_CONFIG_LIMITS.count.max, true)),
@@ -143,7 +165,7 @@ const pitch = shape({
   markings: shape({ lineWidth: number(0.001, 5), centreCircleRadius: number(0.001, 200), cornerArcRadius: number(0.001, 200), penaltyArea: area, goalArea: nullable(rect), penaltyMarkDistance: nullableMark, penaltyArcRadius: nullableMark, secondPenaltyMarkDistance: nullableMark, secondPenaltyMarkFlankDistance: nullableMark, goal: shape({ width: number(0.001, 100), height: number(0.001, 100), depth: number(0.001, 100), postThickness: number(0.001, 5) }), substitutionZone: nullable(shape({ length: number(0.001, 200), clearZone: number(0.001, 200) })) }),
 })
 const workspace: Validator = (value, path) => {
-  shape({ format: choice(MATCH_FORMAT_IDS), pitch, home: team, away: team, drawings: list(drawing, 200), display: shape({ playerLabelMode: choice(PLAYER_LABEL_MODES) }), equipment, ball: ballState, simulation: simulationTimeline })(value, path)
+  shape({ format: choice(MATCH_FORMAT_IDS), pitch, home: team, away: team, drawings: list(drawing, 200), display: shape({ playerLabelMode: choice(PLAYER_LABEL_MODES) }), equipment, ball: ballState, simulation: simulationTimeline, tacticalLayers: optional(list(tacticalLayer, MAX_TACTICAL_LAYERS)) })(value, path)
   const record = object(value, path)
   const result = validatePitchConfiguration(record.format as MatchFormatId, record.pitch as PitchConfiguration)
   if (!result.valid) fail(`${path}.pitch`, result.errors.join('; '))
@@ -162,6 +184,7 @@ export function validateWorkspaceSnapshot(value: unknown): void {
   }
   unique(data.drawings.map((drawing) => drawing.id), 'workspace.drawings')
   unique((data.equipment ?? []).map((item) => item.id), 'workspace.equipment')
+  unique((data.tacticalLayers ?? []).map((layer) => layer.id), 'workspace.tacticalLayers')
 }
 /** Runtime boundary shared by immutable simulation snapshots. No live library lookup is needed. */
 export function validateScenarioShape(value: unknown): void {
@@ -180,8 +203,8 @@ const workspaces: Validator = (value, path) => {
     if (object(item, path).format !== key) fail(path, 'workspace key and format differ')
   }
 }
-const session = shape({ schemaVersion: choice([1]), id, name: text(200, 1), description: text(10000), activeFormat: choice(MATCH_FORMAT_IDS), workspaces, createdAt: date, updatedAt: date })
-const envelope = shape({ schemaVersion: choice([1]), savedAt: date, data: shape({ activeSessionId: id, sessions: list(session, 500, 1), squads: list(squad, 200), formations: list(formation, 1000) }) })
+const session = shape({ schemaVersion: choice([1]), id, name: text(200, 1), description: text(10000), activeFormat: choice(MATCH_FORMAT_IDS), workspaces, createdAt: date, updatedAt: date, boardCategory: optional(choice([...BOARD_CATEGORIES])), setPieceType: optional(choice([...SET_PIECE_TYPES])) })
+const envelope = shape({ schemaVersion: choice([1]), savedAt: date, data: shape({ activeSessionId: id, sessions: list(session, 500, 1), squads: list(squad, 200), formations: list(formation, 1000), brandKit: optional(brandKit) }) })
 const count: Record<MatchFormatId, number> = { '11-a-side': 11, '7-a-side': 7, '5-a-side': 5 }
 function unique(values: readonly string[], path: string): void { if (new Set(values).size !== values.length) fail(path, 'duplicate identifiers or values') }
 
@@ -238,6 +261,7 @@ export function validateProject(raw: unknown): ProjectEnvelope {
     for (const workspace of Object.values(session.workspaces)) {
       unique(workspace.drawings.map((d) => d.id), 'drawings')
       unique((workspace.equipment ?? []).map((item) => item.id), 'equipment')
+      unique((workspace.tacticalLayers ?? []).map((layer) => layer.id), 'tactical layers')
       validateTeam(workspace.home, workspace.format, project, `${session.id}.${workspace.format}.home`)
       validateTeam(workspace.away, workspace.format, project, `${session.id}.${workspace.format}.away`)
     }

@@ -64,12 +64,12 @@ describe('analysis request context', () => {
     ]
     const payload = buildAnalysisPayload({
       sessionId: 'session-7', sessionName: 'Seven a side', format: '7-a-side', workspace, facts: [],
-      squads, language: 'ar', includeTeamPrinciples: true, liveBroadcast: true, vip: true,
+      squads, language: 'ar', includeTeamPrinciples: true,
     })
     expect(payload.matchFormat).toBe('7v7')
     expect(payload.language).toBe('ar')
-    expect(payload.liveBroadcast).toBe(true)
-    expect(payload.vip).toBe(true)
+    expect(payload).not.toHaveProperty('liveBroadcast')
+    expect(payload).not.toHaveProperty('vip')
     expect(payload.teams.home).toEqual({
       name: 'Home', formation: 'Unassigned',
       players: [{

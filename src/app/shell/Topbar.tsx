@@ -1,17 +1,16 @@
 import { useState, useSyncExternalStore } from 'react'
-import { useLocation } from 'react-router-dom'
-import { ChevronDown, FolderKanban, Info, Menu } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { ChevronDown, Info, LogIn, Menu, UserRound } from 'lucide-react'
 import { DropdownMenu } from '@/components/ui/DropdownMenu'
 import type { DropdownMenuItem } from '@/components/ui/DropdownMenu'
 import { IconButton } from '@/components/ui/IconButton'
 import { BRAND } from '@/config/brand'
 import { getModuleByPath, getNavGroup } from '@/config/modules'
 import { AboutBuildDialog } from './AboutBuildDialog'
-import { useStudioStore } from '@/store'
-import { useProjectStore } from '@/store/projectStore'
-import { getCloudSyncSnapshot, subscribeCloudSync } from '@/services/cloud/sync'
 import { useLanguage } from '@/services/localization'
 import { trackEvent } from '@/lib/analytics'
+import { LocalSaveBadge } from '@/features/project-files/LocalSaveStatus'
+import { readCloudSession, subscribeCloudSession } from '@/services/cloud/session'
 
 interface TopbarProps {
   onOpenNav: () => void
@@ -20,17 +19,12 @@ interface TopbarProps {
 
 export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
   const location = useLocation()
-  const sessionName = useStudioStore((s) => s.session.name)
-  const saveStatus = useProjectStore((s) => s.status)
-  const cloudSync = useSyncExternalStore(subscribeCloudSync, getCloudSyncSnapshot, getCloudSyncSnapshot)
   const [aboutOpen, setAboutOpen] = useState(false)
   const { language, setLanguage, t } = useLanguage()
+  const session = useSyncExternalStore(subscribeCloudSession, readCloudSession, readCloudSession)
   const activeModule = getModuleByPath(location.pathname)
   const groupLabel = activeModule ? getNavGroup(activeModule.group).label : 'Workspace'
   const pageLabel = activeModule?.label ?? 'Page not found'
-  const syncDetail = cloudSync.status === 'error' || cloudSync.status === 'conflict' || cloudSync.status === 'offline'
-    ? cloudSync.message
-    : 'Current session and local save status'
 
   const buildMenuItems: readonly DropdownMenuItem[] = [
     {
@@ -69,18 +63,17 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <span
-            className="hidden items-center gap-2 rounded-full border border-line bg-surface/60 px-3 py-1.5 text-[11px] text-ink-muted xl:inline-flex"
-            title={syncDetail}
+          <LocalSaveBadge className="hidden sm:inline-flex" />
+
+          <Link
+            to={session ? '/workspace' : '/workspace?mode=sign-in'}
+            data-account-link=""
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface/70 px-2.5 text-[12px] font-semibold text-ink-muted transition-colors hover:text-ink"
           >
-            <FolderKanban className="size-3.5 text-ink-subtle" strokeWidth={1.8} aria-hidden="true" />
-            <span className="max-w-32 truncate">{sessionName}</span>
-            <span className="h-3 w-px bg-line" aria-hidden="true" />
-            <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-subtle">
-              {t(cloudSync.status === 'local' ? saveStatus : cloudSync.status === 'offline' ? 'Offline' : cloudSync.status === 'conflict' ? 'Conflict' : cloudSync.status === 'error' ? 'Sync issue' : cloudSync.status === 'syncing' ? 'Syncing' : 'Synced')}
-            </span>
-          </span>
-          <span className="sr-only" role="status" aria-live="polite">{cloudSync.message}</span>
+            {session ? <UserRound className="size-3.5" strokeWidth={1.9} aria-hidden="true" /> : <LogIn className="size-3.5" strokeWidth={1.9} aria-hidden="true" />}
+            <span className="hidden sm:inline">{t(session ? 'Account' : 'Sign in')}</span>
+            <span className="sr-only sm:hidden">{t(session ? 'Account' : 'Sign in')}</span>
+          </Link>
 
           <button type="button" onClick={() => {
             const next = language === 'en' ? 'ar' : 'en'

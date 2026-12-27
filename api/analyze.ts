@@ -46,6 +46,9 @@ export default async function analyze(request: IncomingMessage, response: Server
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     APP_ORIGIN: process.env.APP_ORIGIN,
     ADMIN_PRIORITY_EMAILS: process.env.ADMIN_PRIORITY_EMAILS,
+    GUEST_QUOTA_SECRET: process.env.GUEST_QUOTA_SECRET,
+    NODE_ENV: process.env.NODE_ENV,
+    VERCEL_ENV: process.env.VERCEL_ENV,
   })
 
   // The job row now exists. Process it immediately instead of waiting for a cron

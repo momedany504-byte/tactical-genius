@@ -8,7 +8,6 @@ import {
   LayoutGrid,
   MonitorPlay,
   PenTool,
-  Radio,
   ShieldCheck,
 } from 'lucide-react'
 import { BrandMark } from '@/components/brand/BrandMark'
@@ -52,12 +51,6 @@ const FEATURES: readonly Feature[] = [
       'Rehearse every movement frame by frame and export a 30-second clip to share with your squad.',
   },
   {
-    icon: Radio,
-    title: 'Live Lectures',
-    description:
-      'Teach the game live with a synced tactical board, voice and screen sharing.',
-  },
-  {
     icon: BrainCircuit,
     title: 'AI Tactical Analyst',
     description:
@@ -85,7 +78,7 @@ const QUICK_STEPS: readonly QuickStep[] = [
   {
     icon: MonitorPlay,
     title: 'Present it',
-    description: 'Go live with a Live Lecture or export a 30-second video of the simulation.',
+    description: 'Export a 30-second video of the simulation or a clean pitch image to share with your squad.',
   },
 ]
 
@@ -339,7 +332,7 @@ export function LandingPage() {
               </h1>
 
               <p className="mt-5 max-w-xl text-pretty text-[14px] leading-7 text-ink-muted sm:text-[15px]">
-                {t('Turn your tactical idea into a living 3D plan. Build it, rehearse it frame by frame, and present it live — all from one coaching workspace.')}
+                {t('Turn your tactical idea into a living 3D plan. Build it, rehearse it frame by frame, and share it from one coaching workspace.')}
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-2.5">
@@ -386,7 +379,7 @@ export function LandingPage() {
                 {t('Everything you need to coach the idea.')}
               </h2>
               <p className="mt-4 text-[13.5px] leading-6 text-ink-muted sm:text-[14.5px]">
-                {t('Four connected tools take a plan from the drawing board to the dressing room — without leaving the browser.')}
+                {t('Three connected tools take a plan from the drawing board to the dressing room — without leaving the browser.')}
               </p>
             </div>
 

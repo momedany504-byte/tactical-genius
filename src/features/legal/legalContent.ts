@@ -10,7 +10,9 @@
  * are stable URL fragments and never translated.
  */
 
-export type LegalDocumentId = 'privacy' | 'terms'
+import { PRICING } from '@/config/pricing'
+
+export type LegalDocumentId = 'privacy' | 'terms' | 'refund'
 export type LegalLanguage = 'en' | 'ar'
 
 export interface LegalSection {
@@ -23,6 +25,10 @@ export interface LegalSection {
   closing?: readonly string[]
   /** Render the current contact channels from the central config below the copy. */
   contact?: boolean
+  /** Render the standalone Refund Policy cross-link. */
+  refundLink?: boolean
+  /** Render the official support email, or a visible pre-launch placeholder when it is not configured. */
+  refundContact?: boolean
 }
 
 export interface LegalDocument {
@@ -31,6 +37,8 @@ export interface LegalDocument {
   summary: string
   /** ISO date shown in the "Last Updated" badge and the schema.org timestamp. */
   lastUpdated: string
+  /** Optional month/year display for policies that intentionally omit the day. */
+  lastUpdatedLabel?: string
   sections: readonly LegalSection[]
 }
 
@@ -350,6 +358,12 @@ const termsEnglish: LegalDocument = {
         'If any provision is invalid or unenforceable, the rest remain in full force. Questions about these Terms can go through the channels below.',
       ],
     },
+    {
+      id: 'refund-policy',
+      title: 'Refund & Cancellation Policy',
+      refundLink: true,
+      paragraphs: ['Paid plans and cancellations are covered by our standalone Refund & Cancellation Policy.'],
+    },
   ],
 }
 
@@ -463,10 +477,124 @@ const termsArabic: LegalDocument = {
         'إذا كان أي حكم باطلاً أو غير قابل للتنفيذ، ظلت الأحكام المتبقية سارية. ويمكن إرسال الأسئلة عن هذه الشروط عبر قنوات التواصل أدناه.',
       ],
     },
+    {
+      id: 'refund-policy',
+      title: 'سياسة الاسترجاع والإلغاء',
+      refundLink: true,
+      paragraphs: ['تخضع الباقات المدفوعة والإلغاء لسياسة الاسترجاع والإلغاء المستقلة، ويمكنك قراءة تفاصيل الاسترداد عبر الرابط أدناه.'],
+    },
+  ],
+}
+
+const refundEnglish: LegalDocument = {
+  id: 'refund',
+  title: 'Refund & Cancellation Policy',
+  summary: 'How paid plans, cancellations and refunds will work when paid checkout opens.',
+  lastUpdated: LEGAL_LAST_UPDATED,
+  lastUpdatedLabel: 'December 2026',
+  sections: [
+    {
+      id: 'current-status',
+      title: 'Current Status (Early Access)',
+      paragraphs: [
+        'No payments are currently collected on the platform. Joining Early Access is free and creates no billing obligation.',
+      ],
+    },
+    {
+      id: 'upcoming-paid-digital-plans',
+      title: 'Upcoming Paid Digital Plans',
+      paragraphs: [
+        `Once paid checkout opens, the available plans will be the one-time Pay-As-You-Go Pack (${PRICING.pack.priceLabel} — ${PRICING.pack.analyses} deep analyses) and the monthly Pro subscription (${PRICING.pro.priceLabel}/month — ${PRICING.pro.analyses} deep analyses per month). The prices and limits shown on the pricing screen at checkout will apply.`,
+      ],
+    },
+    {
+      id: 'failed-analyses-protection',
+      title: 'Failed Analyses Protection',
+      paragraphs: [
+        'Failed, timed-out or interrupted deep analyses never deduct from your allowance or reduce the deep analyses available to you.',
+      ],
+    },
+    {
+      id: 'cancellation',
+      title: 'Cancellation (Pro Monthly)',
+      paragraphs: [
+        'You may cancel Pro at any time before renewal. Cancellation stops future renewals immediately and keeps your access active until the end of the current paid period.',
+      ],
+    },
+    {
+      id: 'refund-eligibility',
+      title: 'Refund Eligibility',
+      paragraphs: [
+        'You may request a full refund within 14 days of purchase if the plan or pack has not been meaningfully used (no or minimal deep analyses consumed), or for duplicate charges or unresolved technical faults that prevent access.',
+        'Once digital analysis credits have been substantially consumed, purchases are generally non-refundable. This does not limit any mandatory consumer rights under applicable law.',
+      ],
+    },
+    {
+      id: 'request-a-refund',
+      title: 'How to Request a Refund & Timing',
+      refundContact: true,
+      paragraphs: [
+        'To request a refund, contact support with your account email and purchase details. Approved refunds are returned to the original payment method, typically within 5–10 business days depending on your card issuer or bank.',
+      ],
+    },
+  ],
+}
+
+const refundArabic: LegalDocument = {
+  id: 'refund',
+  title: 'سياسة الاسترجاع والإلغاء',
+  summary: 'كيف ستعمل الباقات المدفوعة والإلغاء والاسترداد عند فتح الدفع.',
+  lastUpdated: LEGAL_LAST_UPDATED,
+  lastUpdatedLabel: 'ديسمبر 2026',
+  sections: [
+    {
+      id: 'current-status',
+      title: 'الوضع الحالي (الدخول المبكر)',
+      paragraphs: [
+        'لا يتم تحصيل أي مدفوعات على المنصة حالياً. الانضمام إلى الدخول المبكر مجاني ولا يترتب عليه أي التزام بالدفع.',
+      ],
+    },
+    {
+      id: 'upcoming-paid-digital-plans',
+      title: 'الباقات الرقمية المدفوعة القادمة',
+      paragraphs: [
+        `عند فتح الدفع، ستكون الباقات المتاحة هي باقة الرصيد لمرة واحدة (${PRICING.pack.priceLabel} — ${PRICING.pack.analyses} تحليل عميق) واشتراك Pro الشهري (${PRICING.pro.priceLabel}/شهر — ${PRICING.pro.analyses} تحليل عميق شهرياً). تسري الأسعار والحدود المعروضة على شاشة الأسعار عند الدفع.`,
+      ],
+    },
+    {
+      id: 'failed-analyses-protection',
+      title: 'حماية التحليلات الفاشلة',
+      paragraphs: [
+        'التحليلات العميقة التي تفشل أو تنتهي مهلتها أو تُقاطع لا تُخصم أبداً من رصيدك أو تقلل التحليلات المتاحة لك.',
+      ],
+    },
+    {
+      id: 'cancellation',
+      title: 'الإلغاء (اشتراك Pro الشهري)',
+      paragraphs: [
+        'يمكنك إلغاء Pro في أي وقت قبل التجديد. يوقف الإلغاء التجديدات المستقبلية فوراً ويُبقي وصولك نشطاً حتى نهاية الفترة المدفوعة الحالية.',
+      ],
+    },
+    {
+      id: 'refund-eligibility',
+      title: 'أهلية الاسترداد',
+      paragraphs: [
+        'يمكنك طلب استرداد كامل خلال 14 يوماً من الشراء إذا لم تُستخدم الباقة أو الرصيد استخداماً جوهرياً (لم يُستهلك أي تحليل أو استُهلك الحد الأدنى)، أو في حال الخصم المكرر أو الأعطال التقنية غير المحلولة التي تمنع الوصول.',
+        'بعد استهلاك أرصدة التحليلات الرقمية بشكل جوهري، تصبح المشتريات غير قابلة للاسترداد عموماً. لا يحد ذلك من أي حقوق استهلاكية إلزامية بموجب القانون المعمول به.',
+      ],
+    },
+    {
+      id: 'request-a-refund',
+      title: 'كيفية طلب الاسترداد والتوقيت',
+      refundContact: true,
+      paragraphs: [
+        'لمعرفة كيفية طلب الاسترداد: تواصل مع الدعم مع بريد حسابك وتفاصيل الشراء. تُعاد المبالغ المستردة المعتمدة إلى وسيلة الدفع الأصلية، عادةً خلال 5–10 أيام عمل حسب جهة إصدار البطاقة أو البنك.',
+      ],
+    },
   ],
 }
 
 export const LEGAL_DOCUMENTS: Record<LegalLanguage, Record<LegalDocumentId, LegalDocument>> = {
-  en: { privacy: privacyEnglish, terms: termsEnglish },
-  ar: { privacy: privacyArabic, terms: termsArabic },
+  en: { privacy: privacyEnglish, terms: termsEnglish, refund: refundEnglish },
+  ar: { privacy: privacyArabic, terms: termsArabic, refund: refundArabic },
 }

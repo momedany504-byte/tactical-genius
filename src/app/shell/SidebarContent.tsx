@@ -11,6 +11,7 @@ import type { ModuleDefinition } from '@/config/modules'
 import { cn } from '@/lib/cn'
 import { readCloudSession, subscribeCloudSession } from '@/services/cloud/client'
 import { useLanguage } from '@/services/localization'
+import { CLOUD_SYNC_MODE } from '@/config/features'
 
 interface SidebarContentProps {
   variant: 'desktop' | 'mobile'
@@ -111,9 +112,11 @@ export function SidebarContent({
               <span aria-hidden="true">●</span><span className={isCollapsed ? 'sr-only' : ''}>{t('Account & workspace')}</span>
             </NavLink>
           ) : <>
-            <Link to="/workspace?mode=sign-up" aria-label={t('Create account')} title={isCollapsed ? t('Create account') : undefined} onClick={onNavigate} className="flex h-10 items-center gap-3 rounded-xl bg-turf-400 px-3 text-[13px] font-bold text-canvas hover:bg-turf-300">
-              <span aria-hidden="true">＋</span><span className={isCollapsed ? 'sr-only' : ''}>{t('Create account')}</span>
-            </Link>
+            {CLOUD_SYNC_MODE !== 'admin_only' ? (
+              <Link to="/workspace?mode=sign-up" aria-label={t('Create account')} title={isCollapsed ? t('Create account') : undefined} onClick={onNavigate} className="flex h-10 items-center gap-3 rounded-xl bg-turf-400 px-3 text-[13px] font-bold text-canvas hover:bg-turf-300">
+                <span aria-hidden="true">＋</span><span className={isCollapsed ? 'sr-only' : ''}>{t('Create account')}</span>
+              </Link>
+            ) : null}
             <Link to="/workspace?mode=sign-in" aria-label={t('Sign in')} title={isCollapsed ? t('Sign in') : undefined} onClick={onNavigate} className="flex h-9 items-center gap-3 rounded-xl px-3 text-[12px] font-semibold text-ink-muted hover:bg-white/[0.035] hover:text-ink">
               <span aria-hidden="true">↪</span><span className={isCollapsed ? 'sr-only' : ''}>{t('Sign in')}</span>
             </Link>

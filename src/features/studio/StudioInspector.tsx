@@ -21,6 +21,7 @@ import { SelectedSlotCard } from './SelectedSlotCard'
 import { DrawingInspector } from './editor/DrawingInspector'
 import { EquipmentInspector } from './editor/EquipmentInspector'
 import { InstructionPanels } from './editor/InstructionPanels'
+import { TacticalLayerInspector } from './editor/TacticalLayerInspector'
 
 const FORMAT_LABELS: Record<MatchFormatId, string> = {
   '11-a-side': '11-a-side',
@@ -88,6 +89,7 @@ export function StudioInspector({ format, workspace, quality }: StudioInspectorP
       <SelectedSlotCard workspace={workspace} />
       <InstructionPanels />
       <DrawingInspector />
+      <TacticalLayerInspector />
       <EquipmentInspector equipment={workspace.equipment} />
 
       <Card className="p-4" data-workspace-card="">

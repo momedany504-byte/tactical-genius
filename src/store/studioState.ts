@@ -56,6 +56,9 @@ export interface StudioState {
   editorMessage: string | null
   selectedDrawingId: EntityId | null
   selectedEquipmentId: EntityId | null
+  selectedLayerId: EntityId | null
+  /** Transient visibility switch for the tactical layer array. */
+  showTacticalLayers: boolean
   pendingNote: NormalizedPoint | null
   history: EditorHistory
   session: TacticalSession
@@ -168,6 +171,8 @@ export function createInitialStudioState(options: InitialStudioOptions = {}): St
     editorMessage: null,
     selectedDrawingId: null,
     selectedEquipmentId: null,
+    selectedLayerId: null,
+    showTacticalLayers: true,
     pendingNote: null,
     history: emptyHistory(),
     squads,

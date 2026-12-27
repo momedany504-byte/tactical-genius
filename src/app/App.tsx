@@ -7,6 +7,7 @@ import { LocalizedContent } from '@/services/localization'
 import { AnalyticsTracker } from './AnalyticsTracker'
 import { DeepLinkHandler } from './DeepLinkHandler'
 import { PwaUpdatePrompt } from '@/components/pwa/PwaUpdatePrompt'
+import { EarlyAccessModal } from '@/features/early-access/EarlyAccessModal'
 
 /**
  * Application entry component.
@@ -24,6 +25,7 @@ export default function App() {
               <AnalyticsTracker />
               <DeepLinkHandler />
               <AppRoutes />
+              <EarlyAccessModal />
               <PwaUpdatePrompt />
             </LocalizedContent>
           </PersistenceBoundary>

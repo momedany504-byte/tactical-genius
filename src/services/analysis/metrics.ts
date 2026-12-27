@@ -49,6 +49,12 @@ export interface TeamGeometricMetrics {
   /** Global normalised centroid of the assigned players. */
   centroid: { x: number; y: number } | null
   lines: FormationLineMetric[]
+  /** Lateral distribution relative to the team's attacking direction. */
+  leftRightBalance: { left: number; centre: number; right: number; balance: number }
+  /** Assigned players in this team's defensive, middle and attacking thirds. */
+  thirds: { defensive: number; middle: number; attacking: number }
+  /** Mean pairwise distance between assigned players in metres; lower is more compact. */
+  compactnessMeters: number | null
 }
 
 export interface LocalGeometricMetrics {
@@ -59,6 +65,8 @@ export interface LocalGeometricMetrics {
   drawings: number
   equipment: number
   pitch: { lengthMeters: number; widthMeters: number }
+  /** Home minus away player count in each global pitch third (positive = home overload). */
+  numericalSuperiority: { defensive: number; middle: number; attacking: number }
 }
 
 interface MetricPlayer {
@@ -94,6 +102,9 @@ function teamMetrics(side: TeamSide, players: readonly MetricPlayer[], dimension
     return {
       side, assigned: 0, widthMeters: 0, depthMeters: 0, lineSpacingMeters: null, lineGapsMeters: [],
       averageDepthMeters: 0, centroid: null,
+      leftRightBalance: { left: 0, centre: 0, right: 0, balance: 0 },
+      thirds: { defensive: 0, middle: 0, attacking: 0 },
+      compactnessMeters: null,
       lines: FORMATION_LINE_ORDER.map((key) => ({
         key, label: FORMATION_LINE_LABELS[key], count: 0, averageDepthMeters: 0, widthMeters: 0, minDepthMeters: 0, maxDepthMeters: 0,
       })),
@@ -120,6 +131,34 @@ function teamMetrics(side: TeamSide, players: readonly MetricPlayer[], dimension
   const outfieldLines = lines.filter((line) => line.key !== 'gk' && line.count > 0)
   const lineGapsMeters = outfieldLines.slice(1).map((line, index) => round(line.averageDepthMeters - outfieldLines[index]!.averageDepthMeters))
   const lineSpacingMeters = lineGapsMeters.length ? round(average(lineGapsMeters)) : null
+  let left = 0
+  let centre = 0
+  let right = 0
+  let defensive = 0
+  let middle = 0
+  let attacking = 0
+  for (const player of players) {
+    // Mirror the lateral axis for the away side so "left" is always the
+    // team's own left when attacking.
+    const lateral = side === 'home' ? player.globalPoint.y : 1 - player.globalPoint.y
+    if (lateral < 1 / 3) left += 1
+    else if (lateral > 2 / 3) right += 1
+    else centre += 1
+    const depth = player.depthMeters / dimensions.length
+    if (depth < 1 / 3) defensive += 1
+    else if (depth < 2 / 3) middle += 1
+    else attacking += 1
+  }
+  let pairwise = 0
+  let pairs = 0
+  for (let i = 0; i < players.length; i += 1) {
+    for (let j = i + 1; j < players.length; j += 1) {
+      const a = players[i]!.globalPoint
+      const b = players[j]!.globalPoint
+      pairwise += Math.hypot((a.x - b.x) * dimensions.length, (a.y - b.y) * dimensions.width)
+      pairs += 1
+    }
+  }
   return {
     side,
     assigned: players.length,
@@ -130,6 +169,9 @@ function teamMetrics(side: TeamSide, players: readonly MetricPlayer[], dimension
     averageDepthMeters: round(average(players.map((player) => player.depthMeters))),
     centroid: { x: Number(average(xs).toFixed(4)), y: Number(average(ys).toFixed(4)) },
     lines,
+    leftRightBalance: { left, centre, right, balance: Number(((right - left) / players.length).toFixed(2)) },
+    thirds: { defensive, middle, attacking },
+    compactnessMeters: pairs ? round(pairwise / pairs) : null,
   }
 }
 
@@ -146,6 +188,13 @@ export function computeLocalGeometricMetrics(workspace: SessionWorkspace, squads
   const teamCentroidGapMeters = home.centroid && away.centroid
     ? round(Math.abs(home.centroid.x - away.centroid.x) * dimensions.length)
     : null
+  const countThird = (players: readonly MetricPlayer[], third: 'defensive' | 'middle' | 'attacking'): number =>
+    players.filter((player) => {
+      const x = player.globalPoint.x
+      if (third === 'defensive') return x < 1 / 3
+      if (third === 'middle') return x >= 1 / 3 && x < 2 / 3
+      return x >= 2 / 3
+    }).length
   return {
     home,
     away,
@@ -153,5 +202,10 @@ export function computeLocalGeometricMetrics(workspace: SessionWorkspace, squads
     drawings: workspace.drawings.length,
     equipment: workspace.equipment?.length ?? 0,
     pitch: { lengthMeters: dimensions.length, widthMeters: dimensions.width },
+    numericalSuperiority: {
+      defensive: countThird(homePlayers, 'defensive') - countThird(awayPlayers, 'defensive'),
+      middle: countThird(homePlayers, 'middle') - countThird(awayPlayers, 'middle'),
+      attacking: countThird(homePlayers, 'attacking') - countThird(awayPlayers, 'attacking'),
+    },
   }
 }

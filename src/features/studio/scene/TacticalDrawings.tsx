@@ -6,6 +6,7 @@ import { useStudioStore } from '@/store'
 import { drawingFillGeometry, drawingStrokeGeometry } from './drawingGeometry3d'
 import { TokenLabelOverlay } from './TokenLabelOverlay'
 import { useDrawingInteraction } from './useDrawingInteraction'
+import { TacticalLayers } from './TacticalLayers'
 
 export function TacticalDrawings({ dimensions, hiddenIds, interactive = true }: { dimensions: PitchDimensions; hiddenIds?: readonly string[]; interactive?: boolean }) {
   const allDrawings = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.drawings)
@@ -18,13 +19,17 @@ export function TacticalDrawings({ dimensions, hiddenIds, interactive = true }: 
   return <group>
     {drawings.map((drawing) => <DrawingMesh key={drawing.id} drawing={drawing} dimensions={dimensions}
       selected={selected === drawing.id} onSelect={interactive && tool === 'select' ? () => select(drawing.id) : undefined} />)}
+    <TacticalLayers dimensions={dimensions} interactive={interactive} />
     {interactive ? <DrawingGesture key={`${format}:${tool}`} dimensions={dimensions} /> : null}
   </group>
 }
 
 function DrawingGesture({ dimensions }: { dimensions: PitchDimensions }) {
   const preview = useDrawingInteraction(dimensions)
-  return preview ? <DrawingMesh drawing={preview} dimensions={dimensions} selected={false} preview /> : null
+  return <>
+    {preview.drawing ? <DrawingMesh drawing={preview.drawing} dimensions={dimensions} selected={false} preview /> : null}
+    {preview.layer ? <TacticalLayers dimensions={dimensions} interactive={false} previewLayer={preview.layer} previewOnly /> : null}
+  </>
 }
 
 function DrawingMesh({ drawing, dimensions, selected, onSelect, preview = false }: {
