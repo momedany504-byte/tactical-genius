@@ -5,15 +5,17 @@ import type { EquipmentType } from '@/domain'
 import { cn } from '@/lib/cn'
 import { useLanguage } from '@/services/localization'
 import { useStudioStore } from '@/store'
-import { EQUIPMENT_CATEGORY_ICONS, EQUIPMENT_DRAG_MIME, EQUIPMENT_TYPE_ICONS } from './equipmentUi'
+import { EQUIPMENT_CATEGORY_ICONS, EQUIPMENT_COLOR_SWATCHES, EQUIPMENT_DRAG_COLOR_MIME, EQUIPMENT_DRAG_MIME, EQUIPMENT_TYPE_ICONS } from './equipmentUi'
 
 /** Compact toolbar entry point for the categorized training-equipment palette. */
 export function EquipmentPalette() {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
+  const [placementColor, setPlacementColor] = useState<string>(EQUIPMENT_COLOR_SWATCHES[0])
   const rootRef = useRef<HTMLDivElement>(null)
   const count = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.equipment?.length ?? 0)
   const addEquipment = useStudioStore((state) => state.addEquipment)
+  const setEquipmentColor = useStudioStore((state) => state.setEquipmentColor)
   const clearEquipment = useStudioStore((state) => state.clearEquipment)
 
   useEffect(() => {
@@ -35,12 +37,14 @@ export function EquipmentPalette() {
   const placeAtDefault = (type: EquipmentType) => {
     const offset = (count % 5) - 2
     const row = Math.floor(count / 5) % 5 - 2
-    addEquipment(type, { x: clamp(0.5 + offset * 0.055, 0.1, 0.9), y: clamp(0.5 + row * 0.06, 0.1, 0.9) })
+    const id = addEquipment(type, { x: clamp(0.5 + offset * 0.055, 0.1, 0.9), y: clamp(0.5 + row * 0.06, 0.1, 0.9) })
+    if (id && type !== 'extra-ball') setEquipmentColor(id, placementColor)
     setOpen(false)
   }
 
   const startDrag = (event: React.DragEvent<HTMLButtonElement>, type: EquipmentType) => {
     event.dataTransfer.setData(EQUIPMENT_DRAG_MIME, type)
+    event.dataTransfer.setData(EQUIPMENT_DRAG_COLOR_MIME, placementColor)
     event.dataTransfer.effectAllowed = 'copy'
     setOpen(false)
   }
@@ -74,6 +78,13 @@ export function EquipmentPalette() {
         {count > 0 ? <button type="button" data-clear-equipment="" onClick={() => { clearEquipment(); setOpen(false) }}
           className="shrink-0 rounded-md border border-line px-2 py-1 text-[10px] font-semibold text-ink-muted hover:border-red-300/40 hover:text-red-200">{t('Clear equipment')}</button> : null}
       </div>
+      <label className="mt-2 flex min-h-9 items-center gap-2 rounded-lg border border-line bg-canvas/40 px-2.5 text-[10.5px] font-semibold text-ink-muted">
+        <input type="color" value={placementColor} onChange={(event) => setPlacementColor(event.target.value)}
+          aria-label={t('New equipment colour')} data-equipment-placement-color=""
+          className="size-6 cursor-pointer rounded border-0 bg-transparent p-0" />
+        {t('New equipment colour')}
+        <span className="ms-auto font-mono text-[9.5px] font-normal uppercase text-ink-subtle">{placementColor}</span>
+      </label>
       <div className="mt-3 space-y-3">
         {EQUIPMENT_CATEGORIES.map((category) => {
           const CategoryIcon = EQUIPMENT_CATEGORY_ICONS[category.id]

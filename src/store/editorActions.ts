@@ -5,9 +5,10 @@ import {
   EQUIPMENT_TYPES,
   MAX_EQUIPMENT,
   normalizeRotation,
+  sanitizeEquipmentConfig,
   PLAYER_DUTY_OPTIONS, TEAM_MENTALITY_OPTIONS, TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS, TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, getActiveWorkspace,
 } from '@/domain'
-import type { EntityId, EquipmentType, NormalizedPoint, PlayerInstruction, SessionWorkspace, TeamSide, TeamTactics, TacticalDrawing, TrainingEquipmentItem } from '@/domain'
+import type { EntityId, EquipmentType, NormalizedPoint, PlayerInstruction, SessionWorkspace, TeamSide, TeamTactics, TacticalDrawing, TrainingEquipmentConfig, TrainingEquipmentItem } from '@/domain'
 import { defaultDrawingStyle, MAX_DRAWINGS, validDrawing } from '@/domain/drawing'
 import { resolvePlayerInstructionTags } from '@/domain/tactics'
 import type { DrawingInput, EditorTool } from '@/domain/drawing'
@@ -25,9 +26,11 @@ export interface EditorActions {
   updateDrawing: (id: EntityId, patch: Pick<TacticalDrawing, 'style' | 'label'>) => boolean
   deleteSelectedDrawing: () => void
   clearDrawings: () => void
-  addEquipment: (type: EquipmentType, point?: NormalizedPoint) => EntityId | null
+  addEquipment: (type: EquipmentType, point?: NormalizedPoint, config?: TrainingEquipmentConfig) => EntityId | null
   moveEquipment: (id: EntityId, point: NormalizedPoint) => boolean
   rotateEquipment: (id: EntityId, rotation: number) => boolean
+  /** Updates a placed item's configuration (wall count, ladder rungs, pairing, hurdle height…). */
+  setEquipmentConfig: (id: EntityId, patch: TrainingEquipmentConfig) => boolean
   /** Places the ball (with Smart Ball Snap when enabled) in the base board or active keyframe. */
   setBallPosition: (point: NormalizedPoint) => boolean
   setEquipmentColor: (id: EntityId, color: string) => boolean
@@ -112,7 +115,7 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
       drawings(() => [])
       set({ selectedDrawingId: null })
     },
-    addEquipment: (type, point) => {
+    addEquipment: (type, point, config) => {
       if (!EQUIPMENT_TYPES.includes(type)) return null
       const current = getActiveWorkspace(get().session).equipment ?? []
       if (current.length >= MAX_EQUIPMENT) {
@@ -121,9 +124,11 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
       }
       const info = EQUIPMENT_ITEM_INFO[type]
       const position = clampToPitch(point ?? { x: 0.5, y: 0.5 })
+      const cleanConfig = sanitizeEquipmentConfig(type, config)
       const item: TrainingEquipmentItem = {
         id: createId('equipment'), type, label: info.label,
         x: position.x, y: position.y, rotation: 0, color: info.defaultColor,
+        ...(cleanConfig ? { config: cleanConfig } : {}),
       }
       equipment((items) => [...items, item])
       set({ selectedEquipmentId: item.id, selectedDrawingId: null, selectedSlot: null, pendingNote: null, editorTool: 'select', editorMessage: null })
@@ -196,6 +201,27 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
         if (!existing || existing.rotation === nextRotation) return items
         changed = true
         return items.map((item) => item.id === id ? { ...item, rotation: nextRotation } : item)
+      })
+      return changed
+    },
+    setEquipmentConfig: (id, patch) => {
+      if (!patch || typeof patch !== 'object') return false
+      let changed = false
+      equipment((items) => {
+        const existing = items.find((item) => item.id === id)
+        if (!existing) return items
+        const merged = sanitizeEquipmentConfig(existing.type, { ...existing.config, ...patch })
+        const before = JSON.stringify(existing.config ?? null)
+        const after = JSON.stringify(merged ?? null)
+        if (before === after) return items
+        changed = true
+        return items.map((item) => {
+          if (item.id !== id) return item
+          if (merged) return { ...item, config: merged }
+          const { config: _removed, ...rest } = item
+          void _removed
+          return rest
+        })
       })
       return changed
     },

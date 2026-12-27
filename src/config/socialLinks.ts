@@ -19,6 +19,7 @@ export type SocialPlatform =
   | 'x'
   | 'discord'
   | 'telegram'
+  | 'reddit'
 
 export interface LocalisedLabel {
   en: string
@@ -42,7 +43,7 @@ export interface ContactConfig {
   whatsapp: string
 }
 
-/** The eight supported platforms — LinkedIn is intentionally not part of the brand footer. */
+/** The nine supported platforms — LinkedIn is intentionally not part of the brand footer. */
 export const SOCIAL_PLATFORMS: readonly SocialPlatform[] = [
   'youtube',
   'whatsapp',
@@ -52,6 +53,7 @@ export const SOCIAL_PLATFORMS: readonly SocialPlatform[] = [
   'x',
   'discord',
   'telegram',
+  'reddit',
 ]
 
 export const SOCIAL_LINKS: readonly SocialLinkConfig[] = [
@@ -102,6 +104,12 @@ export const SOCIAL_LINKS: readonly SocialLinkConfig[] = [
     name: 'Telegram',
     url: '',
     ariaLabel: { en: 'Tactical Genius on Telegram', ar: 'Tactical Genius على تيليجرام' },
+  },
+  {
+    platform: 'reddit',
+    name: 'Reddit',
+    url: 'https://www.reddit.com/user/Tactical_Genius_/',
+    ariaLabel: { en: 'Tactical Genius on Reddit', ar: 'Tactical Genius على ريديت' },
   },
 ]
 

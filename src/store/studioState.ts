@@ -1,5 +1,5 @@
-import { DEFAULT_CAMERA_PRESET, DEFAULT_DISPLAY_QUALITY, DEFAULT_PLAYBACK_SPEED } from '@/config/studio'
-import type { CameraPresetId, DisplayQuality, PlaybackSpeed } from '@/config/studio'
+import { DEFAULT_CAMERA_PRESET, DEFAULT_DISPLAY_QUALITY, DEFAULT_PLAYBACK_SPEED, DEFAULT_PLAYER_REPRESENTATION } from '@/config/studio'
+import type { CameraPresetId, DisplayQuality, PlaybackSpeed, PlayerRepresentation } from '@/config/studio'
 import {
   MATCH_FORMAT_IDS,
   PLAYER_LABEL_MODES,
@@ -72,6 +72,8 @@ export interface StudioState {
   /** Bumped whenever the 3D view should animate back to the active preset. */
   cameraResetNonce: number
   displayQuality: DisplayQuality
+  /** Player rendering style: full 3D figures or flat tactical discs (persisted in local preferences). */
+  playerRepresentation: PlayerRepresentation
   /** Smart Ball Snap preference (persisted separately in local preferences). */
   smartBallSnap: boolean
   /** Player id highlighted while dragging the ball near them. */
@@ -103,6 +105,7 @@ export interface InitialStudioOptions {
   customFormations?: Formation[]
   activeTeamSide?: TeamSide
   smartBallSnap?: boolean
+  playerRepresentation?: PlayerRepresentation
 }
 
 export function createStudioSession(options: InitialStudioOptions = {}): TacticalSession {
@@ -174,6 +177,7 @@ export function createInitialStudioState(options: InitialStudioOptions = {}): St
     cameraPresetByFormat: { [session.activeFormat]: DEFAULT_CAMERA_PRESET },
     cameraResetNonce: 0,
     displayQuality: options.quality ?? DEFAULT_DISPLAY_QUALITY,
+    playerRepresentation: options.playerRepresentation ?? DEFAULT_PLAYER_REPRESENTATION,
     smartBallSnap: options.smartBallSnap ?? true,
     ballSnapTargetId: null,
     ballSnapSuppressedIds: [],

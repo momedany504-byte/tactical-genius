@@ -9,7 +9,7 @@ import { cn } from '@/lib/cn'
 import { EDITOR_TOOLS } from './editorTools'
 import { EquipmentPalette } from './EquipmentPalette'
 import { ProjectStatus } from '@/features/sessions/ProjectStatus'
-import { PngExportButton } from '@/features/sessions/PngExportButton'
+import { StudioExportMenu } from '@/features/studio/StudioExportMenu'
 import { useLanguage } from '@/services/localization'
 
 export function EditorToolbar() {
@@ -37,7 +37,7 @@ export function EditorToolbar() {
     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
       <span>{MATCH_FORMATS[format].name} · <span data-drawing-count={count}>{count} drawings</span> · {selectedDrawing ? 'Drawing selected' : selectedEquipment ? 'Equipment selected' : selectedPlayer ? 'Player selected' : 'No selection'}</span>
       <ProjectStatus />
-      <PngExportButton />
+      <StudioExportMenu />
     </div>
     <div role="toolbar" aria-label={t('Tactical drawing tools')} className="mt-2 flex flex-wrap gap-1.5 pb-1">
       {commonTools.map((item) => <button key={item.id} type="button" data-editor-tool={item.id}

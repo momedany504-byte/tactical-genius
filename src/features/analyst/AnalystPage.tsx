@@ -309,7 +309,7 @@ export function AnalystPage() {
                 eyebrow="Analysis request"
                 title="Review your setup"
                 headingLevel="h2"
-                description="Your lineup, roles, opponent setup, placed equipment and geometric facts are sent securely to the analysis queue."
+                description="Your lineup, roles, opponent setup, placed equipment and geometric facts are sent securely for analysis."
               />
               <div className="mt-4 space-y-3">
                 <div className="rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted">
@@ -443,7 +443,7 @@ function InstantGeometricMetrics({ metrics }: { metrics: LocalGeometricMetrics }
         eyebrow="Local geometry"
         title="Instant geometric read"
         headingLevel="h2"
-        description="Computed instantly in your browser from the assigned players, measured in metres with no server round-trip."
+        description="Computed instantly in your browser from the assigned players, measured in metres."
         actions={<Badge tone="turf" icon={Gauge}>{t('Instant')}</Badge>}
       />
       <div className="mt-4 grid gap-3 lg:grid-cols-2">

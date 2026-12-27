@@ -103,11 +103,11 @@ export function loadJitsiExternalApi(url: string, doc: Document = document, time
       if (error) { if (created) script?.remove(); scripts.delete(url); reject(error); return }
       const api = typeof window !== 'undefined' ? window.JitsiMeetExternalAPI : undefined
       if (api) resolve(api)
-      else { if (created) script?.remove(); scripts.delete(url); reject(new Error('Jitsi API did not initialize.')) }
+      else { if (created) script?.remove(); scripts.delete(url); reject(new Error('The video room could not be started. Please try again.')) }
     }
     const onLoad = () => finish()
-    const onError = () => finish(new Error('Jitsi API script failed to load.'))
-    const timer = setTimeout(() => finish(new Error('Jitsi API script timed out.')), timeoutMs)
+    const onError = () => finish(new Error('The video room could not load. Please check your connection and try again.'))
+    const timer = setTimeout(() => finish(new Error('The video room could not load. Please check your connection and try again.')), timeoutMs)
     script.addEventListener('load', onLoad, { once: true }); script.addEventListener('error', onError, { once: true })
     if (created) (doc.head ?? doc.documentElement).append(script)
   })
@@ -232,7 +232,7 @@ export function bindJitsiEvents(api: JitsiApi, onEvent: (event: JitsiEventName, 
 export function safeJitsiError(payload?: JitsiEvent): string {
   const error = payload?.error
   if (error && typeof error === 'object' && 'name' in error && typeof error.name === 'string') {
-    if (/permission|denied|device/i.test(error.name)) return 'Jitsi device permission failed.'
+    if (/permission|denied|device/i.test(error.name)) return 'Camera or microphone permission was denied.'
   }
-  return 'Jitsi meeting could not be started. Check provider configuration and try again.'
+  return 'The video room could not be started. Please try again.'
 }

@@ -85,7 +85,7 @@ export class RoomSession {
       body: JSON.stringify({ roomId: this.options.room, role: this.options.host ? 'host' : 'viewer', ...(previousToken ? { previousToken } : {}) }),
       referrerPolicy: 'no-referrer', signal: this.controller.signal,
     })
-    if (!response.ok) throw new Error(response.status === 503 ? 'Live service is not configured for this deployment.' : 'Room access was denied.')
+    if (!response.ok) throw new Error(response.status === 503 ? 'Live Lecture is not available yet.' : 'Room access was denied.')
     const value = await response.json() as Capability
     if (!validSessionId(value.sessionId) || typeof value.token !== 'string' || !Number.isSafeInteger(value.startedAt)
       || !Number.isSafeInteger(value.expiresAt) || !Array.isArray(value.iceServers)) throw new Error('Room access could not be verified.')
@@ -93,9 +93,9 @@ export class RoomSession {
   }
   async start(): Promise<void> {
     try {
-      if (typeof RTCPeerConnection === 'undefined') throw new Error('P2P unavailable. Check your network or ask the coach to configure TURN.')
+      if (typeof RTCPeerConnection === 'undefined') throw new Error('Direct video connection unavailable. Check your network and try again.')
       const config = getCloudConfig()
-      if (!config) throw new Error('Live Lecture needs Supabase to be configured.')
+      if (!config) throw new Error('Live Lecture needs Cloud Sync to be configured.')
       const capability = await this.issue()
       if (this.disposed) return
       this.capability = capability
@@ -146,7 +146,7 @@ export class RoomSession {
           if (channel === this.members || (this.options.host && channel === this.hostChannel)) void this.track()
         } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status) && !this.disposed) {
           this.controller.signal.removeEventListener('abort', abort)
-          this.options.onStatus('offline'); reject(new Error('Private room connection failed. Check Realtime authorization.'))
+          this.options.onStatus('offline'); reject(new Error('Private room connection failed. Please try again.'))
         }
       })
     })

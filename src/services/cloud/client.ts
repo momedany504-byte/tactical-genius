@@ -52,10 +52,10 @@ async function request(path: string, init: RequestInit = {}, token?: string): Pr
   let response: Response
   try {
     response = await fetch(`${config.url}${path}`, { ...init, headers: { apikey: config.anonKey, 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...init.headers } })
-  } catch { throw new CloudClientError('The cloud service could not be reached. Local work remains available.', 'network') }
-  if (response.status === 401 || response.status === 403) throw new CloudClientError('Cloud authentication has expired or does not allow this action. Sign in again.', 'unauthorized')
+  } catch { throw new CloudClientError('Cloud Sync could not be reached. Local work remains available.', 'network') }
+  if (response.status === 401 || response.status === 403) throw new CloudClientError('Your sign-in has expired or does not allow this action. Sign in again.', 'unauthorized')
   if (response.status === 409) throw new CloudClientError('The cloud record conflicts with another change.', 'conflict')
-  if (!response.ok) throw new CloudClientError(`The cloud service returned HTTP ${response.status}.`, 'server')
+  if (!response.ok) throw new CloudClientError('Cloud Sync is temporarily unavailable. Please try again.', 'server')
   if (response.status === 204) return null
   try { return await response.json() } catch { return null }
 }
@@ -135,19 +135,19 @@ async function invitationAction(body: Record<string, unknown>): Promise<{ invite
     response = await fetch('/api/workspace-invitations', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(body),
     })
-  } catch { throw new CloudClientError('The invitation service could not be reached. The action was not confirmed; refresh before retrying.', 'network') }
+  } catch { throw new CloudClientError('Cloud Sync could not be reached. The action was not confirmed; refresh before retrying.', 'network') }
   if (readCloudSession()?.user.id !== session.user.id) throw new CloudClientError('The signed-in account changed. Reload before continuing.', 'conflict')
   const value = await response.json().catch(() => null) as { error?: string; inviteUrl?: string; workspaceId?: string; cancelled?: boolean } | null
   if (!response.ok) {
     const messages: Record<string, string> = {
-      invitation_service_not_configured: 'Invite links are not configured. Deploy /api/workspace-invitations with SUPABASE_URL, SUPABASE_ANON_KEY and APP_ORIGIN (or VERCEL_URL), then apply the invitation migrations.',
+      invitation_service_not_configured: 'Invite links are not configured yet. Please try again later.',
       not_authorized: 'Only workspace owners and admins can manage invitations.',
       invitation_link_failed: 'The invite link could not be made ready. Refresh pending invitations before trying again.',
       email_not_confirmed: 'Confirm the invited email address before accepting the workspace invitation.',
       invitation_unavailable: 'This invitation is invalid, expired, cancelled, already accepted, or for a different confirmed email address.',
       invitation_exists: 'This person is already a member or has a pending invitation. Cancel the existing invitation before creating another link.',
     }
-    throw new CloudClientError(messages[value?.error ?? ''] ?? (response.status === 404 ? 'The server invitation endpoint is not deployed. See docs/DEPLOYMENT.md for Vercel and Supabase setup.' : 'The invitation request could not be completed. Refresh and check server configuration.'), response.status === 401 || response.status === 403 ? 'unauthorized' : 'server')
+    throw new CloudClientError(messages[value?.error ?? ''] ?? (response.status === 404 ? 'Invitations are not available right now. Please try again later.' : 'The invitation request could not be completed. Refresh and try again.'), response.status === 401 || response.status === 403 ? 'unauthorized' : 'server')
   }
   return value ?? {}
 }

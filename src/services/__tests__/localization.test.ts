@@ -99,7 +99,7 @@ describe('localization for Training Equipment and the Tactical Operations Room',
       'Could not copy the invite link. Copy it from the address bar.',
       'Enter a valid room code or invite link.',
       'The meeting was disconnected. Rejoin to continue.',
-      'Public Jitsi rooms are open to anyone with the invite link.',
+      'Public video rooms are open to anyone with the invite link.',
     ]) expectArabic(key)
   })
 
@@ -143,7 +143,7 @@ describe('localization for Training Equipment and the Tactical Operations Room',
       'Your account, workspaces and team access.', 'Account', 'Team Members', 'More', 'Personal', 'Team', 'Open',
       'New Team Workspace', 'Preparing your workspace…', 'Sign in to sync across your devices.',
       'Cloud sync is not configured. Work stays on this device.',
-      'Connect Supabase to sync workspaces across your devices.', 'Team workspace created.',
+      'Connect Cloud Sync to sync workspaces across your devices.', 'Team workspace created.',
       'Invitation role', 'Invite email', 'Analyst (read-only)', 'Coach (editor)', 'Create invite link',
       'Invite link', 'Created invite link', 'Copy link', 'The link works once for the invited email and expires in 7 days.',
       'Invite link copied.', 'Select and copy the invite link above.', 'Invite link created. It can be used once by the invited email.',
@@ -160,5 +160,19 @@ describe('localization for Training Equipment and the Tactical Operations Room',
     expect(translate('Synced', 'ar')).toBe('متزامن')
     expect(translate('Saving…', 'ar')).toBe('جاري الحفظ…')
     expect(translate('Offline', 'ar')).toBe('بدون إنترنت')
+  })
+
+  it('localizes player representation, kit patterns, Drill Card and video export controls', () => {
+    for (const key of [
+      'Player representation', '3D Players', 'Discs', 'Show full 3D player models',
+      'Show flat numbered tactical discs', 'Kit pattern', 'Pattern accent', 'Vertical stripes',
+      'Horizontal hoops', 'Diagonal sash', 'Contrast sleeves', 'Chevron / V-band', 'Checkered',
+      'Export Image (PNG)', 'Export Drill Card (PDF / PNG)', 'Export Drill Card', 'Drill Card',
+      'Drill title', 'Tactical / technical objective', 'Coaching points', 'Download PNG', 'Download PDF',
+      'Video export', 'Aspect ratio', '16:9 Landscape', '9:16 Reel', 'Video quality',
+      '1080p Full HD', '720p Lite', 'Slow motion around key moment', 'Top title bar',
+      'Mannequins in wall', 'Connect wall figures', 'Ladder rungs', 'Hurdle height (cm)',
+      'Pair poles as a passing gate', 'Standard mini goal', 'Target goal', 'Zone shape',
+    ]) expectArabic(key)
   })
 })

@@ -220,7 +220,7 @@ describe('player draft validation', () => {
       validatePlayerDraft({ ...valid, photoUrl: 'https://example.com/a.jpg' }, existing).valid,
     ).toBe(true)
     expect(validatePlayerDraft({ ...valid, photoUrl: 'javascript:alert(1)' }, existing).errors.photoUrl).toMatch(
-      /image data URL/,
+      /supported JPEG, PNG or WebP image/,
     )
     expect(
       validatePlayerDraft({ ...valid, photoUrl: `data:image/png;base64,${'A'.repeat(600_001)}` }, existing)

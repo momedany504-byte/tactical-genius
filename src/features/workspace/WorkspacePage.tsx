@@ -353,7 +353,7 @@ export function WorkspacePage() {
               )}
             </>
           ) : (
-            <p className="mt-3 text-[12px] leading-5 text-ink-muted">{t(configured ? 'Sign in to see your shared workspaces.' : 'Connect Supabase to sync workspaces across your devices.')}</p>
+            <p className="mt-3 text-[12px] leading-5 text-ink-muted">{t(configured ? 'Sign in to see your shared workspaces.' : 'Connect Cloud Sync to sync workspaces across your devices.')}</p>
           )}
         </Card>
 

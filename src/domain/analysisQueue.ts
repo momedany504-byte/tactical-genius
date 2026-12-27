@@ -190,7 +190,7 @@ function readPlayerMovements(value: unknown): AnalysisPlayerMovement[] {
  * `player_by_player_movements` entries are still filtered.
  */
 export function validateTacticalAnalysisOutput(value: unknown): TacticalAnalysisOutput {
-  if (!isRecord(value)) throw new Error('The analysis response must be a JSON object.')
+  if (!isRecord(value)) throw new Error('The analysis response could not be read.')
   const executive_summary = readText(value, 'executive_summary', 'result', MAX_SUMMARY)
   const principles = value.principles_of_play
   if (!isRecord(principles)) throw new Error('principles_of_play must be an object.')

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import { useFrame } from '@react-three/fiber'
 import type { ThreeEvent } from '@react-three/fiber'
 import { CylinderGeometry, MeshBasicMaterial, MeshStandardMaterial } from 'three'
+import type { Group } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { PITCH_TOKEN_SCALE } from '@/domain'
+import { PITCH_TOKEN_SCALE, kitAccentOf, kitPatternOf } from '@/domain'
 import type {
   EntityId,
   LineupSlot,
@@ -20,7 +22,9 @@ import { EmptySlotLabel, PlayerLabel } from './PlayerLabels'
 import {
   CAPTAIN_GOLD,
   createCaptainBandGeometry,
+  createDiscTokenGeometry,
   createGroundRingGeometry,
+  createJerseyShellGeometry,
   createPlayerFigureGeometry,
 } from './playerTokenGeometry3d'
 import {
@@ -30,10 +34,16 @@ import {
   resolveTokenKit,
   tokenAccentForFormat,
   visibleTokenSlotIds,
+  getContrastText,
 } from './playerTokens3d'
 import { useTokenDrag } from './useTokenDrag'
 import { useStudioStore } from '@/store'
 import { hasBallHitPriority } from './ballHitPriority'
+import type { PlayerRepresentation } from '@/config/studio'
+import { defaultFacingYaw } from '@/domain'
+import { getDiscTokenTexture, getKitPatternTexture } from './kitPatternTexture'
+import { liveWorldFromNormalized } from '../simulation/liveSimulation'
+import type { LiveSimulationRef } from '../simulation/liveSimulation'
 
 export interface SelectedLineupSlot {
   side: TeamSide
@@ -54,6 +64,8 @@ interface PlayerTokensProps {
   simulationPositions?: Readonly<Record<string, { x: number; y: number }>>
   shadows: boolean
   locked?: boolean
+  /** Ref-driven Simulation Mode frame; token meshes and labels follow it without React renders. */
+  liveSimulation?: LiveSimulationRef
 }
 
 interface TokenResources {
@@ -62,12 +74,23 @@ interface TokenResources {
   hoverRing: ReturnType<typeof createGroundRingGeometry>
   emptyRing: ReturnType<typeof createGroundRingGeometry>
   band: ReturnType<typeof createCaptainBandGeometry>
+  jersey: ReturnType<typeof createJerseyShellGeometry>
+  discBody: ReturnType<typeof createDiscTokenGeometry>['body']
+  discTop: ReturnType<typeof createDiscTokenGeometry>['top']
 }
 
 interface TokenMaterials {
   figure: MeshStandardMaterial
   hit: MeshBasicMaterial
   gold: MeshStandardMaterial
+}
+
+interface KitResource {
+  figure: ReturnType<typeof createPlayerFigureGeometry>
+  jerseyMaterial: MeshStandardMaterial | null
+  shirt: string
+  accent: string
+  pattern: ReturnType<typeof kitPatternOf>
 }
 
 /**
@@ -90,38 +113,60 @@ export function PlayerTokens({
   simulationPositions,
   shadows,
   locked = false,
+  liveSimulation,
 }: PlayerTokensProps) {
   const [hoveredSlotId, setHoveredSlotId] = useState<EntityId | null>(null)
   const { startDrag } = useTokenDrag({ controlsRef, dimensions, onMoveSlot })
+  const representation = useStudioStore((state) => state.playerRepresentation)
 
   const playerById = useMemo(
     () => new Map((squad?.players ?? []).map((player) => [player.id, player] as const)),
     [squad],
   )
 
-  const figures = useMemo(
-    () => ({
-      outfield: createPlayerFigureGeometry(team.colors.primary, team.colors.secondary),
-      goalkeeper: createPlayerFigureGeometry(team.colors.goalkeeper, team.colors.secondary),
-    }),
-    [team.colors.primary, team.colors.goalkeeper, team.colors.secondary],
-  )
+  const kits = useMemo(() => {
+    const pattern = kitPatternOf(team.colors)
+    const accent = kitAccentOf(team.colors)
+    const build = (shirt: string): KitResource => {
+      const texture = getKitPatternTexture({ shirt, accent, pattern }, 'jersey')
+      return {
+        shirt,
+        accent,
+        pattern,
+        figure: createPlayerFigureGeometry(shirt, team.colors.secondary, {
+          sleeveColor: pattern === 'contrast-sleeves' ? accent : shirt,
+        }),
+        jerseyMaterial: texture
+          ? new MeshStandardMaterial({ map: texture, roughness: 0.62, metalness: 0.02 })
+          : null,
+      }
+    }
+    return { outfield: build(team.colors.primary), goalkeeper: build(team.colors.goalkeeper) }
+  }, [team.colors])
   useEffect(
     () => () => {
-      figures.outfield.dispose()
-      figures.goalkeeper.dispose()
+      kits.outfield.figure.dispose()
+      kits.goalkeeper.figure.dispose()
+      kits.outfield.jerseyMaterial?.dispose()
+      if (kits.goalkeeper.jerseyMaterial !== kits.outfield.jerseyMaterial) kits.goalkeeper.jerseyMaterial?.dispose()
     },
-    [figures],
+    [kits],
   )
 
   const resources = useMemo<TokenResources>(
-    () => ({
-      hit: new CylinderGeometry(TOKEN_HIT_RADIUS, TOKEN_HIT_RADIUS, TOKEN_HIT_HEIGHT, 12),
-      selectRing: createGroundRingGeometry(0.98, 1.2),
-      hoverRing: createGroundRingGeometry(0.98, 1.13),
-      emptyRing: createGroundRingGeometry(0.52, 0.66),
-      band: createCaptainBandGeometry(),
-    }),
+    () => {
+      const disc = createDiscTokenGeometry()
+      return {
+        hit: new CylinderGeometry(TOKEN_HIT_RADIUS, TOKEN_HIT_RADIUS, TOKEN_HIT_HEIGHT, 12),
+        selectRing: createGroundRingGeometry(0.98, 1.2),
+        hoverRing: createGroundRingGeometry(0.98, 1.13),
+        emptyRing: createGroundRingGeometry(0.52, 0.66),
+        band: createCaptainBandGeometry(),
+        jersey: createJerseyShellGeometry(),
+        discBody: disc.body,
+        discTop: disc.top,
+      }
+    },
     [],
   )
   useEffect(
@@ -131,6 +176,9 @@ export function PlayerTokens({
       resources.hoverRing.dispose()
       resources.emptyRing.dispose()
       resources.band.dispose()
+      resources.jersey.dispose()
+      resources.discBody.dispose()
+      resources.discTop.dispose()
     },
     [resources],
   )
@@ -221,12 +269,14 @@ export function PlayerTokens({
             hovered={hovered}
             isCaptain={team.captainId === player.id}
             dimensions={dimensions}
-            figures={figures}
+            kits={kits}
             resources={resources}
             materials={materials}
             shadows={shadows}
             hitScale={hitScale}
             compact={compactLabels}
+            representation={representation}
+            liveSimulation={liveSimulation}
             onPointerDown={handlePointerDown}
             onHoverStart={handleHoverStart}
               onHoverEnd={handleHoverEnd}
@@ -248,12 +298,14 @@ interface PlayerTokenProps {
   hovered: boolean
   isCaptain: boolean
   dimensions: PitchDimensions
-  figures: { outfield: ReturnType<typeof createPlayerFigureGeometry>; goalkeeper: ReturnType<typeof createPlayerFigureGeometry> }
+  kits: { outfield: KitResource; goalkeeper: KitResource }
   resources: TokenResources
   materials: TokenMaterials
   shadows: boolean
   hitScale: number
   compact: boolean
+  representation: PlayerRepresentation
+  liveSimulation?: LiveSimulationRef
   onPointerDown: (event: ThreeEvent<PointerEvent>, slotId: EntityId) => void
   onHoverStart: (slotId: EntityId) => void
   onHoverEnd: (slotId: EntityId) => void
@@ -270,28 +322,97 @@ function PlayerToken({
   hovered,
   isCaptain,
   dimensions,
-  figures,
+  kits,
   resources,
   materials,
   shadows,
   hitScale,
   compact,
+  representation,
+  liveSimulation,
   onPointerDown,
   onHoverStart,
   onHoverEnd,
   simulationPosition,
 }: PlayerTokenProps) {
+  const groupRef = useRef<Group | null>(null)
   const world = simulationPosition
     ? { x: simulationPosition.x - dimensions.length / 2, y: 0, z: simulationPosition.y - dimensions.width / 2 }
     : lineupPointToWorld(slot, side, dimensions)
+  const declaredWorld = useRef(world)
+  const worldX = world.x
+  const worldZ = world.z
+  useLayoutEffect(() => {
+    declaredWorld.current = { x: worldX, y: 0, z: worldZ }
+  }, [worldX, worldZ])
+  const playerKey = `${side}:${slot.id}`
   const kit = resolveTokenKit(team.colors, player, slot.position)
-  const figure = kit.goalkeeperKit ? figures.goalkeeper : figures.outfield
+  const kitResource = kit.goalkeeperKit ? kits.goalkeeper : kits.outfield
+  const discTexture = representation === 'discs'
+    ? getDiscTokenTexture({
+        shirt: kitResource.shirt,
+        accent: kitResource.accent,
+        pattern: kitResource.pattern,
+        number: String(player.shirtNumber),
+        textColor: getContrastText(kitResource.shirt),
+      })
+    : null
+  const liveWorld = liveSimulation?.current
+
+  useFrame(() => {
+    const group = groupRef.current
+    if (!group) return
+    const live = liveSimulation?.current
+    if (live?.active && live.pose && live.dimensions) {
+      const point = live.pose.players[playerKey]
+      if (point) {
+        const position = liveWorldFromNormalized(point, live.dimensions)
+        group.position.set(position.x, 0, position.z)
+        group.rotation.y = live.pose.facing?.[playerKey] ?? defaultFacingYaw(side)
+        return
+      }
+    }
+    const fallback = declaredWorld.current
+    group.position.set(fallback.x, 0, fallback.z)
+    group.rotation.y = defaultFacingYaw(side)
+  })
+
+  const facing = liveWorld?.active && liveWorld.pose?.facing?.[playerKey] !== undefined
+    ? liveWorld.pose.facing[playerKey]!
+    : defaultFacingYaw(side)
 
   return (
     <>
-      <group position={[world.x, 0, world.z]}>
-        <mesh geometry={figure} material={materials.figure} castShadow={shadows} />
-        {isCaptain ? <mesh geometry={resources.band} material={materials.gold} /> : null}
+      <group ref={groupRef} position={[world.x, 0, world.z]} rotation={[0, facing, 0]}>
+        {representation === 'discs' ? (
+          <>
+            <mesh geometry={resources.discBody} castShadow={shadows} receiveShadow>
+              <meshStandardMaterial color={kitResource.shirt} roughness={0.58} metalness={0.01} />
+            </mesh>
+            <mesh geometry={resources.discTop}>
+              <meshStandardMaterial
+                map={discTexture ?? undefined}
+                color={discTexture ? '#ffffff' : kitResource.shirt}
+                roughness={0.54}
+                metalness={0.01}
+              />
+            </mesh>
+            {isCaptain ? (
+              <mesh position={[0, 0.078, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={3}>
+                <ringGeometry args={[0.62, 0.7, 48]} />
+                <meshBasicMaterial color={CAPTAIN_GOLD} transparent opacity={0.96} depthWrite={false} toneMapped={false} />
+              </mesh>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <mesh geometry={kitResource.figure} material={materials.figure} castShadow={shadows} receiveShadow />
+            {kitResource.jerseyMaterial ? (
+              <mesh geometry={resources.jersey} material={kitResource.jerseyMaterial} castShadow={shadows} receiveShadow />
+            ) : null}
+            {isCaptain ? <mesh geometry={resources.band} material={materials.gold} /> : null}
+          </>
+        )}
         {selected ? (
           <mesh geometry={resources.selectRing}>
             <meshBasicMaterial
@@ -341,6 +462,9 @@ function PlayerToken({
         dimensions={dimensions}
         simulationPosition={simulationPosition}
         compact={compact}
+        representation={representation}
+        liveSimulation={liveSimulation}
+        playerKey={playerKey}
       />
     </>
   )

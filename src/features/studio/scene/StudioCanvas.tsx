@@ -22,6 +22,7 @@ import type { CameraTelemetry } from './sceneTelemetry'
 import type { SimulationFrame } from '@/domain/simulation'
 import { detectWebGLSupport } from './webgl'
 import { detectRenderDeviceProfile, getSceneRenderBudget } from './renderBudget'
+import type { LiveSimulationRef } from '../simulation/liveSimulation'
 
 export interface StudioCanvasProps {
   format: MatchFormatId
@@ -47,6 +48,7 @@ export interface StudioCanvasProps {
   locked?: boolean
   onMoveEquipment?: (equipmentId: string, point: NormalizedPoint) => void
   drawingsInteractive?: boolean
+  liveSimulation?: LiveSimulationRef
 }
 
 function WebGLFallback({ reason }: { reason: string | null }) {
@@ -63,10 +65,10 @@ function WebGLFallback({ reason }: { reason: string | null }) {
         <h2 className="mt-3 text-[15px] font-semibold text-ink">3D viewport unavailable</h2>
         <p className="mt-1.5 text-[12.5px] leading-5 text-ink-muted">
           {reason ??
-            'WebGL is unavailable or disabled in this browser. The studio controls remain usable, but the 3D pitch cannot be drawn.'}
+            'The 3D view is unavailable in this browser. The studio controls remain usable, but the pitch cannot be drawn.'}
         </p>
         <p className="mt-3 border-t border-line/70 pt-3 text-[11.5px] leading-5 text-ink-subtle">
-          Try enabling hardware acceleration or WebGL in your browser settings, then reload the page.
+          Try enabling hardware acceleration in your browser settings, then reload the page.
         </p>
       </div>
     </div>
@@ -84,10 +86,10 @@ function ContextLostOverlay({ onReload }: { onReload: () => void }) {
         <span className="mx-auto flex size-11 items-center justify-center rounded-xl border border-gold-300/25 bg-gold-300/10 text-gold-200">
           <TriangleAlert className="size-5" strokeWidth={1.8} aria-hidden="true" />
         </span>
-        <h2 className="mt-3 text-[15px] font-semibold text-ink">Graphics context lost</h2>
+        <h2 className="mt-3 text-[15px] font-semibold text-ink">3D view paused</h2>
         <p className="mt-1.5 text-[12.5px] leading-5 text-ink-muted">
-          The browser paused the 3D renderer to free graphics memory. Your in-memory workspace is
-          untouched — reload the 3D view to continue.
+          The browser paused the 3D view to free up resources. Your work is untouched — reload the
+          view to continue.
         </p>
         <button
           type="button"
@@ -131,6 +133,7 @@ export default function StudioCanvas({
   locked,
   onMoveEquipment,
   drawingsInteractive,
+  liveSimulation,
 }: StudioCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [support] = useState(detectWebGLSupport)
@@ -188,7 +191,13 @@ export default function StudioCanvas({
             // still request the removed PCFSoftShadowMap in three r187.
             shadows={renderBudget.shadows ? 'percentage' : false}
             dpr={renderBudget.pixelRatio}
-            gl={{ antialias: renderBudget.shadows, powerPreference: 'high-performance', alpha: false, stencil: false }}
+            gl={{
+              antialias: true,
+              powerPreference: 'high-performance',
+              alpha: false,
+              stencil: false,
+              preserveDrawingBuffer: true,
+            }}
             camera={{ fov: CAMERA_FOV_DEG, near: 0.5, far: 900, position: [0, 60, 90] }}
             onCreated={({ gl }) => {
               gl.toneMapping = ACESFilmicToneMapping
@@ -220,6 +229,7 @@ export default function StudioCanvas({
               locked={locked}
               onMoveEquipment={onMoveEquipment}
               drawingsInteractive={drawingsInteractive}
+              liveSimulation={liveSimulation}
             />
           </Canvas>
         </SceneErrorBoundary>

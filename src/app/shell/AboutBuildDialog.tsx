@@ -12,7 +12,7 @@ interface AboutBuildDialogProps {
 }
 
 const INCLUDED = [
-  'Routed application shell with responsive sidebar and mobile navigation drawer',
+  'Responsive navigation with a desktop sidebar and mobile menu',
   'Live 3D Tactical Studio with format-accurate pitches, goals, flags and camera presets',
   'Official and training pitch standards generated from the tested domain specifications',
   'Squads & Players workspace: real squad profiles, rosters, positions, optional attributes and photos',

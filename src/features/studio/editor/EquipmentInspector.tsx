@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Package, RotateCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { MAX_EQUIPMENT } from '@/domain'
+import { EQUIPMENT_CONFIG_LIMITS, MAX_EQUIPMENT, resolveEquipmentConfig } from '@/domain'
 import type { TrainingEquipmentItem } from '@/domain'
 import { useStudioStore } from '@/store'
 import { useLanguage } from '@/services/localization'
@@ -43,13 +43,14 @@ export function EquipmentInspector({ equipment: equipmentOverride }: { equipment
           })}
     </div>
     <button type="button" data-clear-equipment="" onClick={clearEquipment} className="mt-2 text-[10.5px] font-semibold text-ink-subtle hover:text-red-200">{t('Clear equipment')}</button>
-    {selected ? <EquipmentControls key={`${selected.id}:${selected.rotation}:${selected.color}`} item={selected} /> : null}
+    {selected ? <EquipmentControls key={selected.id} item={selected} /> : null}
   </Card>
 }
 
 function EquipmentControls({ item }: { item: TrainingEquipmentItem }) {
   const { t } = useLanguage()
   const rotateEquipment = useStudioStore((state) => state.rotateEquipment)
+  const setEquipmentConfig = useStudioStore((state) => state.setEquipmentConfig)
   const setEquipmentColor = useStudioStore((state) => state.setEquipmentColor)
   const deleteEquipment = useStudioStore((state) => state.deleteEquipment)
   const beginEditGroup = useStudioStore((state) => state.beginEditGroup)
@@ -57,6 +58,7 @@ function EquipmentControls({ item }: { item: TrainingEquipmentItem }) {
   const [hexDraft, setHexDraft] = useState(item.color)
   const [hexError, setHexError] = useState(false)
   const Icon = EQUIPMENT_TYPE_ICONS[item.type]
+  const config = resolveEquipmentConfig(item.type, item.config)
 
   const applyColor = (color: string) => {
     setHexError(false)
@@ -110,6 +112,56 @@ function EquipmentControls({ item }: { item: TrainingEquipmentItem }) {
       </form>
       {hexError ? <p role="alert" className="text-[10.5px] text-red-300">{t('Use a six-digit hex colour, such as #F59E0B.')}</p> : null}
     </div>
+    {item.type === 'mannequin' ? <div className="grid gap-2 rounded-lg border border-line/80 bg-canvas/35 p-2.5">
+      <label className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+        <span>{t('Mannequins in wall')}</span>
+        <input type="number" min={EQUIPMENT_CONFIG_LIMITS.count.min} max={EQUIPMENT_CONFIG_LIMITS.count.max} step={1}
+          value={config.count} onChange={(event) => setEquipmentConfig(item.id, { count: Number(event.target.value) })}
+          data-equipment-config="count" aria-label={t('Mannequins in wall')}
+          className="h-8 w-16 rounded-md border border-line bg-canvas/70 px-2 text-center font-mono text-[11px] text-ink" />
+      </label>
+      <label className="flex min-h-9 items-center gap-2 text-[11px] text-ink-muted">
+        <input type="checkbox" checked={config.linked} onChange={(event) => setEquipmentConfig(item.id, { linked: event.target.checked })}
+          data-equipment-config="linked" className="size-4 accent-emerald-400" />
+        {t('Connect wall figures')}
+      </label>
+    </div> : null}
+    {item.type === 'agility-ladder' ? <label className="flex items-center justify-between gap-2 rounded-lg border border-line/80 bg-canvas/35 p-2.5 text-[11px] text-ink-muted">
+      <span>{t('Ladder rungs')}</span>
+      <input type="number" min={EQUIPMENT_CONFIG_LIMITS.rungs.min} max={EQUIPMENT_CONFIG_LIMITS.rungs.max} step={1}
+        value={config.rungs} onChange={(event) => setEquipmentConfig(item.id, { rungs: Number(event.target.value) })}
+        data-equipment-config="rungs" aria-label={t('Ladder rungs')}
+        className="h-8 w-16 rounded-md border border-line bg-canvas/70 px-2 text-center font-mono text-[11px] text-ink" />
+    </label> : null}
+    {item.type === 'hurdle' ? <label className="grid gap-1.5 rounded-lg border border-line/80 bg-canvas/35 p-2.5 text-[11px] text-ink-muted">
+      <span className="flex items-center justify-between gap-2">{t('Hurdle height (cm)')} <span className="font-mono">{config.heightCm} cm</span></span>
+      <input type="range" min={EQUIPMENT_CONFIG_LIMITS.heightCm.min} max={EQUIPMENT_CONFIG_LIMITS.heightCm.max} step={5}
+        value={config.heightCm} onChange={(event) => setEquipmentConfig(item.id, { heightCm: Number(event.target.value) })}
+        data-equipment-config="heightCm" aria-label={t('Hurdle height (cm)')} className="w-full accent-emerald-400" />
+    </label> : null}
+    {item.type === 'slalom-pole' ? <label className="flex min-h-9 items-center gap-2 rounded-lg border border-line/80 bg-canvas/35 p-2.5 text-[11px] text-ink-muted">
+      <input type="checkbox" checked={config.paired} onChange={(event) => setEquipmentConfig(item.id, { paired: event.target.checked })}
+        data-equipment-config="paired" className="size-4 accent-emerald-400" />
+      {t('Pair poles as a passing gate')}
+    </label> : null}
+    {item.type === 'mini-goal' ? <label className="grid gap-1.5 rounded-lg border border-line/80 bg-canvas/35 p-2.5 text-[11px] text-ink-muted">
+      {t('Goal type')}
+      <select value={config.variant} onChange={(event) => setEquipmentConfig(item.id, { variant: event.target.value as 'standard' | 'target' })}
+        data-equipment-config="variant" aria-label={t('Goal type')}
+        className="h-9 rounded-lg border border-line bg-canvas/70 px-2 text-[11px] text-ink">
+        <option value="standard">{t('Standard mini goal')}</option>
+        <option value="target">{t('Target goal')}</option>
+      </select>
+    </label> : null}
+    {item.type === 'shaded-zone' ? <label className="grid gap-1.5 rounded-lg border border-line/80 bg-canvas/35 p-2.5 text-[11px] text-ink-muted">
+      {t('Zone shape')}
+      <select value={config.shape} onChange={(event) => setEquipmentConfig(item.id, { shape: event.target.value as 'rect' | 'circle' })}
+        data-equipment-config="shape" aria-label={t('Zone shape')}
+        className="h-9 rounded-lg border border-line bg-canvas/70 px-2 text-[11px] text-ink">
+        <option value="rect">{t('Rectangle')}</option>
+        <option value="circle">{t('Circle')}</option>
+      </select>
+    </label> : null}
     <Button type="button" variant="danger" onClick={() => deleteEquipment(item.id)} data-delete-equipment="" className="w-full">
       <Trash2 className="size-3.5" aria-hidden="true" />{t('Delete equipment')}
     </Button>

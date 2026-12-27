@@ -27,16 +27,17 @@ export function detectWebGLSupport(): WebGLSupport {
       return {
         supported: false,
         reason:
-          'WebGL is unavailable or disabled in this browser. Enable hardware acceleration or WebGL and reload to see the 3D pitch.',
+          'The 3D view is unavailable in this browser. Enable hardware acceleration in your browser settings and reload to see the pitch.',
       }
     }
     const loseContext = (context as WebGLRenderingContext).getExtension('WEBGL_lose_context')
     loseContext?.loseContext()
     return { supported: true, reason: null }
   } catch (error) {
+    if (import.meta.env.DEV) console.error('[studio-3d] capability check failed', error)
     return {
       supported: false,
-      reason: error instanceof Error ? error.message : 'WebGL could not be initialised.',
+      reason: 'The 3D view could not start in this browser. Reload and try again.',
     }
   }
 }

@@ -35,6 +35,7 @@ import type { CameraTelemetry } from './sceneTelemetry'
 import type { SimulationFrame } from '@/domain/simulation'
 import type { SceneRenderBudget } from './renderBudget'
 import { useStudioStore } from '@/store'
+import type { LiveSimulationRef } from '../simulation/liveSimulation'
 
 interface SceneLightsProps {
   format: MatchFormatId
@@ -107,6 +108,8 @@ export interface PitchSceneProps {
   locked?: boolean
   onMoveEquipment?: (equipmentId: string, point: NormalizedPoint) => void
   drawingsInteractive?: boolean
+  /** Mutable Simulation Mode frame sampled by the rAF loop (never React-rendered per frame). */
+  liveSimulation?: LiveSimulationRef
 }
 
 function setToneMappingExposure(gl: { toneMappingExposure: number }, exposure: number): void {
@@ -138,6 +141,7 @@ export function PitchScene({
   locked = false,
   onMoveEquipment,
   drawingsInteractive = true,
+  liveSimulation,
 }: PitchSceneProps) {
   const palette = getScenePalette(format)
   const plan = useMemo(() => buildPitchPlan(format, pitch), [format, pitch])
@@ -170,6 +174,7 @@ export function PitchScene({
     onMoveSlot,
     simulationPositions: simulationFrame ? Object.fromEntries(simulationFrame.players.map(({ id, x, y }) => [id, { x, y }])) : undefined,
     locked,
+    liveSimulation,
   }
   const simulationBallPosition = simulationFrame?.ball ?? (ballPreview ? { x: ballPreview.x * plan.dimensions.length, y: ballPreview.y * plan.dimensions.width } : null)
   let equipmentSnapWorld: { x: number; z: number } | null = null
@@ -202,11 +207,22 @@ export function PitchScene({
       <Goals plan={plan} shadows={renderBudget.shadows} textureAnisotropy={renderBudget.textureAnisotropy} />
       <CornerFlags plan={plan} />
       <TacticalDrawings dimensions={plan.dimensions} hiddenIds={hiddenDrawingIds} interactive={drawingsInteractive} />
-      <EquipmentLayer format={format} dimensions={plan.dimensions} controlsRef={controlsRef} equipmentOverride={equipmentOverride} locked={locked} onMoveEquipment={onMoveEquipment} />
+      <EquipmentLayer
+        format={format}
+        dimensions={plan.dimensions}
+        controlsRef={controlsRef}
+        equipmentOverride={equipmentOverride}
+        locked={locked}
+        onMoveEquipment={onMoveEquipment}
+        liveSimulation={liveSimulation}
+        textures={footballTextures}
+        ballScale={ballScale}
+        shadows={renderBudget.shadows}
+      />
       <PlayerTokens {...tokenProps} side="home" team={homeTeam} squad={homeSquad} />
       <PlayerTokens {...tokenProps} side="away" team={awayTeam} squad={awaySquad} />
       {simulationBallPosition ? <SimulationBall position={simulationBallPosition} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} format={format} ballScale={ballScale} textures={footballTextures} /> : null}
-      {ball ? <BallLayer format={format} dimensions={plan.dimensions} ball={ball} homeTeam={homeTeam} awayTeam={awayTeam} controlsRef={controlsRef} locked={locked} ballScale={ballScale} textures={footballTextures} /> : null}
+      {ball ? <BallLayer format={format} dimensions={plan.dimensions} ball={ball} homeTeam={homeTeam} awayTeam={awayTeam} controlsRef={controlsRef} locked={locked} ballScale={ballScale} textures={footballTextures} liveSimulation={liveSimulation} /> : null}
       {equipmentSnapWorld ? (
         <mesh position={[equipmentSnapWorld.x, 0.06, equipmentSnapWorld.z]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={6}>
           <ringGeometry args={[1.15, 1.48, 44]} />

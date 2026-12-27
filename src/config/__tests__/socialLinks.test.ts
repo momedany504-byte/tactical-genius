@@ -13,17 +13,54 @@ import type { SocialLinkConfig } from '../socialLinks'
 const ARABIC = /[\u0600-\u06FF]/
 
 describe('social links configuration', () => {
-  it('declares the eight brand platforms with localised labels and never LinkedIn', () => {
+  it('declares the nine brand platforms with localised labels and never LinkedIn', () => {
     expect(SOCIAL_PLATFORMS).toEqual([
-      'youtube', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'x', 'discord', 'telegram',
+      'youtube', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'x', 'discord', 'telegram', 'reddit',
     ])
     expect(SOCIAL_LINKS.map((link) => link.platform)).toEqual([...SOCIAL_PLATFORMS])
+    expect(SOCIAL_LINKS.at(-1)?.platform).toBe('reddit')
     expect(SOCIAL_LINKS.some((link) => /linkedin/i.test(`${link.platform} ${link.name} ${link.url}`))).toBe(false)
     for (const link of SOCIAL_LINKS) {
       expect(link.ariaLabel.en.trim().length, `${link.platform} EN aria label`).toBeGreaterThan(0)
       expect(link.ariaLabel.ar, `${link.platform} AR aria label`).toMatch(ARABIC)
       expect(link.ariaLabel.ar).not.toBe(link.ariaLabel.en)
     }
+  })
+
+  it('keeps every previously shipped URL unchanged and appends Reddit last', () => {
+    expect(SOCIAL_LINKS.map((link) => [link.platform, link.url])).toEqual([
+      ['youtube', 'https://www.youtube.com/channel/UCAsn7cHQDLgEL7Mvi99TkYw'],
+      ['whatsapp', 'https://wa.me/201091796005'],
+      ['instagram', ''],
+      ['facebook', 'https://www.facebook.com/profile.php?id=61598027134517'],
+      ['tiktok', 'https://www.tiktok.com/@tactical__genius'],
+      ['x', 'https://x.com/TacticallGenius'],
+      ['discord', 'https://discord.gg/VPF33ZDBtP'],
+      ['telegram', ''],
+      ['reddit', 'https://www.reddit.com/user/Tactical_Genius_/'],
+    ])
+  })
+
+  it('ships the Reddit profile with localised labels and serves it as an active link', () => {
+    const reddit = SOCIAL_LINKS.find((link) => link.platform === 'reddit')
+    expect(reddit).toMatchObject({
+      platform: 'reddit',
+      name: 'Reddit',
+      url: 'https://www.reddit.com/user/Tactical_Genius_/',
+      ariaLabel: { en: 'Tactical Genius on Reddit', ar: 'Tactical Genius على ريديت' },
+    })
+
+    const active = getActiveSocialLinks()
+    expect(active.map((link) => link.platform)).toEqual([
+      'youtube', 'whatsapp', 'facebook', 'tiktok', 'x', 'discord', 'reddit',
+    ])
+    const activeReddit = active.find((link) => link.platform === 'reddit')
+    expect(activeReddit?.href).toBe('https://www.reddit.com/user/Tactical_Genius_/')
+    expect(activeReddit?.name).toBe('Reddit')
+    expect(activeReddit?.ariaLabel.en).toBe('Tactical Genius on Reddit')
+    expect(activeReddit?.ariaLabel.ar).toBe('Tactical Genius على ريديت')
+    // Empty Instagram and Telegram slots stay hidden until configured.
+    expect(active.some((link) => link.platform === 'instagram' || link.platform === 'telegram')).toBe(false)
   })
 
   it('hides empty, whitespace-only and unsafe URLs instead of rendering dead links', () => {

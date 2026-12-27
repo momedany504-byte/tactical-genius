@@ -46,6 +46,30 @@ export function ballVisualGeometry(format: MatchFormatId, ballScale = 1): BallVi
   }
 }
 
+export interface ExtraBallVisualGeometry {
+  /** Radius after the parent equipment group scale has been applied to the shared FootballBall. */
+  localRadius: number
+  /** Contact-shadow height in the parent equipment group's local space. */
+  localGroundY: number
+  /** Shared world-space radius; equal to the primary match ball at the same scale. */
+  worldRadius: number
+}
+
+/**
+ * Extra balls share the exact FootballBall component with the primary ball.
+ * They live inside the pitch-scaled equipment group, so their local radius is
+ * the primary ball's world radius divided by that group scale.
+ */
+export function extraBallVisualGeometry(format: MatchFormatId, ballScale: number, equipmentScale: number): ExtraBallVisualGeometry {
+  const world = ballVisualGeometry(format, ballScale)
+  const scale = Number.isFinite(equipmentScale) && equipmentScale > 0 ? equipmentScale : 1
+  return {
+    localRadius: world.radius / scale,
+    localGroundY: world.groundY / scale,
+    worldRadius: world.radius,
+  }
+}
+
 /**
  * Filled contact shadow geometry for a ball at the given elevation above the
  * pitch. At rest the shadow sits tightly under the ball; as the ball rises the

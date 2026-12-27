@@ -6,6 +6,7 @@ import type { Formation } from './formation'
 import { PLAYER_ATTRIBUTE_KEYS, PLAYER_POSITIONS, isValidShirtNumber } from './player'
 import type { Player, PlayerAttributes, PlayerPosition } from './player'
 import type { LineupSlot, TeamSetup } from './session'
+import { isKitPatternId } from './squad'
 import type { Squad, SquadFormatScope, TeamColors } from './squad'
 import { createDefaultPlayerInstruction } from './tactics'
 
@@ -75,7 +76,9 @@ export function validateSquadDraft(
   const validColors =
     HEX_COLOR.test(draft.colors.primary) &&
     HEX_COLOR.test(draft.colors.secondary) &&
-    HEX_COLOR.test(draft.colors.goalkeeper)
+    HEX_COLOR.test(draft.colors.goalkeeper) &&
+    (draft.colors.accent === undefined || draft.colors.accent === '' || HEX_COLOR.test(draft.colors.accent)) &&
+    (draft.colors.pattern === undefined || isKitPatternId(draft.colors.pattern))
   if (!validColors) errors.colors = 'Kit colours must be 6-digit hex values.'
 
   const validScope =
@@ -156,7 +159,7 @@ export function validatePlayerDraft(
     const looksLikeImage =
       draft.photoUrl.startsWith('data:image/') || /^https?:\/\//i.test(draft.photoUrl)
     if (!looksLikeImage) {
-      errors.photoUrl = 'Photo must be an image data URL or an http(s) URL.'
+      errors.photoUrl = 'Choose a supported JPEG, PNG or WebP image.'
     } else if (draft.photoUrl.length > MAX_PHOTO_URL_LENGTH) {
       errors.photoUrl = 'Photo is too large — use an image under 400 KB.'
     }

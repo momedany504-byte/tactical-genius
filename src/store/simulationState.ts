@@ -2,6 +2,7 @@ import {
   attachedBallPoint,
   activeExtraBallAttachments,
   clampToPitch,
+  clampFrameHold,
   formationPointToGlobal,
   getActiveWorkspace,
   normalizeRotation,
@@ -28,6 +29,8 @@ export interface SimulationActions {
   duplicateSimulationFrame: () => number
   deleteSimulationFrame: () => void
   setSimulationFrameDuration: (duration: number) => void
+  /** Optional pause (seconds) at the start of the active keyframe. */
+  setSimulationFrameHold: (hold: number) => void
   toggleSimulationDrawings: () => void
   /** Ends a ball drag: clears cooldown and re-evaluates the release point with every player eligible. */
   releaseBallSnap: (point: NormalizedPoint | null) => void
@@ -389,7 +392,19 @@ export function createSimulationActions(set: SetState, get: () => StudioState): 
       const nextIndex = clampIndex(activeIndex, nextFrames.length)
       set((current) => withFrames(current, workspace, nextFrames, { simulationPlaying: false, simulationFrameIndex: nextIndex, ballSnapTargetId: null }))
     },
-    setSimulationFrameDuration: (duration) => set((state) => updateActiveFrame(state, (frame) => ({ ...frame, duration: clampDuration(duration, durationOf(frame)) }))),
+    setSimulationFrameDuration: (duration) => set((state) => updateActiveFrame(state, (frame) => {
+      const nextDuration = clampDuration(duration, durationOf(frame))
+      const hold = clampFrameHold(frame.hold, nextDuration)
+      const { hold: _previousHold, ...rest } = frame
+      void _previousHold
+      return { ...rest, duration: nextDuration, ...(hold > 0 ? { hold } : {}) }
+    })),
+    setSimulationFrameHold: (hold) => set((state) => updateActiveFrame(state, (frame) => {
+      const nextHold = clampFrameHold(hold, frame.duration)
+      const { hold: _previousHold, ...rest } = frame
+      void _previousHold
+      return { ...rest, ...(nextHold > 0 ? { hold: nextHold } : {}) }
+    })),
     toggleSimulationDrawings: () => set((state) => {
       const workspace = getActiveWorkspace(state.session)
       const hasHidden = Boolean(workspace.simulation?.frames[state.simulationFrameIndex]?.hiddenDrawings?.length)

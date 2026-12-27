@@ -10,6 +10,7 @@ import { equipmentItemsForFrame, playbackSourceForWorkspace } from '@/services/s
 import type { CompletedPerformanceRun } from '@/services/performance/summary'
 import { DEFAULT_BALL_SCALE } from '@/domain'
 import type { Squad } from '@/domain'
+import type { SimulationFrame } from '@/domain/simulation'
 
 interface EmbeddedPerformancePlayerProps {
   run: CompletedPerformanceRun['run']
@@ -19,13 +20,23 @@ interface EmbeddedPerformancePlayerProps {
   onCameraChange: (preset: CameraPresetId) => void
   /** When the 30-second recorder drives frames, it overrides the local player. */
   overrideFrameIndex?: number | null
+  /** Smoother sub-frame sampled frame supplied by the 60 fps video exporter. */
+  overrideSimulationFrame?: SimulationFrame | null
 }
 
 /**
  * Embedded Performance Analysis player. Uses the same shared playback clock and
  * transport controls as Match Simulator so saved runs behave identically.
  */
-export function EmbeddedPerformancePlayer({ run, scenario, squads, camera, onCameraChange, overrideFrameIndex = null }: EmbeddedPerformancePlayerProps) {
+export function EmbeddedPerformancePlayer({
+  run,
+  scenario,
+  squads,
+  camera,
+  onCameraChange,
+  overrideFrameIndex = null,
+  overrideSimulationFrame = null,
+}: EmbeddedPerformancePlayerProps) {
   const frameStartTimes = useMemo(() => runFrameStartTimes(run), [run])
   const totalDurationSeconds = useMemo(() => runDurationSeconds(run, scenario.duration), [run, scenario.duration])
   const player = useSimulationPlayer({ frameStartTimes, totalDurationSeconds, resetKey: scenario.id })
@@ -34,7 +45,9 @@ export function EmbeddedPerformancePlayer({ run, scenario, squads, camera, onCam
   useEffect(() => { if (exporting) pausePlayer() }, [exporting, pausePlayer])
   const workspace = scenario.workspace
   const frameIndex = exporting ? Math.max(0, overrideFrameIndex) : player.frameIndex
-  const frame = run.frames[Math.min(frameIndex, run.frames.length - 1)] ?? null
+  const frame = exporting
+    ? (overrideSimulationFrame ?? run.frames[Math.min(frameIndex, run.frames.length - 1)] ?? null)
+    : (run.frames[Math.min(frameIndex, run.frames.length - 1)] ?? null)
   const source = playbackSourceForWorkspace(workspace, run.source)
   const equipment = equipmentItemsForFrame(workspace, frame)
   return <div data-performance-review-run={scenario.id} data-performance-player="" className="min-w-0">

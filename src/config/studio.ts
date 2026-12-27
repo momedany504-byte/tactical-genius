@@ -120,10 +120,20 @@ export const PITCH_STANDARD_OPTIONS: readonly PitchStandardOption[] = [
   },
 ]
 
+/** How players are drawn on the 3D pitch: full 3D figures (default) or flat tactical discs. */
+export const PLAYER_REPRESENTATION_IDS = ['3d', 'discs'] as const
+export type PlayerRepresentation = (typeof PLAYER_REPRESENTATION_IDS)[number]
+export const DEFAULT_PLAYER_REPRESENTATION: PlayerRepresentation = '3d'
+
+export function isPlayerRepresentation(value: unknown): value is PlayerRepresentation {
+  return value === '3d' || value === 'discs'
+}
+
 /** Non-critical UI preference keys (localStorage, best-effort). */
 export const STUDIO_UI_STORAGE_KEYS = {
   quality: 'tg:ui:studio-quality',
   smartBallSnap: 'tg:ui:smart-ball-snap',
+  playerRepresentation: 'tg:ui:player-representation',
 } as const
 
 /** Smart Ball Snap radius in metres, scaled per pitch format. */

@@ -17,6 +17,9 @@ import {
   resolveTokenKit,
 } from './playerTokens3d'
 import { meterToWorld } from '@/domain'
+import { labelTextDirection } from '@/lib/tokenLabelLayout'
+import type { PlayerRepresentation } from '@/config/studio'
+import type { LiveSimulationRef } from '../simulation/liveSimulation'
 
 interface PlayerLabelProps {
   slot: LineupSlot
@@ -31,6 +34,9 @@ interface PlayerLabelProps {
   simulationPosition?: { x: number; y: number }
   /** Dense 11-a-side lineups shrink chips slightly more to reduce overlaps. */
   compact?: boolean
+  representation?: PlayerRepresentation
+  liveSimulation?: LiveSimulationRef
+  playerKey?: string
 }
 
 /**
@@ -51,6 +57,9 @@ export function PlayerLabel({
   dimensions,
   simulationPosition,
   compact = false,
+  representation = '3d',
+  liveSimulation,
+  playerKey,
 }: PlayerLabelProps) {
   const elevated = selected || hovered
   const world = simulationPosition
@@ -59,14 +68,18 @@ export function PlayerLabel({
   const kit = resolveTokenKit(colors, player, slot.position)
   const showNumber = labelMode !== 'name'
   const showName = labelMode !== 'number'
+  const direction = labelTextDirection(player.fullName || '0')
+  const compactFigure = representation === 'discs'
 
   return (
     <TokenLabelOverlay
       position={[world.x, 0, world.z]}
       elevated={elevated}
       compact={compact}
-      figureHeight={TOKEN_FIGURE_HEIGHT}
-      figureRadius={TOKEN_FIGURE_RADIUS}
+      figureHeight={compactFigure ? 0.12 : TOKEN_FIGURE_HEIGHT}
+      figureRadius={compactFigure ? 0.66 : TOKEN_FIGURE_RADIUS}
+      liveSimulation={liveSimulation}
+      livePlayerKey={playerKey}
     >
       <div
         data-player-token={slot.id}
@@ -78,12 +91,14 @@ export function PlayerLabel({
         data-selected={selected ? 'true' : 'false'}
         data-hovered={hovered ? 'true' : 'false'}
         data-label-mode={labelMode}
+        data-label-direction={direction}
         data-captain={isCaptain ? 'true' : 'false'}
         data-shirt-number={player.shirtNumber}
         data-player-name={player.fullName}
         data-label-text={playerTokenLabel(player, labelMode)}
+        dir={direction}
         className={cn(
-          'pointer-events-none flex select-none items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-px text-[9px] font-semibold leading-none backdrop-blur-sm transition-colors duration-150',
+          'pointer-events-none flex max-w-[128px] select-none items-center gap-1 rounded-[10px] border px-1.5 py-0.5 text-[9px] font-semibold leading-none backdrop-blur-sm transition-colors duration-150',
           selected
             ? 'border-gold-300 bg-[#0a1812]/95 text-white shadow-[0_0_0_1.5px_rgba(232,196,104,0.4),0_4px_12px_rgba(0,0,0,0.55)]'
             : hovered
@@ -94,6 +109,7 @@ export function PlayerLabel({
         {isCaptain ? (
           <span
             data-captain-badge=""
+            dir="ltr"
             className="inline-flex size-3 shrink-0 items-center justify-center rounded-full bg-gold-300 font-mono text-[7px] font-bold leading-none text-[#1b1403]"
           >
             C
@@ -102,6 +118,7 @@ export function PlayerLabel({
         {showNumber ? (
           <span
             data-shirt-badge=""
+            dir="ltr"
             style={{ backgroundColor: kit.shirt, color: getContrastText(kit.shirt) }}
             className="inline-flex h-[11px] min-w-3 shrink-0 items-center justify-center rounded-full px-0.5 font-mono text-[8px] font-bold leading-none tabular-nums"
           >
@@ -109,8 +126,8 @@ export function PlayerLabel({
           </span>
         ) : null}
         {showName ? (
-          <span className="min-w-0 max-w-[68px] truncate" title={player.fullName}>
-            <bdi>{player.fullName}</bdi>
+          <span className="min-w-0 max-w-[88px] break-words [overflow-wrap:anywhere] text-start leading-[1.12]" title={player.fullName}>
+            <bdi dir={direction}>{player.fullName}</bdi>
           </span>
         ) : null}
       </div>

@@ -42,7 +42,7 @@ describe('delivery roadmap', () => {
       filterRoadmapPhases(ROADMAP_PHASES, { query: 'camera presets', status: 'all' }).map((p) => p.code),
     ).toEqual(['P2'])
     expect(filterRoadmapPhases(ROADMAP_PHASES, { query: 'P6', status: 'all' }).map((p) => p.code)).toEqual(['P6'])
-    expect(filterRoadmapPhases(ROADMAP_PHASES, { query: 'supabase', status: 'all' }).map((p) => p.code)).toEqual([
+    expect(filterRoadmapPhases(ROADMAP_PHASES, { query: 'cloud sync', status: 'all' }).map((p) => p.code)).toEqual([
       'P8',
     ])
   })

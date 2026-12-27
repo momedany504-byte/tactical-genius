@@ -127,15 +127,15 @@ function liveLectureErrorMessage(reason: unknown): string {
       case 'live_lecture_daily_limit_reached': return LIVE_LECTURE_DAILY_LIMIT_KEY
       case 'live_lecture_active_room_exists': return LIVE_LECTURE_ACTIVE_ROOM_KEY
       case 'live_lecture_store_unavailable': return 'Live Lecture is temporarily unavailable. Please try again.'
-      case 'live_lecture_not_configured': return 'Live service is not configured for this deployment.'
+      case 'live_lecture_not_configured': return 'Live Lecture is not available yet.'
       case 'host_auth_required': return 'Sign in with the account that created this room.'
       case 'host_auth_unavailable': return 'Live Lecture sign-in could not be verified. Please try again.'
-      case 'jitsi_not_configured': return 'Jitsi is not configured for this deployment.'
-      default: return 'Could not authorize the Jitsi meeting.'
+      case 'jitsi_not_configured': return 'Live video rooms are not configured yet.'
+      default: return 'Could not start the video room.'
     }
   }
   if (reason instanceof Error && reason.message) return reason.message
-  return 'Could not authorize the Jitsi meeting.'
+  return 'Could not start the video room.'
 }
 
 function readHostQuota(body: { remainingToday?: unknown; limit?: unknown; unlimited?: unknown }): HostQuota | null {
@@ -169,7 +169,7 @@ async function requestMeeting(
   } catch (error) {
     if (signal.aborted) throw error
     if (import.meta.env.DEV) return { config: publicJitsiConfig(roomId) }
-    throw new Error('Could not authorize the Jitsi meeting.')
+    throw new Error('Could not start the video room.')
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { error?: unknown; activeRoomId?: unknown }
@@ -184,15 +184,15 @@ async function requestMeeting(
     result = await response.json() as TokenResponse
   } catch {
     if (import.meta.env.DEV) return { config: publicJitsiConfig(roomId) }
-    throw new Error('Could not authorize the Jitsi meeting.')
+    throw new Error('Could not start the video room.')
   }
   const quota = readHostQuota(result) ?? undefined
   if (result.provider === 'public') {
-    if (!result.domain || !result.externalApiUrl || !result.roomName) throw new Error('Jitsi returned invalid meeting configuration.')
+    if (!result.domain || !result.externalApiUrl || !result.roomName) throw new Error('The video room returned an invalid configuration.')
     return { config: { provider: 'public', domain: result.domain, externalApiUrl: result.externalApiUrl, roomName: result.roomName, publicMode: true, endConferenceSupported: false }, ...(quota ? quota : {}) }
   }
   if (!['jaas', 'self-hosted'].includes(result.provider) || !result.domain || !result.externalApiUrl || !result.roomName || !result.token) {
-    throw new Error('Jitsi returned invalid meeting configuration.')
+    throw new Error('The video room returned an invalid configuration.')
   }
   return {
     config: {
@@ -928,7 +928,7 @@ export function LiveLecturePage() {
         {status === 'ended' && <p role="status">{t('Lecture ended')}</p>}
         {!validRoom ? <>
           <h2 className="text-lg font-semibold">{t('Start a live lecture')}</h2>
-          <p className="mt-2 text-sm text-ink-muted">{t('Host access requires a signed-in coach account. The viewer URL never grants host controls.')}</p>
+          <p className="mt-2 text-sm text-ink-muted">{t('Host access requires a signed-in coach account. The viewer link never grants host controls.')}</p>
           <div className="mt-5 flex flex-wrap gap-2">
             <button className={`${button} bg-turf-400 text-ink`} onClick={startRoom}>{t('Start Lecture')}</button>
           </div>
@@ -1074,7 +1074,7 @@ export function LiveLecturePage() {
               language={language}
               onApi={handleApi}
               onEvent={handleEvent}
-              onLoadError={() => { setStatus('failed'); setError('Jitsi API script failed to load. Check the configured provider and content security policy.') }}
+              onLoadError={() => { setStatus('failed'); setError('The video room could not load. Please check your connection and try again.') }}
             />
             {host && isTablet && broadcasting && broadcastStream && (
               <div
@@ -1107,7 +1107,7 @@ export function LiveLecturePage() {
         {lectureRoute && (
           <div className={focusScreen ? 'hidden' : 'space-y-2.5 sm:space-y-3'}>
             {status !== 'joined' && status !== 'ended' && <p className="text-xs text-ink-muted" role="status">{t(status === 'failed' ? 'Connection failed' : status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…')}</p>}
-            {config?.publicMode && <p className="text-xs text-amber-300">{t('Public Jitsi rooms are open to anyone with the invite link.')}</p>}
+            {config?.publicMode && <p className="text-xs text-amber-300">{t('Public video rooms are open to anyone with the invite link.')}</p>}
             {host && <p className="text-xs text-ink-muted">{t('Live edits are temporary. Your saved workspace is restored when you leave.')}</p>}
             {host && <div className={studioVisible ? '' : 'sr-only'} aria-hidden={!studioVisible}><StudioPage embedded/></div>}
             {!compactTabletBroadcast && <section className="rounded-2xl border border-line bg-surface/70" data-live-participants="">

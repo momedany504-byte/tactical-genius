@@ -121,8 +121,9 @@ describe('deterministic tactical rehearsal', () => {
       expect(sampled.x).toBeCloseTo((0.115 + (index % 4) * 0.1) * length, 8)
       expect(sampled.y).toBeCloseTo((0.2 + Math.floor(index / 4) * 0.05) * width, 8)
     }
-    expect(midpoint.ball.x).toBeCloseTo(0.425 * length, 8)
-    expect(midpoint.ball.y).toBeCloseTo(0.455 * width, 8)
+    // The free ball releases quickly and decelerates over the ground (ease-out at t = 0.5 → 0.75).
+    expect(midpoint.ball.x).toBeCloseTo((0.33 + (0.52 - 0.33) * 0.75) * length, 8)
+    expect(midpoint.ball.y).toBeCloseTo((0.41 + (0.5 - 0.41) * 0.75) * width, 8)
     const midpointCone = midpoint.equipment?.['cone-1']
     expect(midpointCone?.[0]).toBeCloseTo(0.325, 10)
     expect(midpointCone?.[1]).toBeCloseTo(0.425, 10)

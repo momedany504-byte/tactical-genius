@@ -102,7 +102,7 @@ export class PeerSession {
     if (this.disposed) return Promise.resolve()
     const signal = { ...this.envelope(), ...body } as Signal
     if (!this.signalLimit.allow() || new TextEncoder().encode(JSON.stringify(signal)).byteLength > 16_000) {
-      this.options.onError('P2P unavailable. Check your network or ask the coach to configure TURN.')
+      this.options.onError('Direct video connection unavailable. Check your network and try again.')
       return Promise.resolve()
     }
     this.signalChain = this.signalChain.then(async () => { if (!this.disposed) await this.options.signal(signal) }).catch(() => { if (!this.disposed) this.options.onStatus('offline') })
@@ -171,7 +171,7 @@ export class PeerSession {
       else this.options.onError('Invalid live message was rejected. Request a fresh snapshot.')
     }
     channel.onerror = () => { if (!this.disposed) this.options.onStatus('offline') }
-    channel.onclose = () => { if (!this.disposed) { this.options.onStatus('offline'); this.options.onError('P2P unavailable. Check your network or ask the coach to configure TURN.'); this.dispose() } }
+    channel.onclose = () => { if (!this.disposed) { this.options.onStatus('offline'); this.options.onError('Direct video connection unavailable. Check your network and try again.'); this.dispose() } }
   }
   private checkConnection = (): void => {
     if (this.disposed) return
@@ -185,7 +185,7 @@ export class PeerSession {
   private scheduleRestart(): void {
     if (this.disposed || this.restartTimer) return
     if (!this.options.host) { this.setDeadline(); return }
-    if (this.attempts >= 3) { this.options.onStatus('offline'); this.options.onError('P2P unavailable. Check your network or ask the coach to configure TURN.'); this.dispose(); return }
+    if (this.attempts >= 3) { this.options.onStatus('offline'); this.options.onError('Direct video connection unavailable. Check your network and try again.'); this.dispose(); return }
     this.restartTimer = setTimeout(() => {
       this.restartTimer = null; this.attempts++; void this.offer(true); this.setDeadline()
     }, 1500 * 2 ** this.attempts)
@@ -195,7 +195,7 @@ export class PeerSession {
     this.deadline = setTimeout(() => {
       this.deadline = null
       if (this.options.host && this.attempts < 3) this.scheduleRestart()
-      else { this.options.onStatus('offline'); this.options.onError('P2P unavailable. Check your network or ask the coach to configure TURN.'); this.dispose() }
+      else { this.options.onStatus('offline'); this.options.onError('Direct video connection unavailable. Check your network and try again.'); this.dispose() }
     }, 20_000)
   }
   private clearDeadline(): void { if (this.deadline) clearTimeout(this.deadline); this.deadline = null }

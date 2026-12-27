@@ -15,6 +15,27 @@ export const TOKEN_LABEL_SCALE_MIN = 0.84
 /** Extra lift (metres) for hovered / selected chips. */
 export const TOKEN_LABEL_ELEVATION_LIFT = 0.28
 
+/** First-strong script direction for a label run (shared by DOM, PNG and video renderers). */
+export type LabelTextDirection = 'ltr' | 'rtl'
+const RTL_SCRIPT = /[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/
+
+export function labelTextDirection(text: string): LabelTextDirection {
+  for (const character of text) {
+    if (RTL_SCRIPT.test(character)) return 'rtl'
+    if (/\p{L}/u.test(character)) return 'ltr'
+  }
+  return 'ltr'
+}
+
+/** Normalises shirt numbers to the `#12` form used on live, PNG and video badges. */
+export function normalizeLabelNumber(value: string | undefined | null): string {
+  const trimmed = (value ?? '').trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('#')) return `#${trimmed.replace(/^#+/, '').trim()}`
+  const digits = trimmed.match(/\d+/)?.[0]
+  return digits ? `#${digits}` : trimmed
+}
+
 export interface TokenLabelViewport {
   width: number
   height: number

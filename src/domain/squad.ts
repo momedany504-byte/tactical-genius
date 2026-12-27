@@ -2,6 +2,35 @@ import type { EntityId, ISODateString } from './common'
 import type { MatchFormatId } from './format.types'
 import type { Player } from './player'
 
+/** Shirt pattern presets shared by 3D jerseys, disc tokens and exports. */
+export const KIT_PATTERN_IDS = [
+  'solid',
+  'vertical-stripes',
+  'horizontal-hoops',
+  'halves',
+  'diagonal-sash',
+  'contrast-sleeves',
+  'chevron',
+  'checkered',
+] as const
+
+export type KitPatternId = (typeof KIT_PATTERN_IDS)[number]
+
+export const KIT_PATTERNS: readonly { id: KitPatternId; label: string }[] = [
+  { id: 'solid', label: 'Solid' },
+  { id: 'vertical-stripes', label: 'Vertical stripes' },
+  { id: 'horizontal-hoops', label: 'Horizontal hoops' },
+  { id: 'halves', label: 'Halves' },
+  { id: 'diagonal-sash', label: 'Diagonal sash' },
+  { id: 'contrast-sleeves', label: 'Contrast sleeves' },
+  { id: 'chevron', label: 'Chevron / V-band' },
+  { id: 'checkered', label: 'Checkered' },
+]
+
+export function isKitPatternId(value: unknown): value is KitPatternId {
+  return typeof value === 'string' && (KIT_PATTERN_IDS as readonly string[]).includes(value)
+}
+
 /** Team kit colours used by the 3D studio and all tactical exports. */
 export interface TeamColors {
   /** Outfield shirt colour. */
@@ -10,6 +39,20 @@ export interface TeamColors {
   secondary: string
   /** Goalkeeper shirt colour. */
   goalkeeper: string
+  /** Optional pattern accent colour (falls back to `secondary` when omitted). */
+  accent?: string
+  /** Optional shirt pattern (defaults to solid when omitted). */
+  pattern?: KitPatternId
+}
+
+/** Pattern used for rendering, defaulting legacy kits to solid. */
+export function kitPatternOf(colors: Pick<TeamColors, 'pattern'>): KitPatternId {
+  return isKitPatternId(colors.pattern) ? colors.pattern : 'solid'
+}
+
+/** Accent colour paired with the kit pattern; defaults to the shorts/trim colour. */
+export function kitAccentOf(colors: Pick<TeamColors, 'accent' | 'secondary'>): string {
+  return colors.accent && /^#[0-9a-f]{6}$/i.test(colors.accent) ? colors.accent : colors.secondary
 }
 
 export const DEFAULT_HOME_COLORS: TeamColors = {

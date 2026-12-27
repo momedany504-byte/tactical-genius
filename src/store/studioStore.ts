@@ -1,10 +1,12 @@
 import { create } from 'zustand'
 import {
   DEFAULT_DISPLAY_QUALITY,
+  DEFAULT_PLAYER_REPRESENTATION,
   STUDIO_UI_STORAGE_KEYS,
   isDisplayQuality,
+  isPlayerRepresentation,
 } from '@/config/studio'
-import type { CameraPresetId, DisplayQuality } from '@/config/studio'
+import type { CameraPresetId, DisplayQuality, PlayerRepresentation } from '@/config/studio'
 import { validateSquadDraft } from '@/domain'
 import { validateWorkspaceSnapshot } from '@/services/persistence/validation'
 import type {
@@ -60,6 +62,8 @@ export interface StudioStore extends StudioState, EditorActions, SimulationActio
   /** Refits the camera to the active format's preset without changing it. */
   resetActiveCamera: () => void
   setDisplayQuality: (quality: DisplayQuality) => void
+  /** Switches players between 3D figures and flat tactical discs without touching positions or keyframes. */
+  setPlayerRepresentation: (representation: PlayerRepresentation) => void
 
   /** Creates a squad in the in-memory library; returns its id or `null` if invalid. */
   createSquad: (draft: SquadDraft) => EntityId | null
@@ -145,6 +149,26 @@ function persistSmartBallSnap(enabled: boolean): void {
   }
 }
 
+function readStoredPlayerRepresentation(): PlayerRepresentation {
+  try {
+    if (typeof window === 'undefined') return DEFAULT_PLAYER_REPRESENTATION
+    const stored = window.localStorage.getItem(STUDIO_UI_STORAGE_KEYS.playerRepresentation)
+    return isPlayerRepresentation(stored) ? stored : DEFAULT_PLAYER_REPRESENTATION
+  } catch {
+    return DEFAULT_PLAYER_REPRESENTATION
+  }
+}
+
+function persistPlayerRepresentation(representation: PlayerRepresentation): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(STUDIO_UI_STORAGE_KEYS.playerRepresentation, representation)
+    }
+  } catch {
+    // UI preference persistence is best-effort only.
+  }
+}
+
 /** Runs a state transform and reports whether it produced a new state object. */
 function commitTransition(
   set: (partial: Partial<StudioStore>) => void,
@@ -171,7 +195,11 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
     })
   }
   return ({
-  ...createInitialStudioState({ quality: readStoredQuality(), smartBallSnap: readStoredSmartBallSnap() }),
+  ...createInitialStudioState({
+    quality: readStoredQuality(),
+    smartBallSnap: readStoredSmartBallSnap(),
+    playerRepresentation: readStoredPlayerRepresentation(),
+  }),
   ...createEditorActions(set, get),
   ...createSimulationActions(set, get),
   setSmartBallSnap: (enabled) => {
@@ -217,6 +245,11 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
   setDisplayQuality: (quality) => {
     persistQuality(quality)
     set((state) => applyDisplayQuality(state, quality))
+  },
+  setPlayerRepresentation: (representation) => {
+    if (!isPlayerRepresentation(representation) || get().playerRepresentation === representation) return
+    persistPlayerRepresentation(representation)
+    rawSet({ playerRepresentation: representation })
   },
 
   createSquad: (draft) => {

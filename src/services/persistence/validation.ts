@@ -3,7 +3,8 @@ import {
   PLAYER_INSTRUCTION_TAGS, PLAYER_DUTY_OPTIONS, TEAM_MENTALITY_OPTIONS,
   TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS,
   TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, DRAWING_KINDS,
-  EQUIPMENT_TYPES, MAX_EQUIPMENT, MAX_EQUIPMENT_LABEL,
+  EQUIPMENT_TYPES, KIT_PATTERN_IDS, MAX_EQUIPMENT, MAX_EQUIPMENT_LABEL,
+  EQUIPMENT_CONFIG_LIMITS,
   validatePitchConfiguration, validateFormation, validateSquadDraft, validatePlayerDraft,
   createPitchConfiguration,
 } from '@/domain'
@@ -42,7 +43,7 @@ const date: Validator = (value, path) => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value) || !Number.isFinite(Date.parse(value))) fail(path, 'expected an ISO date')
 }
 const colour: Validator = (value, path) => { if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) fail(path, 'expected a six-digit hex colour') }
-const colors = shape({ primary: colour, secondary: colour, goalkeeper: colour })
+const colors = shape({ primary: colour, secondary: colour, goalkeeper: colour, accent: optional(colour), pattern: optional(choice([...KIT_PATTERN_IDS])) })
 const point = { x: number(0, 1), y: number(0, 1) }
 const ballScale = optional(number(0.5, 2))
 const option = (values: readonly { value: string }[]) => choice(values.map((v) => v.value))
@@ -53,7 +54,7 @@ const team = shape({ squadId: nullable(id), name: text(200, 1), shortName: text(
 const photo: Validator = (value, path) => {
   if (value === null) return
   text(600_000)(value, path)
-  if (typeof value !== 'string' || (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && !/^https?:\/\//i.test(value))) fail(path, 'expected an embedded PNG, JPEG or WebP photo or an HTTP(S) URL')
+  if (typeof value !== 'string' || (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && !/^https?:\/\//i.test(value))) fail(path, 'choose a supported JPEG, PNG or WebP image')
 }
 const squadPhoto: Validator = (value, path) => {
   if (value === undefined || value === null) return
@@ -72,10 +73,20 @@ const drawing: Validator = (value, path) => {
   shape({ id, kind: choice(DRAWING_KINDS), points: list(shape(point), 256, 1), style: shape({ color: colour, lineWidthMeters: number(0.05, 1.5), dashed: choice([true, false]), opacity: number(0.1, 1) }), label: nullable(text(240)), team: choice(['home', 'away', null]), createdAt: date })(value, path)
   if (!validDrawing(value as TacticalDrawing)) fail(path, 'degenerate drawing or invalid point count')
 }
+const equipmentConfig = shape({
+  count: optional(number(EQUIPMENT_CONFIG_LIMITS.count.min, EQUIPMENT_CONFIG_LIMITS.count.max, true)),
+  linked: optional(choice([true, false])),
+  rungs: optional(number(EQUIPMENT_CONFIG_LIMITS.rungs.min, EQUIPMENT_CONFIG_LIMITS.rungs.max, true)),
+  paired: optional(choice([true, false])),
+  heightCm: optional(number(EQUIPMENT_CONFIG_LIMITS.heightCm.min, EQUIPMENT_CONFIG_LIMITS.heightCm.max)),
+  variant: optional(choice(['standard', 'target'])),
+  shape: optional(choice(['rect', 'circle'])),
+})
 const equipmentItem = shape({
   id, type: choice(EQUIPMENT_TYPES), label: text(MAX_EQUIPMENT_LABEL, 1),
   x: number(0, 1), y: number(0, 1), rotation: number(0, 360), color: colour,
   attachedPlayerId: optional(nullable(id)),
+  config: optional(equipmentConfig),
 })
 const equipment = optional(list(equipmentItem, MAX_EQUIPMENT))
 const ballState = optional(shape({ x: number(0, 1), y: number(0, 1), attachedPlayerId: optional(nullable(id)) }))
@@ -107,13 +118,18 @@ const keyframeEquipmentAttachments: Validator = (value, path) => {
     id(playerKey, `${path}.${key}`)
   }
 }
-const keyframe = shape({
-  id, duration: number(0.5, 5), players: keyframePlayers,
+const keyframeShape = shape({
+  id, duration: number(0.5, 5), hold: optional(number(0, 5)), players: keyframePlayers,
   ball: shape({ x: number(0, 1), y: number(0, 1), attachedPlayerId: optional(nullable(id)) }),
   equipment: optional(keyframeEquipment),
   equipmentAttachments: optional(keyframeEquipmentAttachments),
   hiddenDrawings: optional(list(id, 200)),
 })
+const keyframe: Validator = (value, path) => {
+  keyframeShape(value, path)
+  const record = value as { duration: number; hold?: number }
+  if (record.hold !== undefined && record.hold > record.duration) fail(`${path}.hold`, 'hold cannot exceed the keyframe duration')
+}
 const simulationTimeline = optional(shape({ frames: list(keyframe, 60) }))
 const rect = shape({ depth: number(0.001, 200), width: number(0.001, 200) })
 const area: Validator = (value, path) => {

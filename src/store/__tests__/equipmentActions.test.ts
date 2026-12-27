@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { MAX_EQUIPMENT } from '@/domain'
+import { MAX_EQUIPMENT, validEquipment } from '@/domain'
 import { createInitialStudioState, selectActiveWorkspace } from '../studioState'
 import { useStudioStore } from '../studioStore'
 
@@ -139,5 +139,29 @@ describe('training equipment store actions', () => {
     expect(state().addEquipment('cone')).toBeNull()
     expect(workspace().equipment).toHaveLength(MAX_EQUIPMENT)
     expect(state().editorMessage).toBe('This workspace has reached the training equipment limit. Delete an item before adding another.')
+  })
+
+  it('places, drags, configures and deletes realistic linked training equipment without losing its config', () => {
+    const wallId = state().addEquipment('mannequin', { x: 0.4, y: 0.5 }, { count: 4, linked: true })!
+    const ladderId = state().addEquipment('agility-ladder', { x: 0.6, y: 0.4 }, { rungs: 12 })!
+    const gateId = state().addEquipment('slalom-pole', { x: 0.3, y: 0.2 }, { paired: true })!
+    expect(validEquipment(workspace().equipment)).toBe(true)
+    expect(workspace().equipment?.find((item) => item.id === wallId)?.config).toEqual({ count: 4, linked: true })
+    expect(workspace().equipment?.find((item) => item.id === ladderId)?.config).toEqual({ rungs: 12 })
+    expect(workspace().equipment?.find((item) => item.id === gateId)?.config).toEqual({ paired: true })
+
+    state().moveEquipment(wallId, { x: 0.2, y: 0.7 })
+    state().rotateEquipment(wallId, 45)
+    expect(workspace().equipment?.find((item) => item.id === wallId)).toMatchObject({
+      x: 0.2, y: 0.7, rotation: 45, config: { count: 4, linked: true },
+    })
+    expect(state().setEquipmentConfig(ladderId, { rungs: 99 })).toBe(true)
+    expect(workspace().equipment?.find((item) => item.id === ladderId)?.config).toEqual({ rungs: 16 })
+    expect(state().setEquipmentConfig(gateId, { count: 5 })).toBe(false)
+    expect(workspace().equipment?.find((item) => item.id === gateId)?.config).toEqual({ paired: true })
+
+    state().deleteEquipment(wallId)
+    expect(workspace().equipment?.some((item) => item.id === wallId)).toBe(false)
+    expect(workspace().equipment?.find((item) => item.id === ladderId)?.config?.rungs).toBe(16)
   })
 })

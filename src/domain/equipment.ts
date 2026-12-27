@@ -135,6 +135,93 @@ export const EQUIPMENT_MODEL_HEIGHT_METERS: Record<EquipmentType, number> = {
   'shaded-zone': 0.04,
 }
 
+/** Optional per-item configuration for linked walls, ladders, gates, hurdles and goals. */
+export interface TrainingEquipmentConfig {
+  /** Mannequin wall: linked figures shoulder-to-shoulder (1 = single mannequin, 2–5 = wall). */
+  count?: number
+  /** Mannequin wall: figures are joined by a wall bar. */
+  linked?: boolean
+  /** Agility ladder: number of rungs. */
+  rungs?: number
+  /** Slalom poles: render a passing gate (two poles joined by a bar). */
+  paired?: boolean
+  /** Hurdles: bar height in centimetres (mini hurdle 15–45 cm). */
+  heightCm?: number
+  /** Mini goals: standard frame or small target goal. */
+  variant?: 'standard' | 'target'
+  /** Shaded zones: rectangular or circular drill zone. */
+  shape?: 'rect' | 'circle'
+}
+
+export const EQUIPMENT_CONFIG_LIMITS = {
+  count: { min: 1, max: 5 },
+  rungs: { min: 3, max: 16 },
+  heightCm: { min: 15, max: 45 },
+} as const
+
+export const MAX_MANNEQUIN_WALL = EQUIPMENT_CONFIG_LIMITS.count.max
+export const DEFAULT_AGILITY_LADDER_RUNGS = 9
+export const DEFAULT_HURDLE_HEIGHT_CM = 30
+/** Metres between linked mannequins in a free-kick wall. */
+export const MANNEQUIN_WALL_SPACING_METERS = 0.55
+/** Half the gap between paired slalom poles forming a passing gate. */
+export const PASSING_GATE_HALF_GAP_METERS = 0.55
+
+export const EQUIPMENT_CONFIGURABLE_TYPES: readonly EquipmentType[] = [
+  'mannequin',
+  'agility-ladder',
+  'hurdle',
+  'slalom-pole',
+  'mini-goal',
+  'shaded-zone',
+]
+
+export function isConfigurableEquipment(type: EquipmentType): boolean {
+  return EQUIPMENT_CONFIGURABLE_TYPES.includes(type)
+}
+
+/** Returns a clean config containing only fields relevant to the item type. */
+export function sanitizeEquipmentConfig(type: EquipmentType, config: TrainingEquipmentConfig | undefined): TrainingEquipmentConfig | undefined {
+  if (!config || typeof config !== 'object') return undefined
+  const clean: TrainingEquipmentConfig = {}
+  const int = (value: unknown, min: number, max: number): number | undefined => (
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.min(max, Math.max(min, Math.round(value)))
+      : undefined
+  )
+  if (type === 'mannequin') {
+    const count = int(config.count, EQUIPMENT_CONFIG_LIMITS.count.min, EQUIPMENT_CONFIG_LIMITS.count.max)
+    if (count !== undefined) clean.count = count
+    if (typeof config.linked === 'boolean') clean.linked = config.linked
+  }
+  if (type === 'agility-ladder') {
+    const rungs = int(config.rungs, EQUIPMENT_CONFIG_LIMITS.rungs.min, EQUIPMENT_CONFIG_LIMITS.rungs.max)
+    if (rungs !== undefined) clean.rungs = rungs
+  }
+  if (type === 'hurdle') {
+    const height = int(config.heightCm, EQUIPMENT_CONFIG_LIMITS.heightCm.min, EQUIPMENT_CONFIG_LIMITS.heightCm.max)
+    if (height !== undefined) clean.heightCm = height
+  }
+  if (type === 'slalom-pole' && typeof config.paired === 'boolean') clean.paired = config.paired
+  if (type === 'mini-goal' && (config.variant === 'standard' || config.variant === 'target')) clean.variant = config.variant
+  if (type === 'shaded-zone' && (config.shape === 'rect' || config.shape === 'circle')) clean.shape = config.shape
+  return Object.keys(clean).length ? clean : undefined
+}
+
+/** Effective config with defaults applied for rendering and inventory summaries. */
+export function resolveEquipmentConfig(type: EquipmentType, config?: TrainingEquipmentConfig): Required<Pick<TrainingEquipmentConfig, 'count' | 'linked' | 'rungs' | 'paired' | 'heightCm' | 'variant' | 'shape'>> {
+  const clean = sanitizeEquipmentConfig(type, config) ?? {}
+  return {
+    count: clean.count ?? 1,
+    linked: clean.linked ?? false,
+    rungs: clean.rungs ?? DEFAULT_AGILITY_LADDER_RUNGS,
+    paired: clean.paired ?? false,
+    heightCm: clean.heightCm ?? DEFAULT_HURDLE_HEIGHT_CM,
+    variant: clean.variant ?? 'standard',
+    shape: clean.shape ?? 'rect',
+  }
+}
+
 export interface TrainingEquipmentItem {
   id: EntityId
   type: EquipmentType
@@ -151,10 +238,30 @@ export interface TrainingEquipmentItem {
    * is free on the pitch.
    */
   attachedPlayerId?: string | null
+  /** Optional per-item configuration (wall count, ladder rungs, gate pairing, hurdle height…). */
+  config?: TrainingEquipmentConfig
 }
 
 export function normalizeRotation(rotation: number): number {
   return ((rotation % 360) + 360) % 360
+}
+
+const CONFIG_KEYS = new Set(Object.keys({ count: 0, linked: 0, rungs: 0, paired: 0, heightCm: 0, variant: 0, shape: 0 }))
+
+export function validEquipmentConfig(config: unknown): config is TrainingEquipmentConfig {
+  if (config === undefined) return true
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return false
+  const record = config as Record<string, unknown>
+  if (Object.keys(record).some((key) => !CONFIG_KEYS.has(key))) return false
+  const isInt = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+  if (record.count !== undefined && !isInt(record.count, EQUIPMENT_CONFIG_LIMITS.count.min, EQUIPMENT_CONFIG_LIMITS.count.max)) return false
+  if (record.linked !== undefined && typeof record.linked !== 'boolean') return false
+  if (record.rungs !== undefined && !isInt(record.rungs, EQUIPMENT_CONFIG_LIMITS.rungs.min, EQUIPMENT_CONFIG_LIMITS.rungs.max)) return false
+  if (record.paired !== undefined && typeof record.paired !== 'boolean') return false
+  if (record.heightCm !== undefined && !(typeof record.heightCm === 'number' && Number.isFinite(record.heightCm) && record.heightCm >= EQUIPMENT_CONFIG_LIMITS.heightCm.min && record.heightCm <= EQUIPMENT_CONFIG_LIMITS.heightCm.max)) return false
+  if (record.variant !== undefined && record.variant !== 'standard' && record.variant !== 'target') return false
+  if (record.shape !== undefined && record.shape !== 'rect' && record.shape !== 'circle') return false
+  return true
 }
 
 export function validEquipmentItem(item: unknown): item is TrainingEquipmentItem {
@@ -170,6 +277,7 @@ export function validEquipmentItem(item: unknown): item is TrainingEquipmentItem
     && typeof candidate.color === 'string' && EQUIPMENT_COLOR_PATTERN.test(candidate.color)
     && (attachment === undefined || attachment === null || (typeof attachment === 'string' && attachment.length > 0 && attachment.length <= 200))
     && (candidate.type === 'extra-ball' || attachment === undefined || attachment === null)
+    && validEquipmentConfig(candidate.config)
 }
 
 export function validEquipment(items: unknown): items is TrainingEquipmentItem[] {

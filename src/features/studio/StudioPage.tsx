@@ -33,9 +33,10 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
   const preset = useStudioStore(selectActiveCameraPreset)
   const resetNonce = useStudioStore((state) => state.cameraResetNonce)
   const quality = useStudioStore((state) => state.displayQuality)
+  const representation = useStudioStore((state) => state.playerRepresentation)
+  const setRepresentation = useStudioStore((state) => state.setPlayerRepresentation)
   const squads = useStudioStore((state) => state.squads)
   const selectedSlot = useStudioStore((state) => state.selectedSlot)
-  const setActiveFormat = useStudioStore((state) => state.setActiveFormat)
   const setCameraPreset = useStudioStore((state) => state.setCameraPreset)
   const resetActiveCamera = useStudioStore((state) => state.resetActiveCamera)
   const selectSlot = useStudioStore((state) => state.selectSlot)
@@ -57,7 +58,6 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
         <StudioHeader
           format={format}
           standard={workspace.pitch.standard}
-          onFormatChange={setActiveFormat}
         />
 
         <NoteDialog />
@@ -87,6 +87,9 @@ export function StudioPage({ embedded = false, simulationFrame }: { embedded?: b
             hiddenDrawingIds={simulation.hiddenDrawingIds}
             locked={simulation.locked}
             drawingsInteractive={!simulation.simulationMode}
+            liveSimulation={simulation.liveRef}
+            representation={representation}
+            onRepresentationChange={setRepresentation}
           />
           {simulation.simulationMode ? <SimulationTimelineBar simulation={simulation} workspace={workspace} /> : null}
           </div>

@@ -37,8 +37,12 @@ describe('30-second simulation video planning', () => {
     expect(videoFrameAtElapsed([], 10, compressed)).toBe(0)
   })
 
-  it('chooses the best supported MediaRecorder MIME type with WebM and MP4 fallbacks', () => {
-    expect(selectVideoMimeType(() => true)).toBe('video/webm;codecs=vp9')
+  it('chooses the highest-quality supported MediaRecorder MIME type: H.264 MP4 then WebM', () => {
+    expect(selectVideoMimeType(() => true)).toBe('video/mp4;codecs=avc1.640033')
+    expect(selectVideoMimeType((mime) => !mime.startsWith('video/mp4'))).toBe('video/webm;codecs=vp9')
+    expect(selectVideoMimeType((mime) => mime === 'video/webm;codecs=av01.0.08M.08')).toBe('video/webm;codecs=av01.0.08M.08')
+    expect(selectVideoMimeType((mime) => mime === 'video/webm;codecs=vp9')).toBe('video/webm;codecs=vp9')
+    expect(selectVideoMimeType((mime) => mime === 'video/webm;codecs=vp8')).toBe('video/webm;codecs=vp8')
     expect(selectVideoMimeType((mime) => mime === 'video/webm')).toBe('video/webm')
     expect(selectVideoMimeType((mime) => mime === 'video/mp4')).toBe('video/mp4')
     expect(selectVideoMimeType(() => false)).toBeNull()

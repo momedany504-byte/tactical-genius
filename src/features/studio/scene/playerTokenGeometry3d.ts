@@ -1,5 +1,6 @@
 import {
   BufferGeometry,
+  CircleGeometry,
   Color,
   CylinderGeometry,
   Float32BufferAttribute,
@@ -58,7 +59,12 @@ function limb(
  * Shared low-poly footballer: tapered shirt, separate shorts and limbs, boots,
  * and a small head. All body parts merge into one kit-coloured draw call.
  */
-export function createPlayerFigureGeometry(shirtColor: string, shortsColor: string): BufferGeometry {
+export function createPlayerFigureGeometry(
+  shirtColor: string,
+  shortsColor: string,
+  options: { sleeveColor?: string } = {},
+): BufferGeometry {
+  const sleeveColor = options.sleeveColor ?? shirtColor
   const base = paint(translate(new CylinderGeometry(0.25, 0.31, 0.065, 10), 0, 0.04, 0), shortsColor)
   const shorts = paint(translate(new CylinderGeometry(0.225, 0.275, 0.27, 10), 0, 0.82, 0), shortsColor)
   const torso = paint(translate(new CylinderGeometry(0.19, 0.27, 0.59, 10), 0, 1.245, 0), shirtColor)
@@ -82,7 +88,7 @@ export function createPlayerFigureGeometry(shirtColor: string, shortsColor: stri
     const shoulder = new Vector3(sign * 0.23, 1.43, 0)
     const elbow = new Vector3(sign * 0.34, 1.18, 0.015)
     const wrist = new Vector3(sign * 0.32, 0.94, 0.08)
-    parts.push(limb(shoulder, elbow, 0.105, 0.08, shirtColor))
+    parts.push(limb(shoulder, elbow, 0.105, 0.08, sleeveColor))
     parts.push(limb(elbow, wrist, 0.075, 0.055, HEAD_COLOR))
   }
 
@@ -91,6 +97,26 @@ export function createPlayerFigureGeometry(shirtColor: string, shortsColor: stri
   if (!merged) throw new Error('Unable to build the player token geometry.')
   merged.computeBoundingSphere()
   return merged
+}
+
+/** Open textured jersey shell laid over the base figure; UVs wrap around the torso. */
+export function createJerseyShellGeometry(): BufferGeometry {
+  const shell = new CylinderGeometry(0.205, 0.284, 0.64, 32, 1, true)
+  shell.translate(0, 1.247, 0)
+  shell.computeBoundingSphere()
+  return shell
+}
+
+/** Low-profile flat marker geometry used by the Discs representation. */
+export function createDiscTokenGeometry(): { body: BufferGeometry; top: BufferGeometry } {
+  const body = new CylinderGeometry(0.63, 0.69, 0.065, 48, 1, false)
+  body.translate(0, 0.035, 0)
+  body.computeBoundingSphere()
+  const top = new CircleGeometry(0.61, 48)
+  top.rotateX(-Math.PI / 2)
+  top.translate(0, 0.071, 0)
+  top.computeBoundingSphere()
+  return { body, top }
 }
 
 /** Gold armband torus wrapped around the torso for a team captain. */

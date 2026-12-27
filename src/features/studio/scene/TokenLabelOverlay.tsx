@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
@@ -10,6 +10,8 @@ import {
   computeTokenLabelPlacement,
   projectTokenLabelBounds,
 } from '@/lib/tokenLabelLayout'
+import { liveWorldFromNormalized } from '../simulation/liveSimulation'
+import type { LiveSimulationRef } from '../simulation/liveSimulation'
 
 interface TokenLabelOverlayProps {
   /** World-space anchor of the token base (ground y = 0). */
@@ -22,6 +24,10 @@ interface TokenLabelOverlayProps {
   figureHeight?: number
   /** Half horizontal extent of the token silhouette in metres. */
   figureRadius?: number
+  /** Ref-driven simulation frame; the anchor follows the live player without a React render. */
+  liveSimulation?: LiveSimulationRef
+  /** Player key in the compiled simulation pose (`home:<slotId>` or `away:<slotId>`). */
+  livePlayerKey?: string
   children: ReactNode
 }
 
@@ -42,6 +48,8 @@ export function TokenLabelOverlay({
   compact = false,
   figureHeight = 2.05,
   figureRadius = 0.45,
+  liveSimulation,
+  livePlayerKey,
   children,
 }: TokenLabelOverlayProps) {
   const gl = useThree((state) => state.gl)
@@ -49,6 +57,10 @@ export function TokenLabelOverlay({
   const hostRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<Root | null>(null)
   const projected = useRef(new Vector3())
+  const declaredPosition = useRef(position)
+  useLayoutEffect(() => {
+    declaredPosition.current = position
+  }, [position])
 
   useEffect(() => {
     const parent = gl.domElement.parentElement
@@ -84,6 +96,14 @@ export function TokenLabelOverlay({
     const group = groupRef.current
     const host = hostRef.current
     if (!group || !host) return
+    const live = liveSimulation?.current
+    if (live?.active && live.pose && live.dimensions && livePlayerKey) {
+      const point = live.pose.players[livePlayerKey]
+      if (point) {
+        const world = liveWorldFromNormalized(point, live.dimensions)
+        group.position.set(world.x, 0, world.z)
+      } else group.position.set(...declaredPosition.current)
+    } else group.position.set(...declaredPosition.current)
     group.updateWorldMatrix(true, false)
     const matrix = group.matrixWorld.elements
     const worldX = matrix[12]!

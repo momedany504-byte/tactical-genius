@@ -6,9 +6,24 @@ import {
   BALL_RING_OUTER_RATIO,
   BASE_BALL_RADIUS,
   ballVisualGeometry,
+  extraBallVisualGeometry,
 } from '../ballGeometry3d'
 
 describe('3D simulation ball geometry', () => {
+  it('derives extra-ball local geometry from the exact primary match-ball dimensions', () => {
+    for (const format of MATCH_FORMAT_IDS) {
+      for (const ballScale of [0.5, 1, 1.4]) {
+        for (const equipmentScale of [2.5, 3, 3.2]) {
+          const primary = ballVisualGeometry(format, ballScale)
+          const extra = extraBallVisualGeometry(format, ballScale, equipmentScale)
+          expect(extra.worldRadius).toBe(primary.radius)
+          expect(extra.localRadius * equipmentScale).toBeCloseTo(primary.radius, 8)
+          expect(extra.localGroundY * equipmentScale).toBeCloseTo(primary.groundY, 8)
+        }
+      }
+    }
+  })
+
   it.each(MATCH_FORMAT_IDS)('rests on the pitch plane and scales with the format in %s', (format) => {
     const geometry = ballVisualGeometry(format, 1)
     const expectedRadius = BASE_BALL_RADIUS * getPitchObjectScale(format).ball

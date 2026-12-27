@@ -23,8 +23,8 @@ describe('tactical analysis output schema (v2)', () => {
   })
 
   it('rejects non-objects and missing or blank required sections', () => {
-    expect(() => validateTacticalAnalysisOutput(null)).toThrow(/JSON object/)
-    expect(() => validateTacticalAnalysisOutput([])).toThrow(/JSON object/)
+    expect(() => validateTacticalAnalysisOutput(null)).toThrow(/could not be read/)
+    expect(() => validateTacticalAnalysisOutput([])).toThrow(/could not be read/)
     for (const key of [
       'executive_summary',
       'principles_of_play',

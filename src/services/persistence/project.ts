@@ -27,6 +27,10 @@ export class StorageConflictError extends Error {
   constructor() { super('Another tab saved newer work. Export your current work, then reload before saving again.'); this.name = 'StorageConflictError' }
 }
 export function storageErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.name === 'QuotaExceededError') return 'Browser storage is full. Free up some space or download a backup, then try saving again.'
-  return error instanceof Error ? error.message : 'Your work could not be saved on this device. Download a backup before leaving this page.'
+  if (error instanceof Error && error.name === 'QuotaExceededError') return 'Storage is full on this device. Free up some space or download a backup, then try saving again.'
+  if (error instanceof Error && error.name === 'StorageConflictError') return error.message
+  if (error instanceof Error && /blocked by another tab/i.test(error.message)) {
+    return 'Local saving is blocked by another open tab. Close other Tactical Genius tabs and try again.'
+  }
+  return 'Your work could not be saved on this device. Download a backup before leaving this page.'
 }

@@ -4,16 +4,19 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Select } from '@/components/ui/Select'
 import { TextField } from '@/components/ui/TextField'
 import { validateSquadDraft } from '@/domain'
-import type { Squad } from '@/domain'
+import { KIT_PATTERNS, kitAccentOf, kitPatternOf } from '@/domain'
+import type { KitPatternId, Squad } from '@/domain'
 import { cn } from '@/lib/cn'
 import { useStudioStore } from '@/store'
 import {
   FORMAT_SCOPE_OPTIONS,
   KIT_COLOR_FIELDS,
+  type KitColorKey,
   readSquadPhotoFile,
   swatchColor,
   type SquadDraft,
 } from './squadUi'
+import { useLanguage } from '@/services/localization'
 
 interface SquadFormDialogProps {
   mode: 'create' | 'edit' | 'duplicate'
@@ -34,10 +37,15 @@ const COPY = {
  * colours, format scope and notes. Validation mirrors the domain draft rules.
  */
 export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }: SquadFormDialogProps) {
+  const { t } = useLanguage()
   const squads = useStudioStore((state) => state.squads)
   const [draft, setDraft] = useState<SquadDraft>(() => ({
     ...initialDraft,
-    colors: { ...initialDraft.colors },
+    colors: {
+      ...initialDraft.colors,
+      accent: kitAccentOf(initialDraft.colors),
+      pattern: kitPatternOf(initialDraft.colors),
+    },
   }))
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [submitted, setSubmitted] = useState(false)
@@ -51,8 +59,10 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
 
   const mark = (field: string) => setTouched((current) => ({ ...current, [field]: true }))
   const patch = (partial: Partial<SquadDraft>) => setDraft((current) => ({ ...current, ...partial }))
-  const patchColor = (key: keyof SquadDraft['colors'], value: string) =>
+  const patchColor = (key: KitColorKey, value: string) =>
     setDraft((current) => ({ ...current, colors: { ...current.colors, [key]: value } }))
+  const patchPattern = (pattern: KitPatternId) =>
+    setDraft((current) => ({ ...current, colors: { ...current.colors, pattern } }))
 
   const handleSubmit = () => {
     setSubmitted(true)
@@ -143,9 +153,9 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
 
         <fieldset>
           <legend className="text-[11px] font-semibold text-ink-muted">Kit colours</legend>
-          <div className="mt-2 grid gap-2.5 sm:grid-cols-3">
+          <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
             {KIT_COLOR_FIELDS.map((field) => {
-              const value = draft.colors[field.key]
+              const value = draft.colors[field.key] ?? ''
               const invalid = !/^#[0-9a-fA-F]{6}$/.test(value.trim())
               return (
                 <div key={field.key} className="rounded-xl border border-line/80 bg-canvas/40 p-2.5">
@@ -188,6 +198,21 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
           {show('colors') && errors.colors ? (
             <p className="mt-1.5 text-[11px] leading-4 text-red-300">{errors.colors}</p>
           ) : null}
+          <label className="mt-3 block text-[11px] font-semibold text-ink-muted">
+            {t('Kit pattern')}
+            <select
+              aria-label={t('Kit pattern')}
+              value={kitPatternOf(draft.colors)}
+              onChange={(event) => patchPattern(event.target.value as KitPatternId)}
+              data-kit-pattern=""
+              className="mt-1.5 h-10 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[12px] text-ink outline-none focus:border-turf-400/50"
+            >
+              {KIT_PATTERNS.map((pattern) => <option key={pattern.id} value={pattern.id}>{t(pattern.label)}</option>)}
+            </select>
+            <span className="mt-1 block text-[10px] font-normal leading-4 text-ink-subtle">
+              {t('The pattern appears on both 3D jerseys and flat player discs.')}
+            </span>
+          </label>
         </fieldset>
 
         <div className="flex flex-col gap-1.5">

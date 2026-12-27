@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { getButtonClassName } from '@/components/ui/buttonStyles'
+import { kitAccentOf } from '@/domain'
 import type { Player, Squad } from '@/domain'
 import { SquadRoster } from './SquadRoster'
 import {
@@ -94,8 +95,9 @@ export function SquadDetailCard({
         </div>
 
         <dl className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line/70 pt-3.5">
-          {KIT_COLOR_FIELDS.map((field) => (
-            <div key={field.key} className="flex items-center gap-2">
+          {KIT_COLOR_FIELDS.map((field) => {
+            const color = squad.colors[field.key] ?? kitAccentOf(squad.colors)
+            return <div key={field.key} className="flex items-center gap-2">
               <dt className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-subtle">
                 {field.label}
               </dt>
@@ -103,14 +105,14 @@ export function SquadDetailCard({
                 <span
                   aria-hidden="true"
                   className="size-3.5 rounded-md border border-white/15"
-                  style={{ backgroundColor: swatchColor(squad.colors[field.key]) }}
+                  style={{ backgroundColor: swatchColor(color) }}
                 />
                 <span className="font-mono text-[10.5px] text-ink-muted">
-                  {squad.colors[field.key].toUpperCase()}
+                  {color.toUpperCase()}
                 </span>
               </dd>
             </div>
-          ))}
+          })}
         </dl>
 
         {squad.notes ? (

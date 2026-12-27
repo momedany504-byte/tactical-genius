@@ -1,8 +1,9 @@
 import { lazy, Suspense } from 'react'
-import { Camera, RotateCcw } from 'lucide-react'
+import { Box, Camera, CircleDot, RotateCcw } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { CAMERA_PRESETS } from '@/config/studio'
 import type { CameraPresetId, DisplayQuality } from '@/config/studio'
+import type { PlayerRepresentation } from '@/config/studio'
 import { MATCH_FORMATS } from '@/domain'
 import type {
   BallState,
@@ -19,6 +20,7 @@ import type {
 import { cn } from '@/lib/cn'
 import type { SimulationFrame } from '@/domain/simulation'
 import { useLanguage } from '@/services/localization'
+import type { LiveSimulationRef } from './simulation/liveSimulation'
 
 const StudioCanvas = lazy(() => import('./scene/StudioCanvas'))
 
@@ -48,6 +50,9 @@ interface StudioViewportProps {
   locked?: boolean
   onMoveEquipment?: (equipmentId: string, point: NormalizedPoint) => void
   drawingsInteractive?: boolean
+  liveSimulation?: LiveSimulationRef
+  representation?: PlayerRepresentation
+  onRepresentationChange?: (representation: PlayerRepresentation) => void
 }
 
 function CanvasLoading() {
@@ -92,6 +97,9 @@ export function StudioViewport({
   locked,
   onMoveEquipment,
   drawingsInteractive,
+  liveSimulation,
+  representation,
+  onRepresentationChange,
 }: StudioViewportProps) {
   const info = MATCH_FORMATS[format]
   const { t } = useLanguage()
@@ -114,10 +122,36 @@ export function StudioViewport({
               {pitch.standard === 'official' ? 'Official spec' : 'Training spec'}
             </Badge>
           </div>
-          <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-subtle">
-            <Camera className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
-            Perspective
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {representation && onRepresentationChange ? (
+              <div role="group" aria-label={t('Player representation')} data-player-representation-toggle="" className="inline-flex items-center rounded-lg border border-line bg-canvas/45 p-0.5">
+                {(['3d', 'discs'] as const).map((mode) => {
+                  const active = representation === mode
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={active}
+                      data-player-representation={mode}
+                      title={t(mode === '3d' ? 'Show full 3D player models' : 'Show flat numbered tactical discs')}
+                      onClick={() => onRepresentationChange(mode)}
+                      className={cn(
+                        'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[10.5px] font-semibold transition-colors',
+                        active ? 'bg-turf-400/15 text-turf-100' : 'text-ink-subtle hover:text-ink',
+                      )}
+                    >
+                      {mode === '3d' ? <Box className="size-3" aria-hidden="true" /> : <CircleDot className="size-3" aria-hidden="true" />}
+                      {t(mode === '3d' ? '3D Players' : 'Discs')}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null}
+            <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-subtle">
+              <Camera className="size-3.5" strokeWidth={1.8} aria-hidden="true" />
+              Perspective
+            </span>
+          </div>
         </div>
 
         <div className="relative h-[clamp(320px,52vh,540px)] w-full">
@@ -146,6 +180,7 @@ export function StudioViewport({
               locked={locked}
               onMoveEquipment={onMoveEquipment}
               drawingsInteractive={drawingsInteractive}
+              liveSimulation={liveSimulation}
             />
           </Suspense>
           <p className="pointer-events-none absolute bottom-3 left-3 z-10 hidden rounded-lg border border-white/10 bg-canvas/70 px-2.5 py-1.5 text-[10.5px] font-medium text-ink-muted backdrop-blur-sm sm:block">

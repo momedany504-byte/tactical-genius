@@ -15,6 +15,7 @@ import type {
   SessionWorkspace,
   Squad,
   SquadFormatScope,
+  TeamColors,
   TeamSide,
 } from '@/domain'
 
@@ -26,7 +27,7 @@ import type {
 export type SquadDraft = {
   name: string
   shortName: string
-  colors: { primary: string; secondary: string; goalkeeper: string }
+  colors: TeamColors
   formatScope: SquadFormatScope
   notes: string
   teamPrinciples: string
@@ -88,7 +89,10 @@ export const KIT_COLOR_FIELDS = [
   { key: 'primary', label: 'Outfield shirt' },
   { key: 'secondary', label: 'Shorts / trim' },
   { key: 'goalkeeper', label: 'Goalkeeper shirt' },
+  { key: 'accent', label: 'Pattern accent' },
 ] as const
+
+export type KitColorKey = (typeof KIT_COLOR_FIELDS)[number]['key']
 
 export const MAX_PHOTO_FILE_BYTES = 2 * 1024 * 1024
 export const MAX_PHOTO_DATA_LENGTH = 2_800_000
@@ -243,7 +247,8 @@ export function readPhotoFile(file: File): Promise<PhotoReadResult> {
 }
 
 export function swatchColor(value: string): string {
-  return HEX_COLOR.test(value.trim()) ? value.trim() : FALLBACK_SWATCH
+  const candidate = value?.trim() ?? ''
+  return HEX_COLOR.test(candidate) ? candidate : FALLBACK_SWATCH
 }
 
 function channelLuminance(hex: string): number {
