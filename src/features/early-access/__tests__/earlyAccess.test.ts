@@ -58,12 +58,12 @@ describe('Early Access fixed copy and contact validation', () => {
       quota_reached: 'خلّصت تحليلاتك العميقة المجانية',
       pro_feature: 'ميزة Pro — قيد التجهيز النهائي',
     })
-    expect(en.body).toBe('The core board, standard exports, and instant shape checks stay free forever. Pro is currently in final preparation before release with print-ready PDF match reports, the full Match Pack, and advanced coaching tools. Choose your preferred plan to reserve founding-member early access:')
-    expect(ar.body).toBe('الاستوديو وكل أدوات التصميم الأساسية والتحليل الهندسي الفوري متاحين مجاناً دايماً. باقة Pro حالياً في مرحلة التجهيز النهائية قبل الفتح الرسمي بتقارير PDF جاهزة للّاعبين وحزمة يوم الماتش وأدوات التحليل المتقدمة — اختر الباقة المناسبة لك لتأكيد مكانك في الدخول المبكر بسعر الأعضاء الأوائل:')
+    expect(en.body).toBe('The core board and standard exports stay free forever. Pro is currently in final preparation before release with print-ready PDF match reports, the full Match Pack, and advanced coaching tools. Choose your preferred plan to reserve founding-member early access:')
+    expect(ar.body).toBe('الاستوديو وكل أدوات التصميم الأساسية متاحين مجاناً دايماً. باقة Pro حالياً في مرحلة التجهيز النهائية قبل الفتح الرسمي بتقارير PDF جاهزة للّاعبين وحزمة يوم الماتش وأدوات التحليل المتقدمة — اختر الباقة المناسبة لك لتأكيد مكانك في الدخول المبكر بسعر الأعضاء الأوائل:')
     expect(en.primaryCta).toBe('Join Early Access')
     expect(ar.primaryCta).toBe('احجز مكانك في Early Access')
-    expect(en.secondaryCta).toBe('Continue with free shape check')
-    expect(ar.secondaryCta).toBe('كمّل بالتحليل الهندسي المجاني')
+    expect('secondaryCta' in en).toBe(false)
+    expect(JSON.stringify({ en, ar })).not.toMatch(/shape check|التحليل الهندسي/)
     expect(en.placeholder).toBe('Email or WhatsApp (e.g. +44... / +971...)')
     expect(ar.placeholder).toBe('إيميلك أو رقم واتساب (مثال: +971...)')
     expect(en.success).toBe("Your early access spot is confirmed. Pro features are in final preparation, and you'll receive your activation link directly at founding pricing as soon as access opens.")

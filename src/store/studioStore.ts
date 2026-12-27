@@ -7,8 +7,9 @@ import {
   isPlayerRepresentation,
 } from '@/config/studio'
 import type { CameraPresetId, DisplayQuality, PlayerRepresentation } from '@/config/studio'
-import { validateSquadDraft } from '@/domain'
+import { getActiveWorkspace, validateSquadDraft } from '@/domain'
 import type {
+  AnalysisBoardAction,
   EntityId,
   Formation,
   MatchFormatId,
@@ -29,6 +30,7 @@ import {
   applyPitchStandard,
   clearSelectedSlot,
   createInitialStudioState,
+  replaceActiveWorkspace,
   resetActiveCamera,
   selectLineupSlot,
   setActiveTeamSide,
@@ -40,6 +42,8 @@ import type { EditorActions } from './editorActions'
 import { createSimulationActions, isSimulationEditing, moveSimulationPlayer } from './simulationState'
 import type { SimulationActions } from './simulationState'
 import { beginHistoryGroup, endHistoryGroup, cancelHistoryGroup, recordHistory, travelHistory } from './editorHistory'
+import { applyBoardActionsToWorkspace } from '@/services/analysis/applyBoardActions'
+import type { ApplyBoardActionsResult } from '@/services/analysis/applyBoardActions'
 
 export interface StudioStore extends StudioState, EditorActions, SimulationActions {
   /** Activates a format's workspace, lazily creating one when missing. */
@@ -53,6 +57,8 @@ export interface StudioStore extends StudioState, EditorActions, SimulationActio
   setDisplayQuality: (quality: DisplayQuality) => void
   /** Switches players between 3D figures and flat tactical discs without touching positions or keyframes. */
   setPlayerRepresentation: (representation: PlayerRepresentation) => void
+  /** Atomically applies validated AI board actions as one Undo-able edit. */
+  applyAnalysisBoardActions: (actions: readonly AnalysisBoardAction[]) => ApplyBoardActionsResult
 
   /** Creates a squad in the in-memory library; returns its id or `null` if invalid. */
   createSquad: (draft: SquadDraft) => EntityId | null
@@ -218,6 +224,23 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
     if (!isPlayerRepresentation(representation) || get().playerRepresentation === representation) return
     persistPlayerRepresentation(representation)
     rawSet({ playerRepresentation: representation })
+  },
+  applyAnalysisBoardActions: (actions) => {
+    const state = get()
+    const result = applyBoardActionsToWorkspace(getActiveWorkspace(state.session), actions)
+    if (result.applied === 0) return result
+    const next = replaceActiveWorkspace(state, result.workspace)
+    set({
+      ...next,
+      simulationMode: false,
+      simulationPlaying: false,
+      selectedSlot: null,
+      selectedDrawingId: null,
+      selectedEquipmentId: null,
+      selectedLayerId: null,
+      editorMessage: `Applied ${result.applied} AI board adjustment${result.applied === 1 ? '' : 's'}. Undo restores the previous setup.`,
+    })
+    return result
   },
 
   createSquad: (draft) => {

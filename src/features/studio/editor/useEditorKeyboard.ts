@@ -30,7 +30,7 @@ export function useEditorKeyboard() {
       const tool = EDITOR_TOOLS.find((item) => item.key.toLowerCase() === key)
       if (tool) {
         event.preventDefault()
-        if (tool.pro && !canUseProFeature('pressing_tools', { isAdmin: getCapabilitiesSnapshot().isAdmin })) {
+        if (tool.pro && !canUseProFeature('pressing_tools', getCapabilitiesSnapshot())) {
           openEarlyAccess('pro_feature')
           return
         }

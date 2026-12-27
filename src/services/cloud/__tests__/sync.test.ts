@@ -25,7 +25,10 @@ vi.mock('../session', () => ({
   readCloudSession: () => ({ access_token: 'test-token', user: { id: 'coach-1' } }),
 }))
 vi.mock('../config', () => ({ cloudConfigured: () => true }))
-vi.mock('@/services/auth/capabilities', () => ({ ensureAdminAccess: vi.fn(async () => true) }))
+vi.mock('@/services/auth/capabilities', () => ({
+  ensureAdminAccess: vi.fn(async () => true),
+  ensureCloudAccess: vi.fn(async () => true),
+}))
 vi.mock('../journal', () => ({
   readJournal: async () => structuredClone(memory.journal),
   writeJournal: async (journal: typeof memory.journal) => { memory.journal = structuredClone(journal) },

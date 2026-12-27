@@ -211,7 +211,8 @@ describe('POST /api/analyze queue handler', () => {
       expect(response.status).toBe(429)
       expect(await response.json()).toEqual({ error: 'quota_reached', message: QUOTA_REACHED_MESSAGE[language], limit: 3, remaining_guest: 0 })
     }
-    expect(QUOTA_REACHED_MESSAGE.en).toContain('3')
+    expect(QUOTA_REACHED_MESSAGE.en).toContain('25')
+    expect(QUOTA_REACHED_MESSAGE.en).toContain('Pro')
     expect(backend.calls.some((call) => call.method === 'POST' && call.url.includes('analysis_queue'))).toBe(false)
     const completedQuery = backend.calls.find((call) => call.method === 'GET' && call.url.includes('device_hash=eq.'))
     expect(completedQuery?.url).toContain('status=eq.completed')

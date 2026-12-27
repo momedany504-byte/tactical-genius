@@ -5,7 +5,7 @@ import { DropdownMenu } from '@/components/ui/DropdownMenu'
 import type { DropdownMenuItem } from '@/components/ui/DropdownMenu'
 import { IconButton } from '@/components/ui/IconButton'
 import { BRAND } from '@/config/brand'
-import { getModuleByPath, getNavGroup } from '@/config/modules'
+import { getModuleByPath, getModuleLabel, getNavGroup } from '@/config/modules'
 import { AboutBuildDialog } from './AboutBuildDialog'
 import { useLanguage } from '@/services/localization'
 import { trackEvent } from '@/lib/analytics'
@@ -24,7 +24,7 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
   const session = useSyncExternalStore(subscribeCloudSession, readCloudSession, readCloudSession)
   const activeModule = getModuleByPath(location.pathname)
   const groupLabel = activeModule ? getNavGroup(activeModule.group).label : 'Workspace'
-  const pageLabel = activeModule?.label ?? 'Page not found'
+  const pageLabel = activeModule ? getModuleLabel(activeModule, language) : 'Page not found'
 
   const buildMenuItems: readonly DropdownMenuItem[] = [
     {

@@ -73,7 +73,7 @@ describe('analysis request context', () => {
     expect(payload.teams.home).toEqual({
       name: 'Home', formation: 'Unassigned',
       players: [{
-        id: 'p-home', name: 'Ali Hassan', number: 9, role: 'Pressing Stiker', position: 'ST', slot: 'ST',
+        id: 'p-home', slotId: 'slot-home', name: 'Ali Hassan', number: 9, role: 'Pressing Stiker', position: 'ST', slot: 'ST',
         duty: 'attack', x: 0.75, y: 0.4, instructionTags: ['press-aggressively', 'run-in-behind'], note: 'Hold width',
       }],
     })
@@ -81,7 +81,7 @@ describe('analysis request context', () => {
     expect(payload.teams.away).toEqual({
       name: 'Away', formation: 'Unassigned',
       players: [{
-        id: 'p-away', name: 'Omar Saleh', number: 4, role: 'Central Midfielder', position: 'CM', slot: 'CM',
+        id: 'p-away', slotId: 'slot-away', name: 'Omar Saleh', number: 4, role: 'Central Midfielder', position: 'CM', slot: 'CM',
         duty: 'support', x: 0.6, y: 0.4,
       }],
     })

@@ -6,6 +6,7 @@
  * temperature 0.2 and the shared JSON contract from `analysisPrompt.ts`.
  */
 import { validateTacticalAnalysisOutput } from '../src/domain/analysisQueue.js'
+import type { AnalystMode } from '../src/domain/analysis.js'
 import type { TacticalAnalysisOutput } from '../src/domain/analysisQueue.js'
 
 export const PROVIDER_NAMES = ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'github', 'cloudflare'] as const
@@ -1062,11 +1063,11 @@ function finishReason(payload: unknown): string {
  * brace pair: surrounding prose can contain its own valid (but irrelevant)
  * object before the real analysis payload.
  */
-function validatedAnalysisFromContent(content: string): TacticalAnalysisOutput {
+function validatedAnalysisFromContent(content: string, options: { analystMode?: AnalystMode } = {}): TacticalAnalysisOutput {
   let lastError: unknown
   for (const candidate of extractJsonObjects(content)) {
     try {
-      return validateTacticalAnalysisOutput(coerceArrayFields(candidate))
+      return validateTacticalAnalysisOutput(coerceArrayFields(candidate), options)
     } catch (error) {
       lastError = error
     }
@@ -1091,6 +1092,7 @@ export async function requestProviderAnalysis(
   provider: ProviderDefinition,
   messages: readonly AnalysisMessage[],
   fetcher: typeof fetch = fetch,
+  options: { analystMode?: AnalystMode } = {},
 ): Promise<TacticalAnalysisOutput> {
   if (provider.name === 'github') {
     // The retired endpoint answers 200 with a plain "OK" body, which used to
@@ -1199,7 +1201,7 @@ export async function requestProviderAnalysis(
   }
 
   try {
-    return validatedAnalysisFromContent(content)
+    return validatedAnalysisFromContent(content, options)
   } catch (error) {
     if (stopReason === 'length') {
       logInvalidProviderOutput(provider, 'truncated', content, error)

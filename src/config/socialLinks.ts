@@ -114,7 +114,7 @@ export const SOCIAL_LINKS: readonly SocialLinkConfig[] = [
 ]
 
 export const CONTACT_INFO: ContactConfig = {
-  email: '',
+  email: 'momedany504@gmail.com',
   whatsapp: '201091796005',
 }
 

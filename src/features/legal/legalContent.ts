@@ -10,7 +10,7 @@
  * are stable URL fragments and never translated.
  */
 
-import { PRICING } from '@/config/pricing'
+import { FREE_PLAN, PRICING } from '@/config/pricing'
 
 export type LegalDocumentId = 'privacy' | 'terms' | 'refund'
 export type LegalLanguage = 'en' | 'ar'
@@ -54,31 +54,32 @@ const privacyEnglish: LegalDocument = {
       id: 'introduction',
       title: 'Introduction',
       paragraphs: [
-        'Tactical Genius is a browser-based football coaching workspace with a 3D tactical studio, simulation, exports, Live Lectures and an AI Tactical Analyst (the "Service").',
+        'Tactical Genius is a browser-based football coaching workspace with a 3D tactical studio, simulation, local-first JSON export/import, optional Cloud Sync, read-only Share Links and an AI Tactical Analyst (the "Service").',
         'This Policy explains what we collect, how we use it and your choices. It does not cover third-party services we do not control.',
       ],
     },
     {
       id: 'information-we-collect',
       title: 'Information We Collect',
-      paragraphs: ['We collect only what the coaching workspace needs:'],
+      paragraphs: ['We collect only what the coaching workspace and paid plans need:'],
       bullets: [
         'Account details — email, display name and workspace membership.',
         'Tactical content — sessions, squads, player profiles, formations, tactics, drawings, simulations and analyses, with player details and photos.',
-        'Live Lecture data — host, room identifier and usage counters. Audio, video and screen sharing run through a third-party service and are not recorded.',
-        'Usage counters — the AI analysis limit (3 per 24 hours), Live Lecture host limit (2 per 24 hours) and one active room.',
-        'Optional analytics — aggregated events such as page views, clicks and exports. Emails, passwords, tactics and room links are never sent.',
+        `Purchase and billing data — the plan you choose (the one-time ${PRICING.pack.name} Pack or the monthly Pro subscription), purchase history, entitlement status, billing period and receipt or tax details.`,
+        'Share data — the tactic snapshot you choose to share, a read-only link and basic link status. Anyone with the link can view the snapshot.',
+        `Usage counters — the deep AI analysis allowance (${FREE_PLAN.lifetimeAnalyses} lifetime analyses on Free/Guest, ${PRICING.pack.analyses} one-time credits on the Pack and ${PRICING.pro.analyses} per month on Pro) and feature usage needed to enforce plan limits.`,
+        'Optional analytics — aggregated events such as page views, clicks and exports. Emails, passwords, tactics and Share Link identifiers are never sent.',
       ],
       closing: [
-        'We do not request precise location, card details, government identifiers or sensitive data.',
+        'We do not request precise location, government identifiers or sensitive data. Payment card details are entered with our payment processor and are not stored by us.',
       ],
     },
     {
       id: 'local-storage-and-caching',
       title: 'Data on Your Device',
       paragraphs: [
-        'Tactical Genius is local-first. Sessions, squads, formations, simulations, analyses and preferences stay in your browser on this device; without an account, that is your only copy.',
-        'With cloud sync, workspace data is stored in your account to restore it across devices and share it with your team. Offline edits sync when you reconnect.',
+        'Tactical Genius is local-first. Sessions, squads, formations, simulations, analyses and preferences stay in your browser on this device; without Cloud Sync, that is your only copy. JSON export/import lets you keep a backup or move your work.',
+        `Cloud Sync is available only on the Pro subscription (and owner/admin access), so Free, Guest and ${PRICING.pack.name} users stay local-first. With Cloud Sync, workspace data is stored in your account to restore it across devices. Cloud Sync also supports read-only Share Links: a link opens a shared snapshot and contains an access identifier, so anyone with the link can view it. Share only with intended recipients. Offline edits sync when you reconnect.`,
         'Optional app installation keeps only the app shell and static files for faster loading, never workspace data. Clear local data any time in your browser settings.',
       ],
     },
@@ -86,7 +87,7 @@ const privacyEnglish: LegalDocument = {
       id: 'how-we-use-information',
       title: 'How We Use Information',
       paragraphs: [
-        'We use information to run and sync workspaces, deliver requested AI analyses and Live Lectures, enforce limits, prevent abuse and improve the Service.',
+        'We use information to run and sync workspaces where Cloud Sync is enabled, deliver requested AI analyses, process purchases and manage entitlements, enforce plan limits, prevent abuse and improve the Service.',
         'We never sell personal information, use tactical content for advertising or train third-party AI models. Data reaches an AI provider only when you request an analysis.',
         'You can object to optional analytics through browser controls or by contacting us.',
       ],
@@ -96,27 +97,19 @@ const privacyEnglish: LegalDocument = {
       title: 'Third-Party Service Providers',
       paragraphs: ['We use trusted providers that process data on our behalf:'],
       bullets: [
-        'Cloud infrastructure — authentication, storage, sync and online functions for workspaces, lectures and analysis.',
+        'Cloud infrastructure — authentication, storage, Cloud Sync for Pro workspaces and read-only Share Links.',
+        'Payment and billing providers — process purchases, subscriptions, invoices and refunds. We receive purchase and entitlement data, not full payment card details.',
         'AI providers — relevant workspace data and match facts, sent only when you request an analysis.',
-        'Video providers — audio, video and screen sharing for Live Lectures.',
         'Analytics providers — aggregated usage events, only when analytics is enabled.',
-      ],
-    },
-    {
-      id: 'live-lectures-and-media',
-      title: 'Live Lectures and Media',
-      paragraphs: [
-        'Live Lectures run on a third-party video service. We do not record audio, video, screen sharing or chat on our servers.',
-        'Room links carry access identifiers, so anyone with a link may join a public or unauthenticated room. Share links only with intended participants.',
-        "Participants are responsible for their conduct and local recordings. Never record or share another person's image, voice or data without lawful consent.",
       ],
     },
     {
       id: 'data-retention-and-security',
       title: 'Data Retention and Security',
       paragraphs: [
-        'Local data stays until you clear it. Cloud workspaces are deleted or anonymised after a valid deletion request (see "Your Rights").',
-        'Cloud data is protected by workspace access controls, permission checks, enforced limits and short-lived room links. Traffic is encrypted in transit.',
+        'Local data stays until you clear it. With Cloud Sync (Pro), cloud workspaces are deleted or anonymised after a valid deletion request (see "Your Rights").',
+        'Purchase and entitlement details are kept as long as needed for billing, tax, refunds and accounting duties.',
+        'Cloud data is protected by workspace access controls, permission checks, enforced plan limits and read-only Share Links. Traffic is encrypted in transit.',
         'No method of transmission or storage is fully secure. Use a strong, unique password and sign out on shared devices.',
       ],
     },
@@ -157,29 +150,30 @@ const privacyArabic: LegalDocument = {
       id: 'introduction',
       title: 'المقدمة',
       paragraphs: [
-        'Tactical Genius مساحة عمل تدريبية لكرة القدم عبر المتصفح، تضم استوديو تكتيكياً ثلاثي الأبعاد ومحاكاة وتصدير فيديو ومحاضرات مباشرة ومحللاً تكتيكياً بالذكاء الاصطناعي ("الخدمة").',
+        'Tactical Genius مساحة عمل تدريبية لكرة القدم عبر المتصفح، تضم استوديو تكتيكياً ثلاثي الأبعاد ومحاكاة وتصديراً واستيراداً محلياً بصيغة JSON ومزامنة سحابية اختيارية وروابط مشاركة للقراءة فقط ومحللاً تكتيكياً بالذكاء الاصطناعي ("الخدمة").',
         'توضح هذه السياسة ما نجمعه وكيف نستخدمه وخياراتك، ولا تشمل خدمات الأطراف الثالثة التي لا نتحكم فيها.',
       ],
     },
     {
       id: 'information-we-collect',
       title: 'البيانات التي نجمعها',
-      paragraphs: ['لا نجمع إلا ما تحتاجه مساحة العمل التدريبية:'],
+      paragraphs: ['لا نجمع إلا ما تحتاجه مساحة العمل التدريبية والباقات المدفوعة:'],
       bullets: [
         'بيانات الحساب — البريد الإلكتروني واسم العرض والفريق.',
         'المحتوى التكتيكي — الحصص والفرق وملفات اللاعبين والتشكيلات والخطط والرسومات والمحاكاة والتحليلات، مع تفاصيل اللاعبين وصورهم.',
-        'بيانات المحاضرات المباشرة — المضيف ومعرّف الغرفة والعدّادات. أما الصوت والفيديو ومشاركة الشاشة فتعمل عبر خدمة طرف ثالث ولا نسجّلها.',
-        'عدّادات الاستخدام — حدّ التحليلات (3 كل 24 ساعة) وحدّ استضافة المحاضرات (محاضرتان كل 24 ساعة) وقاعدة الغرفة النشطة الواحدة.',
-        'تحليلات اختيارية — أحداث مجمّعة مثل مشاهدات الصفحات والنقرات والتصدير. لا تُرسل عناوين البريد أو كلمات المرور أو الخطط أو روابط الغرف.',
+        'بيانات الشراء والفوترة — الباقة التي تختارها (باقة الدفع حسب الاستخدام لمرة واحدة أو اشتراك Pro الشهري)، وسجل الشراء وحالة الاستحقاق وفترة الفوترة وتفاصيل الإيصال أو الضريبة.',
+        'بيانات المشاركة — اللقطة التكتيكية التي تختار مشاركتها، ورابط وصول للقراءة فقط وحالة الرابط الأساسية. يستطيع أي شخص يملك الرابط عرض اللقطة.',
+        `عدّادات الاستخدام — رصيد التحليلات العميقة (${FREE_PLAN.lifetimeAnalyses} تحليلات على مدى الاستخدام في المجاني/الضيف، و${PRICING.pack.analyses} رصيداً لمرة واحدة في الباقة، و${PRICING.pro.analyses} شهرياً في Pro) واستخدام المزايا اللازم لتطبيق حدود الباقة.`,
+        'تحليلات اختيارية — أحداث مجمّعة مثل مشاهدات الصفحات والنقرات والتصدير. لا تُرسل عناوين البريد أو كلمات المرور أو الخطط أو معرّفات روابط المشاركة.',
       ],
-      closing: ['لا نطلب الموقع الدقيق أو بيانات البطاقات أو معرّفات الهوية الحكومية أو البيانات الحساسة.'],
+      closing: ['لا نطلب الموقع الدقيق أو معرّفات الهوية الحكومية أو البيانات الحساسة. وتُدخل بيانات بطاقة الدفع لدى مزوّد الدفع ولا نخزّنها.'],
     },
     {
       id: 'local-storage-and-caching',
       title: 'البيانات على جهازك',
       paragraphs: [
-        'Tactical Genius محلي أولاً. تبقى الحصص والفرق والتشكيلات والمحاكاة والتحليلات والتفضيلات في متصفحك على هذا الجهاز؛ ودون حساب، فهي النسخة الوحيدة.',
-        'مع المزامنة السحابية، تُحفظ بيانات مساحة العمل في حسابك لاستعادتها على أجهزتك ومشاركتها مع فريقك. وتُزامَن تعديلاتك دون اتصال عند عودة الاتصال.',
+        'Tactical Genius محلي أولاً. تبقى الحصص والفرق والتشكيلات والمحاكاة والتحليلات والتفضيلات في متصفحك على هذا الجهاز؛ ودون المزامنة السحابية، فهي النسخة الوحيدة. ويتيح تصدير/استيراد JSON الاحتفاظ بنسخة احتياطية أو نقل عملك.',
+        'المزامنة السحابية متاحة فقط في اشتراك Pro (ولأصحاب صلاحية المالك/المسؤول)، لذا يبقى مستخدمو المجاني والضيف وباقة الدفع حسب الاستخدام محليين أولاً. وعند تفعيل المزامنة السحابية، تُحفظ بيانات مساحة العمل في حسابك لاستعادتها على أجهزتك. وتدعم المزامنة السحابية أيضاً روابط المشاركة للقراءة فقط: يفتح الرابط لقطة مشتركة ويحتوي على معرّف وصول، لذا يستطيع أي شخص يملك الرابط عرضها. شاركها مع المستهدفين فقط. وتُزامَن تعديلاتك دون اتصال عند عودة الاتصال.',
         'تثبيت التطبيق اختيارياً يبقي هيكل التطبيق والملفات الثابتة فقط لتسريع التحميل، ولا يحتفظ ببيانات مساحة العمل. ويمكنك مسح البيانات المحلية في أي وقت من إعدادات المتصفح.',
       ],
     },
@@ -187,7 +181,7 @@ const privacyArabic: LegalDocument = {
       id: 'how-we-use-information',
       title: 'كيف نستخدم البيانات',
       paragraphs: [
-        'نستخدم البيانات لتشغيل مساحات العمل ومزامنتها، وتقديم التحليلات والمحاضرات المطلوبة، وتطبيق الحدود ومنع إساءة الاستخدام وتحسين الخدمة.',
+        'نستخدم البيانات لتشغيل مساحات العمل ومزامنتها حيث تكون المزامنة السحابية مفعّلة، وتقديم التحليلات المطلوبة، ومعالجة المشتريات وإدارة الاستحقاقات، وتطبيق حدود الباقات، ومنع إساءة الاستخدام وتحسين الخدمة.',
         'لا نبيع البيانات الشخصية ولا نستخدم المحتوى التكتيكي للإعلانات أو لتدريب نماذج ذكاء اصطناعي لطرف ثالث. ولا تصل البيانات إلى المزوّد إلا عندما تطلب التحليل.',
         'يمكنك الاعتراض على التحليلات الاختيارية عبر إعدادات المتصفح أو بالتواصل معنا.',
       ],
@@ -197,27 +191,19 @@ const privacyArabic: LegalDocument = {
       title: 'مزوّدو الخدمات من الأطراف الثالثة',
       paragraphs: ['نستعين بمزوّدين موثوقين يعالجون البيانات نيابةً عنا:'],
       bullets: [
-        'البنية السحابية — المصادقة والتخزين والمزامنة والخدمات عبر الإنترنت لمساحات العمل والمحاضرات والتحليل.',
+        'البنية السحابية — المصادقة والتخزين والمزامنة السحابية لمساحات عمل Pro وروابط المشاركة للقراءة فقط.',
+        'مزوّدو الدفع والفوترة — معالجة المشتريات والاشتراكات والفواتير والاسترداد. نتلقى بيانات الشراء والاستحقاق، ولا نتلقى بيانات بطاقة الدفع الكاملة.',
         'مزوّدو الذكاء الاصطناعي — بيانات مساحة العمل والوقائع المحسوبة، وتُرسل فقط عند طلبك التحليل.',
-        'مزوّدو الفيديو — الصوت والفيديو ومشاركة الشاشة للمحاضرات المباشرة.',
         'مزوّدو التحليلات — أحداث استخدام مجمّعة، فقط عند تفعيل التحليلات الاختيارية.',
-      ],
-    },
-    {
-      id: 'live-lectures-and-media',
-      title: 'المحاضرات المباشرة والوسائط',
-      paragraphs: [
-        'تعمل المحاضرات المباشرة عبر خدمة فيديو تابعة لطرف ثالث. ولا نسجّل الصوت أو الفيديو أو مشاركة الشاشة أو الدردشة على خوادمنا.',
-        'تحتوي روابط الغرف على معرّفات وصول، لذا قد ينضم أي حامل للرابط إلى غرفة عامة أو غير مصادَق عليها. شاركها مع المشاركين المستهدفين فقط.',
-        'يتحمّل المشاركون مسؤولية سلوكهم وتسجيلاتهم المحلية. لا تسجّل صورة الغير أو صوته أو بياناته أو تشاركها دون موافقة قانونية.',
       ],
     },
     {
       id: 'data-retention-and-security',
       title: 'الاحتفاظ بالبيانات وأمنها',
       paragraphs: [
-        'تبقى البيانات المحلية حتى تمسحها. وتُحذف مساحات العمل السحابية أو تُجهَّل بعد طلب حذف صالح (انظر "حقوقك").',
-        'نحمي البيانات السحابية بضوابط وصول، وفحوص صلاحيات، وحدود مفروضة، وروابط غرف قصيرة الأجل. ويُشفَّر الاتصال أثناء النقل.',
+        'تبقى البيانات المحلية حتى تمسحها. ومع المزامنة السحابية (Pro)، تُحذف مساحات العمل السحابية أو تُجهَّل بعد طلب حذف صالح (انظر "حقوقك").',
+        'نحتفظ بتفاصيل الشراء والاستحقاق للمدة اللازمة للفوترة والضرائب والاسترداد والمحاسبة.',
+        'نحمي البيانات السحابية بضوابط وصول، وفحوص صلاحيات، وحدود باقات مفروضة، وروابط مشاركة للقراءة فقط. ويُشفَّر الاتصال أثناء النقل.',
         'لا توجد وسيلة نقل أو تخزين آمنة تماماً. استخدم كلمة مرور قوية وفريدة وسجّل الخروج على الأجهزة المشتركة.',
       ],
     },
@@ -253,6 +239,8 @@ const termsEnglish: LegalDocument = {
   title: 'Terms of Service',
   summary: 'The rules for using the Tactical Genius coaching workspace and its features.',
   lastUpdated: LEGAL_LAST_UPDATED,
+  // Early Access → live billing: these Terms now describe the current
+  // Free / Pack / Pro plans, including Pro-only Cloud Sync and Share Links.
   sections: [
     {
       id: 'acceptance',
@@ -266,7 +254,7 @@ const termsEnglish: LegalDocument = {
       id: 'service-description',
       title: 'Service Description',
       paragraphs: [
-        'Tactical Genius is a browser-based football coaching workspace with a 3D tactical studio for 11v11, 7v7 and 5v5 futsal, simulation, export, Live Lectures and an AI Tactical Analyst.',
+        'Tactical Genius is a browser-based football coaching workspace with a 3D tactical studio for 11v11, 7v7 and 5v5 futsal, simulation, local-first storage with JSON export/import, optional Cloud Sync, read-only Share Links and an AI Tactical Analyst.',
         'It is a coaching aid: it does not officiate matches, replace professional judgement or give medical, legal or financial advice. Features may change.',
       ],
     },
@@ -275,21 +263,21 @@ const termsEnglish: LegalDocument = {
       title: 'Accounts and Security',
       paragraphs: [
         'You are responsible for your account information, credentials and all activity under it. Use a strong password and report suspected unauthorised access.',
-        'If you invite team members, you choose their roles and remove access when it ends. Do not share private Live Lecture links with third parties. We may suspend accounts that breach these Terms or pose a security risk.',
+        'If you invite team members, you choose their roles and remove access when it ends. Keep your sign-in credentials and private Share Links confidential; Share Links are read-only and anyone with the link can view the shared snapshot. We may suspend accounts that breach these Terms or pose a security risk.',
       ],
     },
     {
       id: 'fair-use-and-limits',
       title: 'Fair Use and Usage Limits',
       paragraphs: [
-        'To keep the Service fair, rolling limits apply: 3 AI analyses per account and 2 new Live Lectures per host per 24 hours, with one active room at a time. Current limits are shown in the product.',
-        'Limits may change for capacity, security or provider constraints. Evading limits, such as by creating multiple accounts or automating requests, breaches these Terms.',
+        `Plan allowances: Free/Guest includes ${FREE_PLAN.lifetimeAnalyses} lifetime deep AI analyses; the one-time ${PRICING.pack.name} Pack includes ${PRICING.pack.analyses} AI analysis credits; and Pro includes ${PRICING.pro.analyses} AI analyses per month. Cloud Sync and read-only Share Links are available only on Pro (and owner/admin access). Current prices and limits are shown on the pricing page.`,
+        'Failed, timed-out or interrupted analyses never deduct from your allowance. Limits may change for capacity, security or provider constraints. Evading limits, such as by creating multiple accounts or automating requests, breaches these Terms.',
       ],
     },
     {
-      id: 'live-lecture-conduct',
-      title: 'Live Lecture Conduct',
-      paragraphs: ['Do not use Live Lectures or the Service to:'],
+      id: 'acceptable-use',
+      title: 'Acceptable Use',
+      paragraphs: ['You are responsible for what you create and share. Do not use the Service to:'],
       bullets: [
         'send spam or bulk unsolicited messages;',
         'harass, threaten or discriminate;',
@@ -297,11 +285,11 @@ const termsEnglish: LegalDocument = {
         'impersonate anyone or misstate your affiliation;',
         'upload malware or disrupt the Service;',
         'infringe intellectual-property or privacy rights; or',
-        "record or share another's image, voice or data without consent.",
+        "capture or share another person's image, voice or personal data without lawful consent.",
       ],
       closing: [
-        "Hosts are responsible for their sessions and attendees, who must follow the host's instructions and rules.",
-        'We may remove content, end a lecture or suspend accounts for serious breaches.',
+        'You must have the rights and consents needed for the player data, photos and other content you add or share.',
+        'We may remove content or suspend accounts for serious breaches.',
       ],
     },
     {
@@ -317,8 +305,8 @@ const termsEnglish: LegalDocument = {
       id: 'third-party-services',
       title: 'Third-Party Services',
       paragraphs: [
-        'The Service relies on independent third-party providers for hosting, video and AI analysis. Their terms, availability and data locations may change.',
-        'Live Lectures need a working video service and connection; public rooms are open to anyone with the link. AI analyses may be delayed when providers are busy.',
+        'The Service relies on independent third-party providers for hosting, payment processing, AI analysis and analytics. Their terms, availability and data locations may change.',
+        'AI analyses may be delayed when providers are busy. Paid checkout is available and is handled by a payment provider; we do not store full payment card details.',
         'Links to third-party sites do not imply endorsement; their services are governed by their own terms.',
       ],
     },
@@ -327,7 +315,7 @@ const termsEnglish: LegalDocument = {
       title: 'Intellectual Property',
       paragraphs: [
         'Tactical Genius, its name, logo, interface, source code, design and trademarks belong to us or our licensors. You may not copy, resell or reverse engineer the Service except as allowed by law.',
-        'You keep ownership of the tactics, formations, squad data, drawings, reports and videos you create ("User Content") and grant us a licence to host, process and display it.',
+        'You keep ownership of the tactics, formations, squad data, drawings, reports and other content you create ("User Content") and grant us a licence to host, process, display and share it where you choose.',
         'You need the rights and consents to submit User Content, including player data and photos.',
       ],
     },
@@ -362,7 +350,7 @@ const termsEnglish: LegalDocument = {
       id: 'refund-policy',
       title: 'Refund & Cancellation Policy',
       refundLink: true,
-      paragraphs: ['Paid plans and cancellations are covered by our standalone Refund & Cancellation Policy.'],
+      paragraphs: ['Paid plans, billing, cancellations and refunds are covered by our standalone Refund & Cancellation Policy.'],
     },
   ],
 }
@@ -372,6 +360,8 @@ const termsArabic: LegalDocument = {
   title: 'الشروط والأحكام',
   summary: 'القواعد المنظّمة لاستخدام مساحة عمل Tactical Genius ومزاياها.',
   lastUpdated: LEGAL_LAST_UPDATED,
+  // Early Access → live billing: these Terms now describe the current
+  // Free / Pack / Pro plans, including Pro-only Cloud Sync and Share Links.
   sections: [
     {
       id: 'acceptance',
@@ -385,7 +375,7 @@ const termsArabic: LegalDocument = {
       id: 'service-description',
       title: 'وصف الخدمة',
       paragraphs: [
-        'Tactical Genius مساحة عمل تدريبية لكرة القدم عبر المتصفح، تضم استوديو تكتيكياً ثلاثي الأبعاد لملاعب 11 ضد 11 و7 ضد 7 وخماسي الصالات، ومحاكاة وتصدير فيديو ومحاضرات مباشرة ومحللاً تكتيكياً بالذكاء الاصطناعي.',
+        'Tactical Genius مساحة عمل تدريبية لكرة القدم عبر المتصفح، تضم استوديو تكتيكياً ثلاثي الأبعاد لملاعب 11 ضد 11 و7 ضد 7 وخماسي الصالات، ومحاكاة، وتخزيناً محلياً أولاً مع تصدير/استيراد JSON، ومزامنة سحابية اختيارية، وروابط مشاركة للقراءة فقط، ومحللاً تكتيكياً بالذكاء الاصطناعي.',
         'الخدمة أداة مساعدة للتدريب، لا تدير المباريات ولا تغني عن الحكم المهني أو المشورة الطبية أو القانونية أو المالية.',
       ],
     },
@@ -394,21 +384,21 @@ const termsArabic: LegalDocument = {
       title: 'الحسابات والأمن',
       paragraphs: [
         'أنت مسؤول عن بيانات حسابك وبيانات الدخول وكل نشاط يجري عبره. استخدم كلمة مرور قوية وفريدة وأبلغنا عن أي وصول غير مصرّح به.',
-        'إذا دعوت أعضاء فريق، فأنت تختار أدوارهم وتزيل صلاحياتهم عند انتهاء الحاجة. لا تشارك روابط المحاضرات الخاصة مع جهات غير موثوقة. وقد نعلّق الحسابات المخالفة لهذه الشروط أو المهددة للأمن.',
+        'إذا دعوت أعضاء فريق، فأنت تختار أدوارهم وتزيل صلاحياتهم عند انتهاء الحاجة. حافظ على سرية بيانات الدخول وروابط المشاركة الخاصة؛ فروابط المشاركة للقراءة فقط ويستطيع أي شخص يملك الرابط عرض اللقطة المشتركة. وقد نعلّق الحسابات المخالفة لهذه الشروط أو المهددة للأمن.',
       ],
     },
     {
       id: 'fair-use-and-limits',
       title: 'الاستخدام العادل وحدود الاستخدام',
       paragraphs: [
-        'حدود الاستخدام: 3 تحليلات بالذكاء الاصطناعي لكل حساب، ومحاضران مباشران جديدان لكل مضيف كل 24 ساعة، مع غرفة نشطة واحدة فقط. وتُعرض الحدود الحالية في المنتج.',
-        'قد تتغير الحدود حسب السعة أو الأمن أو قيود المزوّدين. ويُعدّ التحايل عليها، كإنشاء حسابات متعددة أو أتمتة الطلبات، مخالفةً لهذه الشروط.',
+        `حدود الباقات: يتضمن المجاني/الضيف ${FREE_PLAN.lifetimeAnalyses} تحليلات ذكاء اصطناعي عميقة على مدى الاستخدام؛ وتتضمن باقة الدفع حسب الاستخدام لمرة واحدة ${PRICING.pack.analyses} رصيد تحليل؛ ويتضمن Pro ${PRICING.pro.analyses} تحليلاً شهرياً. المزامنة السحابية وروابط المشاركة للقراءة فقط متاحة فقط في Pro (ولأصحاب صلاحية المالك/المسؤول). وتُعرض الأسعار والحدود الحالية في صفحة الأسعار.`,
+        'لا تُخصم التحليلات التي تفشل أو تنتهي مهلتها أو تُقاطع من رصيدك. وقد تتغير الحدود حسب السعة أو الأمن أو قيود المزوّدين. ويُعدّ التحايل عليها، كإنشاء حسابات متعددة أو أتمتة الطلبات، مخالفةً لهذه الشروط.',
       ],
     },
     {
-      id: 'live-lecture-conduct',
-      title: 'سلوك المحاضرات المباشرة',
-      paragraphs: ['يُحظر استخدام المحاضرات المباشرة أو الخدمة في:'],
+      id: 'acceptable-use',
+      title: 'الاستخدام المقبول',
+      paragraphs: ['أنت مسؤول عما تنشئه وتشاركه. يُحظر استخدام الخدمة في:'],
       bullets: [
         'إرسال رسائل مزعجة أو جماعية؛',
         'مضايقة الآخرين أو تهديدهم أو التمييز ضدهم؛',
@@ -416,11 +406,11 @@ const termsArabic: LegalDocument = {
         'انتحال شخصية أحد أو تضليل الارتباط بمؤسسة؛',
         'رفع برمجيات خبيثة أو تعطيل الخدمة؛',
         'انتهاك حقوق الملكية الفكرية أو الخصوصية؛ أو',
-        'تسجيل صورة الغير أو صوته أو بياناته دون موافقة؛',
+        'التقاط صورة الغير أو صوته أو بياناته الشخصية أو مشاركتها دون موافقة قانونية.',
       ],
       closing: [
-        'المضيف مسؤول عن جلسته ومن يقبلهم، وعلى المشاركين اتباع تعليماته والقواعد.',
-        'ولنا إزالة المحتوى أو إنهاء محاضرة أو تعليق الحسابات عند المخالفات الجسيمة.',
+        'يجب أن تملك الحقوق والموافقات اللازمة لبيانات اللاعبين والصور والمحتوى الآخر الذي تضيفه أو تشاركه.',
+        'ولنا إزالة المحتوى أو تعليق الحسابات عند المخالفات الجسيمة.',
       ],
     },
     {
@@ -436,8 +426,8 @@ const termsArabic: LegalDocument = {
       id: 'third-party-services',
       title: 'خدمات الأطراف الثالثة',
       paragraphs: [
-        'تعتمد الخدمة على مزوّدين مستقلين للاستضافة والفيديو والتحليل بالذكاء الاصطناعي. وقد تتغير شروطهم وتوافرهم ومواقع بياناتهم.',
-        'تحتاج المحاضرات المباشرة إلى خدمة فيديو واتصال؛ والغرف العامة متاحة لحامل الرابط. وقد يتأخر التحليل عند انشغال المزوّدين.',
+        'تعتمد الخدمة على مزوّدين مستقلين للاستضافة ومعالجة المدفوعات والتحليل بالذكاء الاصطناعي والتحليلات. وقد تتغير شروطهم وتوافرهم ومواقع بياناتهم.',
+        'قد يتأخر التحليل عند انشغال المزوّدين. الدفع للباقات المدفوعة متاح ويتولى مزوّد دفع طرف ثالث إتمام الدفع والفوترة، ولا نخزّن بيانات بطاقة الدفع الكاملة.',
         'روابط مواقع الأطراف الثالثة لا تعني التأييد، ويخضع استخدامك لتلك الخدمة لشروطها.',
       ],
     },
@@ -446,7 +436,7 @@ const termsArabic: LegalDocument = {
       title: 'الملكية الفكرية',
       paragraphs: [
         'Tactical Genius واسمه وشعاره وواجهته وتصميمه وعلاماته التجارية مملوكة لنا أو لمرخّصينا. ولا يجوز نسخ الخدمة أو إعادة بيعها أو هندستها عكسياً إلا وفق ما يسمح به القانون.',
-        'تحتفظ بملكية الخطط والتشكيلات وبيانات الفرق والرسومات والتقارير والفيديوهات التي تنشئها ("محتوى المستخدم")، وتمنحنا ترخيصاً لاستضافته ومعالجته وعرضه.',
+        'تحتفظ بملكية الخطط والتشكيلات وبيانات الفرق والرسومات والتقارير والمحتوى الآخر الذي تنشئه ("محتوى المستخدم")، وتمنحنا ترخيصاً لاستضافته ومعالجته وعرضه ومشاركته حيث تختار ذلك.',
         'وأنت مسؤول عن الحقوق والموافقات اللازمة لإرسال محتوى المستخدم، بما في ذلك بيانات اللاعبين وصورهم.',
       ],
     },
@@ -481,7 +471,7 @@ const termsArabic: LegalDocument = {
       id: 'refund-policy',
       title: 'سياسة الاسترجاع والإلغاء',
       refundLink: true,
-      paragraphs: ['تخضع الباقات المدفوعة والإلغاء لسياسة الاسترجاع والإلغاء المستقلة، ويمكنك قراءة تفاصيل الاسترداد عبر الرابط أدناه.'],
+      paragraphs: ['تخضع الباقات المدفوعة والفوترة والإلغاء والاسترداد لسياسة الاسترجاع والإلغاء المستقلة، ويمكنك قراءة التفاصيل عبر الرابط أدناه.'],
     },
   ],
 }
@@ -489,22 +479,25 @@ const termsArabic: LegalDocument = {
 const refundEnglish: LegalDocument = {
   id: 'refund',
   title: 'Refund & Cancellation Policy',
-  summary: 'How paid plans, cancellations and refunds will work when paid checkout opens.',
+  summary: 'How paid plans, billing, cancellations and refunds work.',
   lastUpdated: LEGAL_LAST_UPDATED,
   lastUpdatedLabel: 'December 2026',
+  // Early Access → live billing: the former status and upcoming-plan sections
+  // now describe paid checkout as available.
   sections: [
     {
-      id: 'current-status',
-      title: 'Current Status (Early Access)',
+      id: 'paid-plans',
+      title: 'Paid Plans and Billing',
       paragraphs: [
-        'No payments are currently collected on the platform. Joining Early Access is free and creates no billing obligation.',
+        `Paid checkout is available. Purchases are billed at checkout. The Free/Guest workspace remains free and local-first, with ${FREE_PLAN.lifetimeAnalyses} lifetime deep AI analyses and JSON export/import.`,
+        `The paid plans are the one-time ${PRICING.pack.name} Pack (${PRICING.pack.priceLabel} — ${PRICING.pack.analyses} AI analysis credits) and the monthly Pro subscription (${PRICING.pro.priceLabel}/month — ${PRICING.pro.analyses} AI analyses per month). The prices and limits shown on the pricing page at checkout apply.`,
       ],
     },
     {
-      id: 'upcoming-paid-digital-plans',
-      title: 'Upcoming Paid Digital Plans',
+      id: 'what-your-plan-includes',
+      title: 'What Your Plan Includes',
       paragraphs: [
-        `Once paid checkout opens, the available plans will be the one-time Pay-As-You-Go Pack (${PRICING.pack.priceLabel} — ${PRICING.pack.analyses} deep analyses) and the monthly Pro subscription (${PRICING.pro.priceLabel}/month — ${PRICING.pro.analyses} deep analyses per month). The prices and limits shown on the pricing screen at checkout will apply.`,
+        `The one-time ${PRICING.pack.name} Pack unlocks Pro output tools but not Cloud Sync or Share Links. Pro adds Cloud Sync across devices, read-only Share Links and all Pro output and AI features. Cloud Sync is available only on the Pro subscription (and owner/admin access).`,
       ],
     },
     {
@@ -543,22 +536,25 @@ const refundEnglish: LegalDocument = {
 const refundArabic: LegalDocument = {
   id: 'refund',
   title: 'سياسة الاسترجاع والإلغاء',
-  summary: 'كيف ستعمل الباقات المدفوعة والإلغاء والاسترداد عند فتح الدفع.',
+  summary: 'كيف تعمل الباقات المدفوعة والفوترة والإلغاء والاسترداد.',
   lastUpdated: LEGAL_LAST_UPDATED,
   lastUpdatedLabel: 'ديسمبر 2026',
+  // Early Access → live billing: the old status/upcoming-plan sections now
+  // describe paid checkout as available.
   sections: [
     {
-      id: 'current-status',
-      title: 'الوضع الحالي (الدخول المبكر)',
+      id: 'paid-plans',
+      title: 'الباقات المدفوعة والفوترة',
       paragraphs: [
-        'لا يتم تحصيل أي مدفوعات على المنصة حالياً. الانضمام إلى الدخول المبكر مجاني ولا يترتب عليه أي التزام بالدفع.',
+        `أصبح الدفع للباقات المدفوعة متاحاً الآن، وتُحصّل قيمة المشتريات عند الدفع. وتبقى مساحة العمل المجانية/للضيف مجانية ومحلية أولاً، مع ${FREE_PLAN.lifetimeAnalyses} تحليلات ذكاء اصطناعي عميقة على مدى الاستخدام وتصدير/استيراد JSON.`,
+        `الباقات المدفوعة هي باقة الدفع حسب الاستخدام لمرة واحدة (${PRICING.pack.priceLabel} — ${PRICING.pack.analyses} رصيد تحليل بالذكاء الاصطناعي) واشتراك Pro الشهري (${PRICING.pro.priceLabel}/شهر — ${PRICING.pro.analyses} تحليل ذكاء اصطناعي شهرياً). تسري الأسعار والحدود المعروضة في صفحة الأسعار عند الدفع.`,
       ],
     },
     {
-      id: 'upcoming-paid-digital-plans',
-      title: 'الباقات الرقمية المدفوعة القادمة',
+      id: 'what-your-plan-includes',
+      title: 'ما تتضمنه باقتك',
       paragraphs: [
-        `عند فتح الدفع، ستكون الباقات المتاحة هي باقة الرصيد لمرة واحدة (${PRICING.pack.priceLabel} — ${PRICING.pack.analyses} تحليل عميق) واشتراك Pro الشهري (${PRICING.pro.priceLabel}/شهر — ${PRICING.pro.analyses} تحليل عميق شهرياً). تسري الأسعار والحدود المعروضة على شاشة الأسعار عند الدفع.`,
+        `تفتح باقة الدفع حسب الاستخدام لمرة واحدة أدوات مخرجات Pro، لكنها لا تشمل المزامنة السحابية أو روابط المشاركة. ويضيف Pro المزامنة السحابية عبر الأجهزة وروابط المشاركة للقراءة فقط وجميع مخرجات Pro ومزايا الذكاء الاصطناعي. والمزامنة السحابية متاحة فقط في اشتراك Pro (ولأصحاب صلاحية المالك/المسؤول).`,
       ],
     },
     {

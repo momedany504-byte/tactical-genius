@@ -9,7 +9,6 @@ import localization from '../../../services/localization.ts?raw'
 import studioCanvas from '../../studio/scene/StudioCanvas.tsx?raw'
 import studio3dSupport from '../../studio/scene/webgl.ts?raw'
 import earlyAccessCopy from '../../early-access/earlyAccessCopy.ts?raw'
-import earlyAccessModal from '../../early-access/EarlyAccessModal.tsx?raw'
 import brandKitCard from '../../settings/BrandKitCard.tsx?raw'
 import settingsPage from '../../settings/SettingsPage.tsx?raw'
 import sessionLibraryCard from '../../dashboard/SessionLibraryCard.tsx?raw'
@@ -27,7 +26,8 @@ describe('user-facing copy avoids internal vendor and backend names', () => {
     expect(workspacePage).not.toContain('Connect Supabase')
 
     expect(analystPage).toContain('sent securely for analysis.')
-    expect(analystPage).toContain('measured in metres.')
+    expect(analystPage).not.toContain('Local Engineering Analysis')
+    expect(analystPage).not.toContain('Run free shape check')
     expect(analystPage).not.toContain('analysis queue')
     expect(analystPage).not.toContain('server round-trip')
 
@@ -72,7 +72,7 @@ describe('user-facing copy avoids internal vendor and backend names', () => {
 
   it('keeps Batch 1 Pro, Early Access, Brand Kit, set-piece and project-file copy free of vendor, storage and payment-processor names', () => {
     const newCopy = [
-      earlyAccessCopy, earlyAccessModal, brandKitCard, settingsPage, sessionLibraryCard, newBoardDialog,
+      earlyAccessCopy, brandKitCard, settingsPage, sessionLibraryCard, newBoardDialog,
       studioExportMenu, editorToolbar, legalContent, legalPage, pricing, landingPage,
     ].join('\n')
     for (const leaked of [

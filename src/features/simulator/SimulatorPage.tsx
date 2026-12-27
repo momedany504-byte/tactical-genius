@@ -26,6 +26,7 @@ import { SimulationSourceBadge } from './SimulationSourceBadge'
 import { runDurationSeconds, runFrameStartTimes, useSimulationPlayer } from './playback'
 import { useLanguage } from '@/services/localization'
 import { trackEvent } from '@/lib/analytics'
+import { ShareLinkButton } from '@/features/share/ShareLinkButton'
 
 interface ScenarioItem { scenario: SimulationScenario; hasRun: boolean }
 const metricLabels: Record<string, string> = {
@@ -224,6 +225,12 @@ export function SimulatorPage() {
               <span>Each participant comes from an assigned player in the current workspace. Scenarios freeze that workspace.</span>
               <div className="flex flex-wrap items-center gap-2">
                 <SimulationSourceBadge source={simulationSource} />
+                <ShareLinkButton
+                  workspace={viewWorkspace}
+                  squads={[viewHomeSquad, viewAwaySquad].filter((squad): squad is Squad => Boolean(squad))}
+                  sessionName={scenario?.name ?? 'Match Simulator board'}
+                  sessionDescription={scenario ? 'Shared from Match Simulator' : ''}
+                />
                 <label className="flex items-center gap-2 font-medium">Format<select aria-label="Simulation workspace format" className={inputClass() + ' w-auto'} value={format} onChange={(event) => { setFormat(event.target.value as MatchFormatId); startFresh() }}>{MATCH_FORMAT_IDS.map((id) => <option key={id} value={id}>{MATCH_FORMATS[id].name}</option>)}</select></label>
               </div>
             </div>

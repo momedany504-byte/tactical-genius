@@ -112,6 +112,9 @@ export function SiteFooter({ variant = 'landing', className }: SiteFooterProps) 
           aria-label={t('Footer')}
           className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2"
         >
+          <Link to="/pricing" className={LINK_CLASS}>
+            {language === 'ar' ? 'الأسعار' : t('Pricing')}
+          </Link>
           <Link to="/privacy" className={LINK_CLASS}>
             {t('Privacy Policy')}
           </Link>

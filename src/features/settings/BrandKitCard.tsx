@@ -12,7 +12,7 @@ import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 import { downscaleBrandLogoFile, validateBrandLogoFile } from '@/services/brandKit/logo'
 import type { BrandLogoError } from '@/services/brandKit/logo'
 import { useLanguage } from '@/services/localization'
-import { useIsAdmin } from '@/services/auth/capabilities'
+import { useCapabilities } from '@/services/auth/capabilities'
 import { saveBrandKit, useProjectStore } from '@/store/projectStore'
 
 const LOGO_ERROR_KEYS: Record<BrandLogoError, string> = {
@@ -29,9 +29,9 @@ function initialDraft(kit: ClubBrandKit | null): ClubBrandKit {
 }
 
 export function BrandKitCard() {
-  const isAdmin = useIsAdmin()
+  const entitlement = useCapabilities()
   const saved = useProjectStore((state) => state.brandKit)
-  const unlocked = canUseProFeature('brand_kit', { isAdmin })
+  const unlocked = canUseProFeature('brand_kit', entitlement)
 
   if (!unlocked) return <BrandKitPreview kit={saved} />
 

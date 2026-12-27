@@ -1,32 +1,21 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Download, FilePlus2, FolderOpen, Upload } from 'lucide-react'
-import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { useLanguage } from '@/services/localization'
 import { useProjectFileTransfer } from '@/features/project-files/useProjectFileTransfer'
 import { useProjectStore, openProjectSession } from '@/store/projectStore'
 import { useStudioStore } from '@/store'
-import { boardMatchesFilter } from '@/store/setPieceTemplates'
-import type { BoardFilter } from '@/store/setPieceTemplates'
 import { NewBoardDialog } from './NewBoardDialog'
-
-const FILTERS: readonly { id: BoardFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'open_play', label: 'Open Play' },
-  { id: 'set_piece', label: 'Set Pieces' },
-]
 
 export function SessionLibraryCard() {
   const { t } = useLanguage()
   const sessions = useProjectStore((state) => state.sessions)
   const activeId = useStudioStore((state) => state.session.id)
-  const [filter, setFilter] = useState<BoardFilter>('all')
   const [newBoardOpen, setNewBoardOpen] = useState(false)
   const transfer = useProjectFileTransfer()
   const visible = [...sessions]
-    .filter((session) => boardMatchesFilter(session, filter))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 
   return (
@@ -43,27 +32,6 @@ export function SessionLibraryCard() {
           </Button>
         </div>
 
-        <div className="mt-4" role="group" aria-label={t('Board filter')}>
-          <div className="flex flex-wrap gap-1.5">
-            {FILTERS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                data-board-filter={item.id}
-                aria-pressed={filter === item.id}
-                onClick={() => setFilter(item.id)}
-                className={
-                  filter === item.id
-                    ? 'rounded-full border border-turf-400/40 bg-turf-400/10 px-3 py-1.5 text-[11px] font-semibold text-turf-100'
-                    : 'rounded-full border border-line bg-canvas/40 px-3 py-1.5 text-[11px] font-medium text-ink-muted hover:text-ink'
-                }
-              >
-                {t(item.label)}
-              </button>
-            ))}
-          </div>
-        </div>
-
         {visible.length ? (
           <ul className="mt-3 grid gap-1.5" data-board-list="">
             {visible.slice(0, 10).map((session) => (
@@ -76,9 +44,6 @@ export function SessionLibraryCard() {
                   >
                     <FolderOpen className="size-3.5 shrink-0 text-ink-subtle" aria-hidden="true" />
                     <span className="truncate">{session.name}</span>
-                    <Badge size="sm" tone={session.boardCategory === 'set_piece' ? 'gold' : 'neutral'}>
-                      {t(session.boardCategory === 'set_piece' ? 'Set Piece' : 'Open Play')}
-                    </Badge>
                   </Link>
                   <button
                     type="button"

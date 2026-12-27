@@ -11,7 +11,7 @@
  *
  * GET `?usage=1` mirrors remaining quota; GET `?job_id=` polls a guest's job.
  */
-import { ANALYSIS_MATCH_FORMATS, ANALYSIS_MODES } from '../src/domain/analysis.js'
+import { ANALYSIS_MATCH_FORMATS, ANALYSIS_MODES, ANALYST_MODES } from '../src/domain/analysis.js'
 import type { AnalysisEquipmentSummary, AnalysisMode, AnalysisPayload, AnalysisMatchFormat, AnalysisSimulationSummary, TacticalFact } from '../src/domain/analysis.js'
 import { EQUIPMENT_TYPES } from '../src/domain/equipment.js'
 import type { MatchFormatId } from '../src/domain/format.types.js'
@@ -19,6 +19,8 @@ import { validateTacticalAnalysisOutput } from '../src/domain/analysisQueue.js'
 import { hashAnalysisPayload } from '../src/services/analysis/fingerprint.js'
 import { GUEST_ANALYSIS_LIFETIME_LIMIT, GUEST_IP_BURST_LIMIT, GUEST_IP_BURST_WINDOW_MS, GUEST_IP_WINDOW_LIMIT, GUEST_IP_WINDOW_MS } from '../src/config/features.js'
 import { adminPriorityEmails, verifyBearerIdentity } from './adminAuth.js'
+import { deriveEntitlementSnapshot, readAccountEntitlement } from './accountEntitlements.js'
+import type { EntitlementSnapshot } from './accountEntitlements.js'
 import {
   GUEST_COOKIE_NAME,
   guestCookieHeader,
@@ -63,8 +65,8 @@ const FACT_UNITS = ['players', 'metres', 'degrees', 'count', 'ratio'] as const
 const EVIDENCE_KINDS = ['player', 'slot', 'drawing', 'fact', 'workspace'] as const
 
 export const QUOTA_REACHED_MESSAGE: Record<'en' | 'ar', string> = {
-  en: "You've used your 3 free deep analyses. Continue with the free shape check, or join Early Access for Pro.",
-  ar: 'خلّصت تحليلاتك العميقة المجانية الثلاث. كمّل بالتحليل الهندسي المجاني، أو احجز مكانك في Early Access لاستخدام Pro.',
+  en: "You've used all analyses in your current plan. Upgrade to Pro or get a 25-analysis Pack to continue.",
+  ar: 'استهلكت جميع التحليلات المتاحة في خطتك الحالية. ارتقِ إلى Pro أو احصل على باقة من 25 تحليلاً للمتابعة.',
 }
 
 export const GUEST_IP_LIMIT_MESSAGE: Record<'en' | 'ar', string> = {
@@ -214,6 +216,22 @@ function validSimulationSummary(value: unknown): value is AnalysisSimulationSumm
   return true
 }
 
+function validKeyframes(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length > 60) return false
+  return value.every((frame) => {
+    if (!isRecord(frame) || !textWithin(frame.id, 200)) return false
+    if (typeof frame.duration !== 'number' || !Number.isFinite(frame.duration) || frame.duration < 0.5 || frame.duration > 5) return false
+    if (frame.hold !== undefined && (typeof frame.hold !== 'number' || !Number.isFinite(frame.hold) || frame.hold < 0 || frame.hold > 5)) return false
+    if (!isRecord(frame.ball) || !unitNumber(frame.ball.x) || !unitNumber(frame.ball.y)) return false
+    if (frame.ball.attachedPlayerId !== undefined && !textWithin(frame.ball.attachedPlayerId, 200)) return false
+    if (!isRecord(frame.players)) return false
+    const entries = Object.entries(frame.players)
+    if (entries.length > 22) return false
+    return entries.every(([id, point]) => textWithin(id, 200) && Array.isArray(point)
+      && point.length === 2 && unitNumber(point[0]) && unitNumber(point[1]))
+  })
+}
+
 /** Validates the complete analysis request before any authentication or database work. */
 export function validateAnalysisRequestPayload(value: unknown): value is AnalysisPayload {
   if (!isRecord(value) || value.schemaVersion !== 1) return false
@@ -231,9 +249,12 @@ export function validateAnalysisRequestPayload(value: unknown): value is Analysi
   if (!isRecord(value.teams) || !validTeam(value.teams.home) || !validTeam(value.teams.away)) return false
   if (!Array.isArray(value.equipment) || value.equipment.length > 120 || !value.equipment.every(validEquipment)) return false
   if (value.mode !== undefined && !ANALYSIS_MODES.includes(value.mode as AnalysisMode)) return false
+  if (value.analystMode !== undefined && !ANALYST_MODES.includes(value.analystMode as (typeof ANALYST_MODES)[number])) return false
+  if (value.includeBoardActions !== undefined && typeof value.includeBoardActions !== 'boolean') return false
   if (value.pitch !== undefined && !validPitchSummary(value.pitch, value.matchFormat)) return false
   if (value.equipmentSummary !== undefined && !validEquipmentSummary(value.equipmentSummary)) return false
   if (value.simulationSummary !== undefined && !validSimulationSummary(value.simulationSummary)) return false
+  if (value.keyframes !== undefined && !validKeyframes(value.keyframes)) return false
   return true
 }
 
@@ -294,6 +315,7 @@ async function handleAnalysisRead(
   const authorization = request.headers.get('authorization')
   let userId: string | null = null
   let isAdmin = false
+  let entitlement: EntitlementSnapshot | null = null
   if (authorization) {
     const check = await verifyBearerIdentity(authorization, env, fetcher)
     if (!check.ok) {
@@ -303,6 +325,10 @@ async function handleAnalysisRead(
     }
     userId = check.identity.userId
     isAdmin = Boolean(check.identity.email) && adminPriorityEmails(env).has(check.identity.email)
+    if (userId && !isAdmin) {
+      const lookup = await readAccountEntitlement(env, userId, fetcher)
+      entitlement = deriveEntitlementSnapshot(lookup.row, { userId, isAdmin: false })
+    }
   }
 
   if (url.searchParams.get('usage') !== '1') {
@@ -333,6 +359,30 @@ async function handleAnalysisRead(
   }
 
   if (isAdmin) return json({ remaining_guest: null, remaining_today: null, limit: GUEST_LIMIT, isAdmin: true })
+
+  // Paid quota mirrors: Pro uses its monthly allowance; Pack uses purchased
+  // credits. Both are read from the service-role entitlement row. Exhausted
+  // paid accounts must not silently fall through to the free lifetime counter.
+  if (entitlement && (entitlement.pro || entitlement.packCredits > 0)) {
+    const remaining = entitlement.analysesRemaining ?? 0
+    const limit = entitlement.pro ? entitlement.monthlyLimit : null
+    return json({
+      remaining_guest: null,
+      remaining_today: remaining,
+      remaining_credit: remaining,
+      limit,
+      isAdmin: false,
+      plan: entitlement.plan,
+      pack_credits: entitlement.packCredits,
+      analyses: {
+        source: entitlement.pro ? 'pro' : 'pack',
+        remaining,
+        limit,
+        monthlyLimit: entitlement.pro ? entitlement.monthlyLimit : null,
+        monthlyUsed: entitlement.monthlyUsed,
+      },
+    })
+  }
 
   let deviceHash: string
   let setCookie: string | null = null
@@ -385,6 +435,7 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   let userId: string | null = null
   let email = ''
   let isAdmin = false
+  let entitlement: EntitlementSnapshot | null = null
   if (authorization) {
     const check = await verifyBearerIdentity(authorization, env, fetcher)
     if (!check.ok) {
@@ -395,6 +446,10 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     userId = check.identity.userId
     email = check.identity.email
     isAdmin = Boolean(email) && adminPriorityEmails(env).has(email)
+    if (userId && !isAdmin) {
+      const lookup = await readAccountEntitlement(env, userId, fetcher)
+      entitlement = deriveEntitlementSnapshot(lookup.row, { userId, isAdmin: false })
+    }
   }
 
   // Preserve workspace authorization for workspace-scoped requests; platform
@@ -453,9 +508,46 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   let priority = 2
   let remainingGuest: number | null = null
   let quotaIdentity: QuotaIdentity | null = null
+  let quotaSource: 'pro' | 'pack' | null = null
 
   if (isAdmin) {
     priority = 0
+  } else if (userId && entitlement?.pro) {
+    if (entitlement.monthlyRemaining <= 0) {
+      return json({
+        error: 'quota_reached',
+        message: QUOTA_REACHED_MESSAGE[payload.language],
+        limit: entitlement.monthlyLimit,
+        remaining_guest: 0,
+        plan: 'pro',
+      }, 429)
+    }
+    quotaSource = 'pro'
+    priority = 1
+    let activeResponse: Response
+    try {
+      activeResponse = await fetcher(
+        `${baseUrl}/rest/v1/analysis_queue?select=id&user_id=eq.${encodeURIComponent(userId)}&status=in.(pending,processing)&created_at=gte.${encodeURIComponent(new Date(now.getTime() - GUEST_ACTIVE_WINDOW_MS).toISOString())}&limit=1`,
+        { headers: serviceAuth, cache: 'no-store' },
+      )
+    } catch { return json({ error: 'queue_unavailable' }, 502) }
+    if (!activeResponse.ok) return json({ error: 'queue_unavailable' }, 502)
+    let activeRows: unknown[]
+    try { activeRows = await readRows(activeResponse) } catch { return json({ error: 'queue_unavailable' }, 502) }
+    if (activeRows.length > 0) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409)
+  } else if (userId && entitlement && entitlement.packCredits > 0) {
+    quotaSource = 'pack'
+    let activeResponse: Response
+    try {
+      activeResponse = await fetcher(
+        `${baseUrl}/rest/v1/analysis_queue?select=id&user_id=eq.${encodeURIComponent(userId)}&status=in.(pending,processing)&created_at=gte.${encodeURIComponent(new Date(now.getTime() - GUEST_ACTIVE_WINDOW_MS).toISOString())}&limit=1`,
+        { headers: serviceAuth, cache: 'no-store' },
+      )
+    } catch { return json({ error: 'queue_unavailable' }, 502) }
+    if (!activeResponse.ok) return json({ error: 'queue_unavailable' }, 502)
+    let activeRows: unknown[]
+    try { activeRows = await readRows(activeResponse) } catch { return json({ error: 'queue_unavailable' }, 502) }
+    if (activeRows.length > 0) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409)
   } else {
     const ipHash = hashClientIp(requestClientIp(request))
     let deviceHash: string
@@ -520,6 +612,7 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
         payload,
         priority,
         status: 'pending',
+        ...(quotaSource ? { quota_source: quotaSource } : {}),
         ...(quotaIdentity?.guest ? { guest_device_hash: quotaIdentity.deviceHash, guest_ip_hash: quotaIdentity.ipHash } : {}),
       }),
       cache: 'no-store',
@@ -552,5 +645,13 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     }
   }
 
-  return json({ job_id: row.id, remaining_today: remainingGuest, remaining_guest: remainingGuest, limit: GUEST_LIMIT }, 202, responseHeaders)
+  return json({
+    job_id: row.id,
+    remaining_today: quotaSource
+      ? Math.max(0, (quotaSource === 'pro' ? entitlement?.monthlyRemaining ?? 0 : entitlement?.packCredits ?? 0) - 1)
+      : remainingGuest,
+    remaining_guest: quotaSource ? null : remainingGuest,
+    limit: quotaSource === 'pro' ? entitlement?.monthlyLimit ?? null : quotaSource === 'pack' ? null : GUEST_LIMIT,
+    ...(quotaSource ? { plan: quotaSource, quota_source: quotaSource } : {}),
+  }, 202, responseHeaders)
 }

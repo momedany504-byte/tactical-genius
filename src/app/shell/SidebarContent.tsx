@@ -6,7 +6,7 @@ import { BrandMark } from '@/components/brand/BrandMark'
 import { IconButton } from '@/components/ui/IconButton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { BRAND } from '@/config/brand'
-import { NAV_SECTIONS } from '@/config/modules'
+import { getModuleLabel, NAV_SECTIONS } from '@/config/modules'
 import type { ModuleDefinition } from '@/config/modules'
 import { cn } from '@/lib/cn'
 import { readCloudSession, subscribeCloudSession } from '@/services/cloud/client'
@@ -189,12 +189,13 @@ interface SidebarNavLinkProps {
 }
 
 function SidebarNavLink({ module, collapsed, onNavigate }: SidebarNavLinkProps) {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
   const planned = module.status === 'planned'
   const Icon: LucideIcon = module.icon
+  const localizedLabel = getModuleLabel(module, language)
   const accessibleName = planned
-    ? `${module.label} — planned for ${module.targetPhase}`
-    : t(module.label)
+    ? `${localizedLabel} — planned for ${module.targetPhase}`
+    : t(localizedLabel)
 
   const link = (
     <NavLink
@@ -224,7 +225,7 @@ function SidebarNavLink({ module, collapsed, onNavigate }: SidebarNavLinkProps) 
           />
           {collapsed ? null : (
             <>
-              <span className="min-w-0 flex-1 truncate">{t(module.label)}</span>
+              <span className="min-w-0 flex-1 truncate">{t(localizedLabel)}</span>
               {planned ? (
                 <span
                   aria-hidden="true"
@@ -248,7 +249,7 @@ function SidebarNavLink({ module, collapsed, onNavigate }: SidebarNavLinkProps) 
 
   if (!collapsed) return link
 
-  const tooltip = planned ? `${module.label} · Planned (${module.targetPhase})` : module.label
+  const tooltip = planned ? `${localizedLabel} · Planned (${module.targetPhase})` : t(localizedLabel)
   return (
     <div className="flex justify-center">
       <Tooltip content={tooltip} side="right">

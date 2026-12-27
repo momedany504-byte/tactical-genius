@@ -24,16 +24,16 @@ async function setup() {
 }
 
 describe('project save coordinator', () => {
-  it('creates a set-piece template board with metadata and opens it in the Studio', async () => {
+  it('creates a blank Open Play board, opens it in the Studio and exposes no set-piece template API', async () => {
     const app = await setup()
     const before = app.useProjectStore.getState().sessions.length
-    const id = app.createProjectSessionFromTemplate('corner-attack-11', 'ar')
-    expect(id).toBeTruthy()
-    const session = app.useProjectStore.getState().sessions.find((candidate) => candidate.id === id)
-    expect(session?.boardCategory).toBe('set_piece')
-    expect(session?.setPieceType).toBe('corner_attack')
-    expect(session?.name).toBe('ركن هجومي')
-    expect(app.useStudioStore.getState().session.id).toBe(id)
+    expect('createProjectSessionFromTemplate' in app).toBe(false)
+    expect(app.createProjectSession('Open Play', '', '11-a-side')).toBe(true)
+    const active = app.useStudioStore.getState().session
+    const session = app.useProjectStore.getState().sessions.find((candidate) => candidate.id === active.id)
+    expect(session?.name).toBe('Open Play')
+    expect(session).not.toHaveProperty('boardCategory')
+    expect(session).not.toHaveProperty('setPieceType')
     expect(app.currentProject().data.sessions).toHaveLength(before + 1)
     await app.saveProject()
     expect(app.useProjectStore.getState().status).toBe('saved')

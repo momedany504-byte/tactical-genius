@@ -10,7 +10,7 @@ interface StudioHeaderProps {
   standard: PitchStandard
 }
 
-/** Studio page heading with the active pitch standard. Format changes live in Dashboard. */
+/** Studio page heading with the active pitch standard. Quick format switching lives above the pitch. */
 export function StudioHeader({ format, standard }: StudioHeaderProps) {
   const info = MATCH_FORMATS[format]
 

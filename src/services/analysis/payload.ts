@@ -1,5 +1,6 @@
 import { formationPointToGlobal, PLAYER_POSITION_LABELS } from '@/domain'
 import type {
+  AnalystMode,
   AnalysisMatchFormat,
   AnalysisMode,
   AnalysisModeSelection,
@@ -47,6 +48,7 @@ function buildTeamPayload(workspace: SessionWorkspace, side: TeamSide, squads: r
     const note = slot.instruction.note.trim() ? { note: slot.instruction.note.trim() } : {}
     players.push({
       id: slot.playerId,
+      slotId: slot.id,
       name: player?.fullName ?? slot.label,
       number: player?.shirtNumber ?? 0,
       role: player?.tacticalRole?.trim() || PLAYER_POSITION_LABELS[slot.position],
@@ -161,6 +163,10 @@ export function buildAnalysisPayload(input: {
   mode?: AnalysisModeSelection
   /** Active simulated sequence (frames/events) to summarize for the analyst. */
   simulation?: AnalysisSimulationInput | null
+  /** Batch 2 analyst workflow; defaults to the original full analysis. */
+  analystMode?: AnalystMode
+  /** Ask the provider for validated Apply-to-Board actions. */
+  includeBoardActions?: boolean
 }): AnalysisPayload {
   const principles = input.includeTeamPrinciples ? linkedTeamPrinciples(input.workspace, input.squads) : []
   const squadsWithPlayers: readonly SquadWithPlayers[] = input.squads
@@ -191,6 +197,19 @@ export function buildAnalysisPayload(input: {
     },
     equipmentSummary,
     ...(simulationSummary ? { simulationSummary } : {}),
+    ...(input.workspace.simulation?.frames.length
+      ? {
+          keyframes: input.workspace.simulation.frames.map((frame) => ({
+            id: frame.id,
+            duration: frame.duration,
+            ...(frame.hold !== undefined ? { hold: frame.hold } : {}),
+            players: structuredClone(frame.players),
+            ball: structuredClone(frame.ball),
+          })),
+        }
+      : {}),
     ...(principles.length ? { teamPrinciples: principles } : {}),
+    ...(input.analystMode && input.analystMode !== 'standard' ? { analystMode: input.analystMode } : {}),
+    ...(input.includeBoardActions ? { includeBoardActions: true } : {}),
   }
 }

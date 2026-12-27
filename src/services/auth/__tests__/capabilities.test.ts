@@ -37,14 +37,18 @@ describe('server-verified capability check', () => {
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await response.json()).toEqual({ isAdmin: true })
+    expect(await response.json()).toMatchObject({
+      isAdmin: true, plan: 'pro', pro: true, cloudSyncAllowed: true, shareLinksAllowed: true,
+      analyses: { source: 'admin', remaining: null, monthlyLimit: null },
+      entitlementsAvailable: false,
+    })
     expect(admin.calls).toEqual([{ url: `${SUPABASE}/auth/v1/user`, authorization: 'Bearer admin-token', apikey: 'anon-key' }])
   })
 
   it('fails closed for guests, invalid tokens, non-admin emails and a missing allowlist', async () => {
     const guest = authFetcher(null)
     const guestResponse = await handleCapabilityRequest(new Request('https://app.example.test/api/capabilities'), capabilityEnv(), guest.fetcher)
-    expect(await guestResponse.json()).toEqual({ isAdmin: false })
+    expect(await guestResponse.json()).toMatchObject({ isAdmin: false, plan: 'free', pro: false, packCredits: 0 })
     expect(guest.calls).toHaveLength(0)
 
     const invalid = authFetcher(null)
@@ -52,29 +56,30 @@ describe('server-verified capability check', () => {
       new Request('https://app.example.test/api/capabilities', { headers: { authorization: 'Bearer forged' } }),
       capabilityEnv(), invalid.fetcher,
     )
-    expect(await invalidResponse.json()).toEqual({ isAdmin: false })
+    expect(await invalidResponse.json()).toMatchObject({ isAdmin: false, plan: 'free', pro: false })
 
     const nonAdmin = authFetcher({ id: 'coach-1', email: 'coach@example.test' })
     const nonAdminResponse = await handleCapabilityRequest(
       new Request('https://app.example.test/api/capabilities', { headers: { authorization: 'Bearer coach-token' } }),
       capabilityEnv(), nonAdmin.fetcher,
     )
-    expect(await nonAdminResponse.json()).toEqual({ isAdmin: false })
+    expect(await nonAdminResponse.json()).toMatchObject({ isAdmin: false, plan: 'free', pro: false, packCredits: 0 })
 
     const missingAllowlist = authFetcher({ id: 'admin-1', email: 'boss@example.com' })
     const missingResponse = await handleCapabilityRequest(
       new Request('https://app.example.test/api/capabilities', { headers: { authorization: 'Bearer admin-token' } }),
       capabilityEnv({ ADMIN_PRIORITY_EMAILS: '' }), missingAllowlist.fetcher,
     )
-    expect(await missingResponse.json()).toEqual({ isAdmin: false })
-    expect(missingAllowlist.calls).toHaveLength(0)
+    expect(await missingResponse.json()).toMatchObject({ isAdmin: false, plan: 'free', pro: false })
+    // The server still verifies the bearer identity to derive a non-admin plan.
+    expect(missingAllowlist.calls).toHaveLength(1)
 
     const network = vi.fn(async () => { throw new TypeError('fetch failed') }) as unknown as typeof fetch
     const offlineResponse = await handleCapabilityRequest(
       new Request('https://app.example.test/api/capabilities', { headers: { authorization: 'Bearer admin-token' } }),
       capabilityEnv(), network,
     )
-    expect(await offlineResponse.json()).toEqual({ isAdmin: false })
+    expect(await offlineResponse.json()).toMatchObject({ isAdmin: false, plan: 'free', pro: false })
 
     const wrongMethod = await handleCapabilityRequest(
       new Request('https://app.example.test/api/capabilities', { method: 'PUT' }), capabilityEnv(), nonAdmin.fetcher,

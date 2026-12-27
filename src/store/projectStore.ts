@@ -14,7 +14,6 @@ import { currentLocalScope, projectDatabaseName, subscribeLocalScope, type Local
 import { initializeCloudSync, localWorkspaceChanged, resumeAccountSync, stopCloudSync } from '@/services/cloud/sync'
 import type { WorkspaceBundle } from '@/services/cloud/bundle'
 import { readValidSimulationRecords, replaceSimulationRecords } from '@/services/simulation/storage'
-import { buildSetPieceSession, getSetPieceTemplate } from './setPieceTemplates'
 
 interface ProjectState {
   ready: boolean
@@ -336,22 +335,4 @@ export function saveBrandKit(kit: ClubBrandKit | null): boolean {
   useProjectStore.setState({ brandKit: kit ? structuredClone(kit) : null })
   markChanged(rt)
   return true
-}
-
-/**
- * Creates a new set-piece board from a starter template and activates it.
- * The normal Studio then opens on a valid workspace. Free/Pro gating happens
- * at the UI call site through the centralized entitlement helper.
- */
-export function createProjectSessionFromTemplate(templateId: string, language: 'en' | 'ar'): string | null {
-  const rt = runtime
-  if (!rt || !rt.ready || rt.disposed) return null
-  const template = getSetPieceTemplate(templateId)
-  if (!template) return null
-  const current = currentProject().data
-  if (current.sessions.length >= 500) return null
-  const session = buildSetPieceSession(template, language)
-  install(rt, { ...current, sessions: [...current.sessions, session], activeSessionId: session.id })
-  markChanged(rt)
-  return session.id
 }

@@ -1,18 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import {
-  Activity,
   AlertTriangle,
   BrainCircuit,
   CheckCircle2,
   Clock3,
-  Crosshair,
-  Gauge,
-  Layers,
   LoaderCircle,
   Move,
   Radar,
-  Ruler,
   Settings2,
   Sparkles,
   Target,
@@ -23,10 +18,11 @@ import { Link } from 'react-router-dom'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { ProBadge } from '@/components/ui/ProBadge'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { MATCH_FORMATS } from '@/domain'
-import type { AnalysisQueueRow, QueuedAnalysisResult } from '@/domain'
+import { ANALYST_MODES, MATCH_FORMATS } from '@/domain'
+import type { AnalysisBoardAction, AnalysisQueueRow, AnalystMode, QueuedAnalysisResult } from '@/domain'
 import type {
   AnalysisPrinciplesInPossession,
   AnalysisPrinciplesOutOfPossession,
@@ -42,8 +38,6 @@ import {
   replaceQueuedAnalysisHistory,
   saveQueuedAnalysisHistory,
 } from '@/services/analysis/history'
-import { computeLocalGeometricMetrics } from '@/services/analysis/metrics'
-import type { LocalGeometricMetrics, TeamGeometricMetrics } from '@/services/analysis/metrics'
 import { buildAnalysisPayload, DEFAULT_ANALYSIS_MODE, linkedTeamPrinciples } from '@/services/analysis/payload'
 import { watchAnalysisJob } from '@/services/analysis/realtime'
 import { guestQuotaUsed, readGuestQuotaMirror, syncGuestQuotaFromServer, writeGuestQuotaMirror } from '@/services/analysis/quota'
@@ -53,9 +47,11 @@ import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/p
 import { useLanguage } from '@/services/localization'
 import { trackEvent } from '@/lib/analytics'
 import { selectActiveFormat, selectActiveWorkspace, useStudioStore } from '@/store'
-import { useIsAdmin } from '@/services/auth/capabilities'
+import { checkCapabilities, useCapabilities } from '@/services/auth/capabilities'
 import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 import { GUEST_ANALYSIS_LIFETIME_LIMIT } from '@/config/features'
+import { canUseProFeature } from '@/config/entitlements'
+import { PRICING } from '@/config/pricing'
 
 /** Localized progress stages. No queue position or job identifier is ever shown. */
 const STAGE_LABELS = [
@@ -106,9 +102,16 @@ const CLIENT_ERROR_KEYS: Record<AnalysisClientError['code'], string> = {
   network: 'Analysis is not available right now. Please try again in a moment.',
   invalid: 'The analysis request could not be accepted. Please review your setup and try again.',
   unauthorized: 'Your session has expired. Sign in again.',
-  'quota-reached': "You've used your 3 free deep analyses.",
+  'quota-reached': "You've used all analyses in your current plan.",
   'in-progress': 'An analysis is already pending for your account. Please wait for it to finish.',
   'rate-limit': 'Too many requests for now. Please wait a moment and try again.',
+}
+
+const ANALYST_MODE_COPY: Record<AnalystMode, { en: string; ar: string; descriptionEn: string; descriptionAr: string; feature: 'counter_tactic' | 'transition_audit' | 'drill_generator' | null }> = {
+  standard: { en: 'Full Analysis', ar: 'تحليل شامل', descriptionEn: 'Full Principles of Play breakdown.', descriptionAr: 'تحليل كامل لمبادئ اللعب.', feature: null },
+  'counter-tactic': { en: 'Counter-Tactic', ar: 'التكتيك المضاد', descriptionEn: 'Structured answers to the opponent setup.', descriptionAr: 'إجابات منظمة لتشكيل الخصم.', feature: 'counter_tactic' },
+  'transition-audit': { en: 'Transition Audit', ar: 'تدقيق الانتقالات', descriptionEn: 'Attack↔defense gaps between keyframes.', descriptionAr: 'فجوات الهجوم↔الدفاع بين الإطارات المفتاحية.', feature: 'transition_audit' },
+  'drill-generator': { en: 'Drill Generator', ar: 'مولّد التمارين', descriptionEn: 'A training drill derived from this board.', descriptionAr: 'تمرين تدريبي مشتق من هذه اللوحة.', feature: 'drill_generator' },
 }
 
 interface ActiveJob {
@@ -147,21 +150,23 @@ export function AnalystPage() {
     setHistoryState({ key: targetKey, items: readQueuedAnalysisHistory(targetScope) })
   }, [])
   const [message, setMessage] = useState<DraftMessage>(null)
-  const isAdmin = useIsAdmin()
+  const entitlement = useCapabilities()
+  const isAdmin = entitlement.isAdmin
+  const hasPaidAnalysisAccess = entitlement.isAdmin || entitlement.pro || entitlement.packCredits > 0
+  const [analystMode, setAnalystMode] = useState<AnalystMode>('standard')
   const [quotaMirror, setQuotaMirror] = useState(() => readGuestQuotaMirror())
   const quotaUsed = guestQuotaUsed(quotaMirror)
-  const [localAnalysisOpen, setLocalAnalysisOpen] = useState(false)
 
   const facts = useMemo(() => buildTacticalFacts(workspace, squads), [workspace, squads])
-  // Instant local geometric read: pure synchronous arithmetic, no network or AI call.
-  const metrics = useMemo(() => computeLocalGeometricMetrics(workspace, squads), [workspace, squads])
   const linkedPrinciples = useMemo(() => linkedTeamPrinciples(workspace, squads), [workspace, squads])
-  const assignedHome = metrics.home.assigned
-  const assignedAway = metrics.away.assigned
+  const assignedHome = workspace.home.lineup.filter((slot) => Boolean(slot.playerId)).length
+  const assignedAway = workspace.away.lineup.filter((slot) => Boolean(slot.playerId)).length
   const assigned = assignedHome + assignedAway
   const hasInput = assigned > 0
   const busy = submitting || activeJob !== null
   const simulationDraft = useMemo(() => readSimulationRunDraft(scope.key, format), [scope.key, format])
+  const keyframeCount = workspace.simulation?.frames.length ?? 0
+  const transitionModeNeedsKeyframes = analystMode === 'transition-audit' && keyframeCount < 2
 
   // Refresh the mirrored lifetime allowance from the server. This never queues
   // a job or calls an AI provider; the server remains the source of truth.
@@ -170,17 +175,6 @@ export function AnalystPage() {
     void syncGuestQuotaFromServer({ isAdmin }).then((mirror) => { if (active) setQuotaMirror(mirror) })
     return () => { active = false }
   }, [isAdmin, scopeKey])
-
-  useEffect(() => {
-    const showLocalCheck = () => {
-      setLocalAnalysisOpen(true)
-      if (typeof document !== 'undefined') {
-        requestAnimationFrame(() => document.getElementById('local-engineering-analysis')?.scrollIntoView({ block: 'start' }))
-      }
-    }
-    window.addEventListener('tg:local-shape-check', showLocalCheck)
-    return () => window.removeEventListener('tg:local-shape-check', showLocalCheck)
-  }, [])
 
   // Advance the localized progress stages smoothly while the queued job runs.
   useEffect(() => {
@@ -202,6 +196,7 @@ export function AnalystPage() {
       setSubmitting(false)
       setStage(4)
       setMessage(null)
+      void checkCapabilities({ force: true })
     } catch {
       setActiveJob(null)
       setSubmitting(false)
@@ -215,8 +210,8 @@ export function AnalystPage() {
     setActiveJob(null)
     setSubmitting(false)
     setStage(1)
-    setMessage({ key: 'The deep analysis could not be completed. Your free local shape check is ready below.' })
-    setLocalAnalysisOpen(true)
+    setMessage({ key: 'The deep analysis could not be completed. Please try again when you are ready.' })
+    void checkCapabilities({ force: true })
     void syncGuestQuotaFromServer({ isAdmin }).then(setQuotaMirror)
   }, [isAdmin])
 
@@ -248,7 +243,13 @@ export function AnalystPage() {
 
   const runAnalysis = async () => {
     if (busy || !hasInput) return
-    if (!isAdmin && quotaMirror.remaining === 0) {
+    if (transitionModeNeedsKeyframes) {
+      setMessage({ text: language === 'ar'
+        ? 'أضف إطارين مفتاحيين على الأقل في الاستوديو قبل تدقيق الانتقالات.'
+        : 'Add at least two Studio keyframes before running the Transition Audit.' })
+      return
+    }
+    if (!hasPaidAnalysisAccess && quotaMirror.remaining === 0) {
       openEarlyAccess('quota_reached')
       return
     }
@@ -273,6 +274,8 @@ export function AnalystPage() {
         language,
         includeTeamPrinciples: usePrinciples,
         mode: DEFAULT_ANALYSIS_MODE,
+        analystMode: analystMode === 'standard' ? undefined : analystMode,
+        includeBoardActions: canUseProFeature('apply_to_board', entitlement),
         simulation,
       })
       const payloadHash = await hashAnalysisPayload(payload)
@@ -299,8 +302,11 @@ export function AnalystPage() {
       setStage(1)
       if (error instanceof AnalysisClientError) {
         if (error.code === 'quota-reached') {
-          writeGuestQuotaMirror(0)
-          setQuotaMirror({ remaining: 0, limit: GUEST_ANALYSIS_LIFETIME_LIMIT })
+          if (!hasPaidAnalysisAccess) {
+            writeGuestQuotaMirror(0)
+            setQuotaMirror({ remaining: 0, limit: GUEST_ANALYSIS_LIFETIME_LIMIT })
+          }
+          void checkCapabilities({ force: true })
           openEarlyAccess('quota_reached')
         } else if ((error.code === 'in-progress' || error.code === 'rate-limit') && error.message) {
           setMessage({ text: error.message })
@@ -333,12 +339,11 @@ export function AnalystPage() {
           eyebrow="Intelligence · grounded analysis"
           title="Tactical Operations Room"
           icon={BrainCircuit}
-          description="Instant geometric read from your current setup, then a full Principles of Play breakdown with off-ball movements and exact per-player adjustments."
+          description="Ask the analyst to read your current setup, counter the opponent, audit transitions between keyframes or build a matching training drill."
           meta={<Badge tone="gold" icon={Sparkles}>{t('Principles of Play')}</Badge>}
         />
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
           <div className="min-w-0 space-y-4">
-            <InstantGeometricMetrics metrics={metrics} highlighted={localAnalysisOpen} />
             {busy ? <OperationsProgress stage={activeJob ? stage : 1} /> : null}
             {displayed ? <ResultView key={displayed.record.analysisId} record={displayed.record} language={displayed.language} /> : null}
           </div>
@@ -355,22 +360,53 @@ export function AnalystPage() {
                   <p className="text-ink">{MATCH_FORMATS[format].name} · {session.name}</p>
                   <ul className="mt-1 space-y-0.5">
                     <li>{t('Assigned players:')} {assigned} ({t('Home')} {assignedHome} · {t('Away')} {assignedAway})</li>
-                    <li>{t('Placed equipment:')} {metrics.equipment}</li>
+                    <li>{t('Placed equipment:')} {workspace.equipment?.length ?? 0}</li>
                     <li>{t('Drawings:')} {workspace.drawings.length}</li>
                     <li>{t('Response language:')} {t(language === 'ar' ? 'Arabic' : 'English')}</li>
                   </ul>
                 </div>
-                <div className="rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted" data-analysis-mode="match-tactic">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-ink">{t('Analysis mode')}</span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-turf-400/30 bg-turf-400/10 px-2.5 py-0.5 text-[10px] font-semibold text-turf-100">
-                      <Target className="size-3" aria-hidden="true" />
-                      {t('Match Tactic')}
-                    </span>
+                <div className="rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted" data-analysis-mode="analyst-workflow">
+                  <p className="font-semibold text-ink">{language === 'ar' ? 'سير عمل المحلل' : 'Analyst workflow'}</p>
+                  <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                    {ANALYST_MODES.map((mode) => {
+                      const option = ANALYST_MODE_COPY[mode]
+                      const unlocked = !option.feature || canUseProFeature(option.feature, entitlement)
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-analyst-mode={mode}
+                          aria-pressed={analystMode === mode}
+                          onClick={() => {
+                            if (!unlocked) { openEarlyAccess('pro_feature'); return }
+                            setAnalystMode(mode)
+                            setMessage(null)
+                          }}
+                          className={
+                            analystMode === mode
+                              ? 'rounded-lg border border-turf-400/40 bg-turf-400/10 p-2 text-start text-turf-100'
+                              : 'rounded-lg border border-line bg-surface/40 p-2 text-start text-ink-muted hover:border-line-strong hover:text-ink'
+                          }
+                        >
+                          <span className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                            {option[language]}
+                            {option.feature && !unlocked ? <ProBadge /> : null}
+                          </span>
+                          <span className="mt-0.5 block text-[10px] leading-4 text-ink-subtle">
+                            {language === 'ar' ? option.descriptionAr : option.descriptionEn}
+                          </span>
+                        </button>
+                      )
+                    })}
                   </div>
                   {simulationDraft ? (
                     <span className="mt-1.5 block text-[10px] text-ink-subtle">
                       {t('Simulation sequence:')} {simulationDraft.frameCount} {t('frames')} · {Math.round(simulationDraft.durationSeconds * 10) / 10} s
+                    </span>
+                  ) : null}
+                  {keyframeCount > 0 ? (
+                    <span className="mt-1.5 block text-[10px] text-ink-subtle">
+                      {language === 'ar' ? `إطارات الاستوديو المفتاحية: ${keyframeCount}` : `Studio keyframes: ${keyframeCount}`}
                     </span>
                   ) : null}
                 </div>
@@ -386,13 +422,28 @@ export function AnalystPage() {
                 <Link to="/squads" className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-turf-200 hover:text-turf-100">
                   <Settings2 className="size-3.5" />{t('Edit team principles in squad settings')}
                 </Link>
-                {!isAdmin && quotaUsed !== null ? (
+                {entitlement.pro ? (
+                  <p data-analysis-quota-mirror="" className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11px] text-ink-muted">
+                    <span>{language === 'ar' ? 'تحليلات Pro المتبقية هذا الشهر' : 'Pro analyses remaining this month'}</span>
+                    <span className="font-mono font-semibold text-ink">{entitlement.remainingAnalyses ?? 0} / {entitlement.monthlyLimit || PRICING.pro.analyses}</span>
+                  </p>
+                ) : entitlement.packCredits > 0 ? (
+                  <p data-analysis-quota-mirror="" className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11px] text-ink-muted">
+                    <span>{language === 'ar' ? 'أرصدة تحليل Pack المتبقية' : 'Pack analysis credits remaining'}</span>
+                    <span className="font-mono font-semibold text-ink">{entitlement.packCredits}</span>
+                  </p>
+                ) : !isAdmin && quotaUsed !== null ? (
                   <p data-analysis-quota-mirror="" className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11px] text-ink-muted">
                     <span>{t('Free deep analyses used')}</span>
                     <span className="font-mono font-semibold text-ink">{quotaUsed} / {GUEST_ANALYSIS_LIFETIME_LIMIT}</span>
                   </p>
                 ) : null}
-                <Button className="w-full" onClick={() => void runAnalysis()} disabled={busy || !hasInput}>
+                {transitionModeNeedsKeyframes ? (
+                  <p className="text-[11px] leading-4 text-gold-200">
+                    {language === 'ar' ? 'أضف إطارين مفتاحيين على الأقل في الاستوديو لتشغيل تدقيق الانتقالات.' : 'Add at least two Studio keyframes to run the Transition Audit.'}
+                  </p>
+                ) : null}
+                <Button className="w-full" onClick={() => void runAnalysis()} disabled={busy || !hasInput || transitionModeNeedsKeyframes}>
                   {busy ? (
                     <span className="inline-flex items-center justify-center gap-2">
                       <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
@@ -400,22 +451,6 @@ export function AnalystPage() {
                     </span>
                   ) : t('Analyse my setup')}
                 </Button>
-                <Button
-                  className="w-full"
-                  variant="secondary"
-                  onClick={() => {
-                    setLocalAnalysisOpen(true)
-                    document.getElementById('local-engineering-analysis')?.scrollIntoView({ block: 'start' })
-                  }}
-                  disabled={!hasInput}
-                  data-run-local-shape-check=""
-                >
-                  <Ruler className="size-4" aria-hidden="true" />
-                  {t('Run free shape check')}
-                </Button>
-                <p className="text-[10.5px] leading-4 text-ink-subtle">
-                  {t('Local shape check runs in your browser, is always free and never uses your deep analyses.')}
-                </p>
                 {!hasInput ? (
                   <p className="text-[11px] leading-4 text-gold-200">{t('Add at least one player to your lineup before asking for analysis.')}</p>
                 ) : null}
@@ -439,113 +474,6 @@ export function AnalystPage() {
         </div>
       </div>
     </div>
-  )
-}
-
-function MetricStat({ label, value }: { label: string; value: string }) {
-  const { t } = useLanguage()
-  return (
-    <div className="rounded-lg border border-line/70 bg-surface/50 px-2.5 py-2">
-      <p className="text-[10px] text-ink-subtle">{t(label)}</p>
-      <p className="mt-0.5 font-mono text-[13px] text-ink">{value}</p>
-    </div>
-  )
-}
-
-function TeamMetricsBlock({ team }: { team: TeamGeometricMetrics }) {
-  const { t } = useLanguage()
-  const activeLines = team.lines.filter((line) => line.count > 0)
-  return (
-    <div className="rounded-xl border border-line/80 bg-canvas/40 p-4" data-team-metrics={team.side}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
-          {team.side === 'home' ? <Crosshair className="size-3.5 text-turf-300" /> : <Target className="size-3.5 text-sky-300" />}
-          {t(team.side === 'home' ? 'Home' : 'Away')}
-        </h3>
-        <span className="rounded-full border border-line bg-white/[0.025] px-2 py-1 text-[10px] font-medium text-ink-muted">
-          {t('Assigned')}: {team.assigned}
-        </span>
-      </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <MetricStat label="Team width" value={`${team.widthMeters} m`} />
-        <MetricStat label="Team depth" value={`${team.depthMeters} m`} />
-        <MetricStat label="Line spacing" value={team.lineSpacingMeters === null ? '—' : `${team.lineSpacingMeters} m`} />
-        <MetricStat label="Average depth" value={`${team.averageDepthMeters} m`} />
-        <MetricStat label="Left / right balance" value={`${team.leftRightBalance.left} · ${team.leftRightBalance.right} (${team.leftRightBalance.balance > 0 ? '+' : ''}${team.leftRightBalance.balance})`} />
-        <MetricStat label="Compactness" value={team.compactnessMeters === null ? '—' : `${team.compactnessMeters} m`} />
-      </div>
-      <div className="mt-3 grid grid-cols-3 gap-2" data-team-thirds={team.side}>
-        <MetricStat label="Defensive third" value={String(team.thirds.defensive)} />
-        <MetricStat label="Middle third" value={String(team.thirds.middle)} />
-        <MetricStat label="Attacking third" value={String(team.thirds.attacking)} />
-      </div>
-      <div className="mt-3">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle">{t('Formation lines')}</p>
-        {activeLines.length ? (
-          <ul className="mt-1.5 space-y-1">
-            {activeLines.map((line) => (
-              <li key={line.key} className="flex flex-wrap items-center justify-between gap-x-3 text-[11px] text-ink-muted">
-                <span className="font-medium text-ink">{t(line.label)} <span className="text-ink-subtle">· {line.count}</span></span>
-                <span>{t('Avg depth')} {line.averageDepthMeters} m · {t('Width')} {line.widthMeters} m</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-1 text-[11px] text-ink-subtle">{t('No assigned players yet.')}</p>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function InstantGeometricMetrics({ metrics, highlighted = false }: { metrics: LocalGeometricMetrics; highlighted?: boolean }) {
-  const { t } = useLanguage()
-  return (
-    <Card className="p-5 sm:p-6" data-local-metrics="" data-local-engineering-analysis="" data-local-engineering-active={highlighted ? 'true' : 'false'}>
-      <div id="local-engineering-analysis" className="scroll-mt-24">
-      <SectionHeader
-        eyebrow="Free · unlimited"
-        title="Local Engineering Analysis"
-        headingLevel="h2"
-        description="Computed instantly in your browser from the assigned players — no account and no deep analysis needed. Line spacing, left/right balance, numerical superiority per third and compactness are measured in metres."
-        actions={<Badge tone="turf" icon={Gauge}>{t('Free · unlimited')}</Badge>}
-      />
-      <div className="mt-4 grid gap-3 lg:grid-cols-2">
-        <TeamMetricsBlock team={metrics.home} />
-        <TeamMetricsBlock team={metrics.away} />
-      </div>
-      <div className="mt-4 grid gap-2 sm:grid-cols-3" data-numerical-superiority="">
-        {(['defensive', 'middle', 'attacking'] as const).map((third) => {
-          const value = metrics.numericalSuperiority[third]
-          return (
-            <div key={third} className="rounded-lg border border-line/70 bg-surface/50 px-2.5 py-2">
-              <p className="text-[10px] text-ink-subtle">{t(third === 'defensive' ? 'Defensive third' : third === 'middle' ? 'Middle third' : 'Attacking third')}</p>
-              <p className="mt-0.5 font-mono text-[12px] text-ink">
-                {t('Numerical superiority')}: {value > 0 ? '+' : ''}{value}
-              </p>
-              <p className="text-[10px] text-ink-subtle">
-                {t('Home')} {metrics.home.thirds[third]} · {t('Away')} {metrics.away.thirds[third]}
-              </p>
-            </div>
-          )
-        })}
-      </div>
-      <div className="mt-4 flex flex-wrap gap-2 text-[11px] text-ink-muted">
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
-          <Activity className="size-3.5 text-turf-300" />{t('Centroid gap')}: <span className="font-mono text-ink">{metrics.teamCentroidGapMeters === null ? '—' : `${metrics.teamCentroidGapMeters} m`}</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
-          <Layers className="size-3.5 text-turf-300" />{t('Drawings')}: <span className="font-mono text-ink">{metrics.drawings}</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
-          <Ruler className="size-3.5 text-turf-300" />{t('Equipment')}: <span className="font-mono text-ink">{metrics.equipment}</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/70 bg-canvas/40 px-2.5 py-1.5">
-          {t('Pitch')}: <span className="font-mono text-ink">{metrics.pitch.lengthMeters} × {metrics.pitch.widthMeters} m</span>
-        </span>
-      </div>
-      </div>
-    </Card>
   )
 }
 
@@ -689,7 +617,12 @@ function ResultListCard({
 
 export function ResultView({ record, language }: { record: QueuedAnalysisResult; language: 'en' | 'ar' }) {
   const { t } = useLanguage()
+  const entitlement = useCapabilities()
   const result = record.result
+  const boardActions: readonly AnalysisBoardAction[] = result.board_actions ?? []
+  const canApply = canUseProFeature('apply_to_board', entitlement)
+  const [applyOutcome, setApplyOutcome] = useState<{ applied: number; skipped: number } | null>(null)
+  const [canUndo, setCanUndo] = useState(false)
   const formattedDate = (() => {
     const time = Date.parse(record.createdAt)
     return Number.isFinite(time) ? new Date(time).toLocaleString(language === 'ar' ? 'ar' : 'en') : ''
@@ -699,6 +632,17 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
   const transitions = TRANSITION_ITEMS.map(({ key, label }) => ({ label, value: result.principles_of_play.transitions[key] }))
   const strengths = result.strengths.map((item) => ({ title: item.title, detail: item.detail, zone: item.exploitable_zone }))
   const gaps = result.weaknesses_and_gaps.map((item) => ({ title: item.title, detail: item.detail, zone: item.vulnerability_zone }))
+  const applyBoardActions = () => {
+    if (!canApply) { openEarlyAccess('pro_feature'); return }
+    const outcome = useStudioStore.getState().applyAnalysisBoardActions(boardActions)
+    setApplyOutcome({ applied: outcome.applied, skipped: outcome.skipped })
+    setCanUndo(outcome.applied > 0)
+  }
+  const undoBoardActions = () => {
+    useStudioStore.getState().undo()
+    setApplyOutcome(null)
+    setCanUndo(false)
+  }
 
   return (
     <div className="space-y-4" data-analysis-result="" data-user-content="" dir={language === 'ar' ? 'rtl' : 'ltr'}>
@@ -795,6 +739,115 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
           <p className="mt-4 text-[11px] text-ink-subtle">{t('No entries returned.')}</p>
         )}
       </Card>
+
+      {result.counter_tactic?.length ? (
+        <Card className="p-5 sm:p-6" data-analysis-counter-tactic="">
+          <SectionHeader
+            eyebrow="Pro AI upgrade"
+            title="Counter-Tactic"
+            headingLevel="h2"
+            actions={<Badge size="sm" tone="turf">{t('Counter-Tactic')}</Badge>}
+          />
+          <div className="mt-4 grid gap-3 lg:grid-cols-2">
+            {result.counter_tactic.map((item, index) => (
+              <article key={`${item.adjustment}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                <h3 className="text-[12.5px] font-semibold leading-5 text-ink"><bdi>{item.adjustment}</bdi></h3>
+                <dl className="mt-3 space-y-2 text-[11.5px] leading-5">
+                  <div><dt className="font-semibold text-turf-200">{t('Reason')}</dt><dd className="text-ink-muted"><bdi>{item.reason}</bdi></dd></div>
+                  <div><dt className="font-semibold text-sky-100">{t('Execution')}</dt><dd className="text-ink-muted"><bdi>{item.execution}</bdi></dd></div>
+                  <div><dt className="font-semibold text-gold-200">{t('Risk')}</dt><dd className="text-ink-muted"><bdi>{item.risk}</bdi></dd></div>
+                </dl>
+              </article>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
+      {result.transition_audit?.length ? (
+        <Card className="p-5 sm:p-6" data-analysis-transition-audit="">
+          <SectionHeader
+            eyebrow="Pro AI upgrade"
+            title="Keyframe Transition Audit"
+            headingLevel="h2"
+            actions={<Badge size="sm" tone="info">{t('Transition Audit')}</Badge>}
+          />
+          <div className="mt-4 space-y-3">
+            {result.transition_audit.map((item, index) => (
+              <article key={`${item.transition}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                <h3 className="text-[12.5px] font-semibold text-ink"><bdi>{item.transition}</bdi></h3>
+                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-red-200">{t('Gap')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.gap}</bdi></dd></div>
+                  <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Pressing risk')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.pressing_risk}</bdi></dd></div>
+                  <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Cover shadow')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.cover_shadow}</bdi></dd></div>
+                  <div className="rounded-lg border border-turf-400/25 bg-turf-400/[0.06] p-2.5"><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Fix')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.fix}</bdi></dd></div>
+                </dl>
+              </article>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
+      {result.drill ? (
+        <Card className="p-5 sm:p-6" data-analysis-drill="">
+          <SectionHeader
+            eyebrow="Pro AI upgrade"
+            title="Drill Generator"
+            headingLevel="h2"
+            actions={<Badge size="sm" tone="gold">{t('Drill Generator')}</Badge>}
+          />
+          <h3 className="mt-4 text-[14px] font-semibold text-ink"><bdi>{result.drill.title}</bdi></h3>
+          <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Objective')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.objective}</bdi></dd></div>
+            <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Setup')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.setup}</bdi></dd></div>
+            <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Dimensions')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.dimensions}</bdi></dd></div>
+            <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Duration')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.duration}</bdi></dd></div>
+          </dl>
+          <div className="mt-4 rounded-xl border border-turf-400/25 bg-turf-400/[0.05] p-4">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Coaching points')}</p>
+            <ul className="mt-2 space-y-1.5 text-[12px] leading-5 text-ink-muted">
+              {result.drill.coaching_points.map((point, index) => <li key={`${point}-${index}`}>{'\u2022'} <bdi>{point}</bdi></li>)}
+            </ul>
+          </div>
+          <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Progression')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.progression}</bdi></dd></div>
+            <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Regression')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.regression}</bdi></dd></div>
+          </dl>
+        </Card>
+      ) : null}
+
+      {boardActions.length ? (
+        <Card className="p-5 sm:p-6" data-analysis-board-actions="">
+          <SectionHeader
+            eyebrow="Pro AI upgrade"
+            title="Apply to Board"
+            headingLevel="h2"
+            actions={!canApply ? <ProBadge /> : null}
+            description="Apply the validated player movements, drawings and instructions to the active Studio board. Undo restores the previous setup."
+          />
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button type="button" onClick={applyBoardActions} data-apply-board-actions="">
+              {t('Apply to Board')} ({boardActions.length})
+            </Button>
+            {canUndo ? (
+              <Button type="button" variant="secondary" onClick={undoBoardActions} data-undo-board-actions="">
+                {t('Undo')}
+              </Button>
+            ) : null}
+          </div>
+          {applyOutcome ? (
+            <p role="status" className="mt-3 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11.5px] leading-5 text-ink-muted">
+              {applyOutcome.applied > 0
+                ? language === 'ar'
+                  ? `تم تطبيق ${applyOutcome.applied} تعديل على اللوحة. يمكنك التراجع فوراً.`
+                  : `Applied ${applyOutcome.applied} board adjustment${applyOutcome.applied === 1 ? '' : 's'}. Undo restores the previous setup.`
+                : language === 'ar'
+                  ? 'لم تتغير اللوحة؛ الإجراءات المقترحة لم تعد صالحة لهذه الجلسة.'
+                  : 'No board changes were applied. The suggested actions no longer match this session.'}
+              {applyOutcome.skipped > 0 && applyOutcome.applied > 0 ? ` ${language === 'ar' ? `تم تخطي ${applyOutcome.skipped}.` : `${applyOutcome.skipped} skipped.`}` : ''}
+            </p>
+          ) : null}
+        </Card>
+      ) : null}
     </div>
   )
 }

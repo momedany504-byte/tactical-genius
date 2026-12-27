@@ -1,8 +1,3 @@
-import { Check } from 'lucide-react'
-import { Badge } from '@/components/ui/Badge'
-import { Card } from '@/components/ui/Card'
-import { SectionHeader } from '@/components/ui/SectionHeader'
-import { FormatSpecExplorer } from '@/features/formats/FormatSpecExplorer'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import {
   selectActiveCameraPreset,
@@ -94,26 +89,6 @@ export function StudioPage() {
           <StudioInspector format={format} workspace={displayWorkspace} quality={quality} />
         </div>
 
-        <section
-          id="formats"
-          aria-labelledby="studio-formats-heading"
-          className="tg-rise tg-rise-3 scroll-mt-24"
-        >
-          <Card className="p-5 sm:p-6">
-            <SectionHeader
-              id="studio-formats-heading"
-              eyebrow="Format reference"
-              title="Official dimensions behind every environment"
-              description="The 3D pitch is generated from this domain data. Compare the official markings, training ranges and goal sizes that drive all three environments."
-              actions={
-                <Badge tone="turf" icon={Check} size="sm">
-                  Live data
-                </Badge>
-              }
-            />
-            <FormatSpecExplorer idPrefix="studio-format-tabs" className="mt-5" />
-          </Card>
-        </section>
       </div>
     </div>
   )

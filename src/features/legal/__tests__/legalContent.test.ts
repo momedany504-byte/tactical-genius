@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { FREE_PLAN, PRICING } from '../../../config/pricing'
 import { LEGAL_DOCUMENTS, LEGAL_LAST_UPDATED } from '../legalContent'
 import type { LegalDocument, LegalDocumentId, LegalLanguage } from '../legalContent'
 
@@ -73,6 +74,12 @@ const BANNED_TERMS = [
   'pci',
   'hipaa',
   'certified',
+  // Payment-processor brand names are intentionally not named in legal copy.
+  'stripe',
+  'paddle',
+  'lemon squeezy',
+  'polar',
+  'gumroad',
 ] as const
 
 // Extra plain-language guardrails for technical jargon that is only banned from
@@ -94,14 +101,13 @@ const BANNED_JARGON_IN_COPY = [
 ] as const
 
 describe('bilingual legal content', () => {
-  it('covers the ten privacy topics, twelve terms topics and six refund topics with stable anchors', () => {
+  it('covers the nine privacy topics, twelve terms topics and six refund topics with stable anchors', () => {
     expect(LEGAL_DOCUMENTS.en.privacy.sections.map((section) => section.id)).toEqual([
       'introduction',
       'information-we-collect',
       'local-storage-and-caching',
       'how-we-use-information',
       'third-party-services',
-      'live-lectures-and-media',
       'data-retention-and-security',
       'your-rights',
       'children-and-policy-updates',
@@ -112,7 +118,7 @@ describe('bilingual legal content', () => {
       'service-description',
       'accounts-and-security',
       'fair-use-and-limits',
-      'live-lecture-conduct',
+      'acceptable-use',
       'ai-disclaimer',
       'third-party-services',
       'intellectual-property',
@@ -121,15 +127,37 @@ describe('bilingual legal content', () => {
       'changes-and-contact',
       'refund-policy',
     ])
-    expect(LEGAL_DOCUMENTS.en.privacy.sections).toHaveLength(10)
+    expect(LEGAL_DOCUMENTS.en.privacy.sections).toHaveLength(9)
     expect(LEGAL_DOCUMENTS.en.terms.sections).toHaveLength(12)
     expect(LEGAL_DOCUMENTS.en.refund.sections.map((section) => section.id)).toEqual([
-      'current-status', 'upcoming-paid-digital-plans', 'failed-analyses-protection',
+      'paid-plans', 'what-your-plan-includes', 'failed-analyses-protection',
       'cancellation', 'refund-eligibility', 'request-a-refund',
     ])
     expect(LEGAL_DOCUMENTS.ar.refund.sections.map((section) => section.id)).toEqual(
       LEGAL_DOCUMENTS.en.refund.sections.map((section) => section.id),
     )
+  })
+
+  it('drops the live-lecture section and the retired conduct section while keeping privacy numbering and data intact', () => {
+    for (const language of LANGUAGES) {
+      const privacy = LEGAL_DOCUMENTS[language].privacy
+      const privacyIds = privacy.sections.map((section) => section.id)
+      expect(privacyIds).not.toContain('live-lectures-and-media')
+      expect(privacyIds).toHaveLength(9)
+      expect(new Set(privacyIds).size).toBe(privacyIds.length)
+      expect(privacyIds.at(-1)).toBe('contact')
+      for (const section of privacy.sections) {
+        expect(section.paragraphs.length, `${language}/${section.id} paragraphs`).toBeGreaterThan(0)
+        expect(section.title.trim().length, `${language}/${section.id} title`).toBeGreaterThan(3)
+      }
+      const termsIds = LEGAL_DOCUMENTS[language].terms.sections.map((section) => section.id)
+      expect(termsIds).not.toContain('live-lecture-conduct')
+      expect(termsIds).toContain('acceptable-use')
+      expect(new Set(termsIds).size).toBe(termsIds.length)
+      expect(termsIds.at(-1)).toBe('refund-policy')
+    }
+    expect(LEGAL_DOCUMENTS.en.terms.sections.find((section) => section.id === 'acceptable-use')?.title).toBe('Acceptable Use')
+    expect(LEGAL_DOCUMENTS.ar.terms.sections.find((section) => section.id === 'acceptable-use')?.title).toBe('الاستخدام المقبول')
   })
 
   it('keeps identical section ids and ordering in Arabic so shared links never break', () => {
@@ -182,12 +210,12 @@ describe('bilingual legal content', () => {
     }
   })
 
-  it('stays within half of the previous copy length in each language', () => {
-    // Previous full-copy character counts: EN privacy 9,359; EN terms 10,102;
-    // AR privacy 8,213; AR terms 8,593. The rewritten copy must be at most half.
+  it('stays concise in each language while covering the live paid plans', () => {
+    // Caps include the live-billing and Pro-only Cloud Sync / Share Links
+    // disclosures added after the Early Access legal copy.
     const caps: Record<LegalLanguage, Record<LegalDocumentId, number>> = {
-      en: { privacy: 4_650, terms: 5_050, refund: 3_500 },
-      ar: { privacy: 4_100, terms: 4_400, refund: 3_500 },
+      en: { privacy: 5_200, terms: 5_600, refund: 3_500 },
+      ar: { privacy: 4_700, terms: 5_000, refund: 3_500 },
     }
     for (const language of LANGUAGES) {
       for (const id of DOCUMENT_IDS) {
@@ -222,27 +250,50 @@ describe('bilingual legal content', () => {
     }
   })
 
-  it('ships the standalone Refund & Cancellation Policy with honest Early Access and upcoming plan terms', () => {
+  it('ships the standalone Refund & Cancellation Policy with live-billing and current plan terms', () => {
     for (const language of LANGUAGES) {
       const refund = LEGAL_DOCUMENTS[language].refund
       expect(refund.title).toMatch(language === 'ar' ? /الاسترجاع/ : /Refund/)
       expect(refund.lastUpdatedLabel).toBe(language === 'ar' ? 'ديسمبر 2026' : 'December 2026')
       const text = fullText(refund)
-      expect(text).toContain('$10')
-      expect(text).toContain('$12')
-      expect(text).toContain('25')
-      expect(text).toContain('50')
+      const paidPlans = sectionText(refund, 'paid-plans')
+      const included = sectionText(refund, 'what-your-plan-includes')
+      expect(text).toContain(PRICING.pack.priceLabel)
+      expect(text).toContain(PRICING.pro.priceLabel)
+      expect(text).toContain(String(PRICING.pack.analyses))
+      expect(text).toContain(String(PRICING.pro.analyses))
+      expect(text).toContain(String(FREE_PLAN.lifetimeAnalyses))
       expect(text).toContain('14')
-      expect(text).toContain(language === 'ar' ? 'لا يتم تحصيل' : 'No payments are currently collected')
       expect(text).toContain(language === 'ar' ? 'خلال 14 يوماً' : 'within 14 days')
-      expect(text).toContain(language === 'ar' ? '5–10' : '5–10')
+      expect(text).toContain('5–10')
       expect(text.toLowerCase()).not.toContain('academy')
+      // Live-billing wording replaced the Early Access / upcoming-checkout copy.
+      expect(paidPlans).toMatch(language === 'ar' ? /أصبح الدفع للباقات المدفوعة متاحاً/ : /Paid checkout is available/)
+      expect(paidPlans).toMatch(language === 'ar' ? /عند الدفع/ : /billed at checkout/)
+      expect(paidPlans).toMatch(language === 'ar' ? /JSON/ : /JSON export\/import/)
+      expect(included).toContain('Pro')
+      expect(included).toMatch(language === 'ar' ? /لا تشمل المزامنة السحابية أو روابط المشاركة/ : /not Cloud Sync or Share Links/)
+      expect(sectionText(refund, 'cancellation')).toMatch(
+        language === 'ar' ? /حتى نهاية الفترة المدفوعة الحالية/ : /until the end of the current paid period/,
+      )
+      for (const stale of [
+        'early access',
+        'no payments are currently collected',
+        'when paid checkout opens',
+        'upcoming paid',
+        'الدخول المبكر',
+        'لا يتم تحصيل',
+        'عند فتح الدفع',
+        'الباقات الرقمية المدفوعة القادمة',
+      ]) {
+        expect(text.toLowerCase(), `${language} refund still says "${stale}"`).not.toContain(stale.toLowerCase())
+      }
       expect(refund.sections.find((section) => section.id === 'request-a-refund')?.refundContact).toBe(true)
       expect(LEGAL_DOCUMENTS[language].terms.sections.find((section) => section.id === 'refund-policy')?.refundLink).toBe(true)
     }
   })
 
-  it('covers the product-level commitments the service makes', () => {
+  it('covers the current local-first and paid-plan commitments the service makes', () => {
     const privacy = LEGAL_DOCUMENTS.en.privacy
     const terms = LEGAL_DOCUMENTS.en.terms
     const privacyAr = LEGAL_DOCUMENTS.ar.privacy
@@ -252,25 +303,30 @@ describe('bilingual legal content', () => {
     for (const topic of [
       'Account details',
       'Tactical content',
-      'Live Lecture data',
+      'Purchase and billing data',
+      'Share data',
       'Usage counters',
       'Optional analytics',
-      '3 per 24 hours',
-      '2 per 24 hours',
       'never sent',
     ]) {
       expect(collected, `privacy collection mentions ${topic}`).toContain(topic)
     }
+    expect(collected).toContain(`${FREE_PLAN.lifetimeAnalyses} lifetime analyses on Free/Guest`)
+    expect(collected).toContain(`${PRICING.pack.analyses} one-time credits on the Pack`)
+    expect(collected).toContain(`${PRICING.pro.analyses} per month on Pro`)
+    expect(collected).toContain('payment processor')
+    expect(collected).not.toMatch(/lecture|video|room/i)
 
     const processors = sectionText(privacy, 'third-party-services')
     for (const processor of [
       'Cloud infrastructure',
+      'Payment and billing providers',
       'AI providers',
-      'Video providers',
       'Analytics providers',
     ]) {
       expect(processors, `privacy processors mention ${processor}`).toContain(processor)
     }
+    expect(processors).not.toMatch(/lecture|video|room/i)
 
     const sharing = sectionText(privacy, 'how-we-use-information')
     for (const promise of ['never sell', 'advertising', 'third-party AI models']) {
@@ -279,30 +335,46 @@ describe('bilingual legal content', () => {
 
     const device = sectionText(privacy, 'local-storage-and-caching')
     expect(device).toContain('local-first')
+    expect(device).toContain('JSON export/import')
+    expect(device).toContain('Cloud Sync is available only on the Pro subscription (and owner/admin access)')
+    expect(device).toContain(`Free, Guest and ${PRICING.pack.name} users stay local-first`)
+    expect(device).toContain('read-only Share Links')
     expect(device).toContain('app shell')
     expect(device).toContain('never workspace data')
 
-    expect(sectionText(privacy, 'live-lectures-and-media')).toContain('do not record')
     const security = sectionText(privacy, 'data-retention-and-security')
     expect(security).toContain('deleted or anonymised')
     expect(security).toContain('encrypted in transit')
+    expect(security).toContain('Purchase and entitlement details')
+    expect(security).not.toMatch(/lecture|video|room/i)
     expect(sectionText(privacy, 'your-rights')).toContain('withdraw analytics consent')
     expect(sectionText(privacy, 'children-and-policy-updates')).toContain('under 16')
     expect(sectionText(privacy, 'children-and-policy-updates')).toContain('Last updated')
     expect(sectionText(privacy, 'contact')).toContain('through the channels below')
 
     const limits = sectionText(terms, 'fair-use-and-limits')
-    expect(limits).toContain('3 AI analyses per account')
-    expect(limits).toContain('2 new Live Lectures per host per 24 hours')
-    expect(limits).toContain('one active room at a time')
+    expect(limits).toContain(`${FREE_PLAN.lifetimeAnalyses} lifetime deep AI analyses`)
+    expect(limits).toContain(`${PRICING.pack.analyses} AI analysis credits`)
+    expect(limits).toContain(`${PRICING.pro.analyses} AI analyses per month`)
+    expect(limits).toContain('Cloud Sync and read-only Share Links are available only on Pro')
+    expect(limits).toContain('Failed, timed-out or interrupted analyses never deduct')
+    expect(limits).not.toMatch(/per 24|lecture|video|room/i)
+    expect(sectionText(terms, 'service-description')).toContain('local-first storage with JSON export/import')
+    expect(sectionText(terms, 'service-description')).not.toMatch(/lecture|video/i)
+    expect(sectionText(terms, 'accounts-and-security')).toContain('Share Links are read-only')
     expect(sectionText(terms, 'acceptance')).toContain('at least 16')
-    expect(sectionText(terms, 'live-lecture-conduct')).toContain('spam')
+    const acceptableUse = sectionText(terms, 'acceptable-use')
+    expect(acceptableUse).toContain('spam')
+    expect(acceptableUse).toContain("without lawful consent")
+    expect(acceptableUse).not.toMatch(/lecture|video|host/i)
     const disclaimer = sectionText(terms, 'ai-disclaimer')
     expect(disclaimer).toContain('probabilistic')
     expect(disclaimer).toContain('not professional, medical, legal or financial advice')
     expect(sectionText(terms, 'third-party-services')).toContain('do not imply endorsement')
+    expect(sectionText(terms, 'third-party-services')).not.toMatch(/lecture|video/i)
     expect(sectionText(terms, 'intellectual-property')).toContain('User Content')
     expect(sectionText(terms, 'intellectual-property')).toContain('licensors')
+    expect(sectionText(terms, 'intellectual-property')).not.toMatch(/video/i)
     const warranty = sectionText(terms, 'availability-and-warranty')
     expect(warranty).toContain('"as is"')
     expect(warranty).toContain('"as available"')
@@ -312,16 +384,57 @@ describe('bilingual legal content', () => {
     expect(liability).toContain('one hundred United States dollars')
     expect(liability).toContain('indemnify')
     expect(sectionText(terms, 'changes-and-contact')).toContain('Last updated')
+    expect(sectionText(terms, 'refund-policy')).toContain('billing, cancellations and refunds')
 
     // Arabic mirrors the same key product promises.
-    expect(sectionText(privacyAr, 'information-we-collect')).toContain('محاضرتان')
+    expect(sectionText(privacyAr, 'information-we-collect')).toContain('بيانات الشراء والفوترة')
+    expect(sectionText(privacyAr, 'information-we-collect')).toContain('لقطة')
+    expect(sectionText(privacyAr, 'local-storage-and-caching')).toContain('المزامنة السحابية متاحة فقط في اشتراك Pro')
+    expect(sectionText(privacyAr, 'local-storage-and-caching')).toContain('تصدير/استيراد JSON')
     expect(sectionText(privacyAr, 'how-we-use-information')).toContain('لا نبيع')
-    expect(sectionText(privacyAr, 'live-lectures-and-media')).toContain('لا نسجّل')
+    expect(sectionText(privacyAr, 'data-retention-and-security')).toContain('روابط مشاركة للقراءة فقط')
     expect(sectionText(privacyAr, 'children-and-policy-updates')).toContain('دون السادسة عشرة')
-    expect(sectionText(termsAr, 'fair-use-and-limits')).toContain('3')
+    expect(sectionText(termsAr, 'fair-use-and-limits')).toContain(String(PRICING.pro.analyses))
+    expect(sectionText(termsAr, 'fair-use-and-limits')).toContain('المزامنة السحابية')
+    expect(sectionText(termsAr, 'acceptable-use')).toContain('رسائل مزعجة')
+    expect(sectionText(termsAr, 'acceptable-use')).not.toMatch(/محاضرات|فيديو/)
     expect(sectionText(termsAr, 'intellectual-property')).toContain('محتوى المستخدم')
     expect(sectionText(termsAr, 'availability-and-warranty')).toContain('كما هي')
     expect(sectionText(termsAr, 'liability-and-indemnification')).toContain('تعويض')
+  })
+
+  it('removes Live Lecture, video, room, recording, host-limit and rolling 24-hour AI wording from both languages', () => {
+    const copy = allUserFacingCopy()
+    const serialized = JSON.stringify(LEGAL_DOCUMENTS)
+    const retiredPatterns = [
+      /\blive[-\s]?lectures?\b/i,
+      /\blecture\b/i,
+      /\bvideo\b/i,
+      /\bvideo\s+(?:service|providers?)\b/i,
+      /\broom(?:\s+links?|s)?\b/i,
+      /\brecord(?:ing|s|ed)?\b/i,
+      /\b3\s+per\s+24(?:\s*(?:h|hours?))?\b/i,
+      /\b3\s+per\s+24\s*hours?\b/i,
+      /\bhost\s+limits?\b/i,
+      /\b24\s*hours?\b/i,
+      /محاضرات?/,
+      /فيديو/,
+      /غرف(?:ة|تين)?/,
+      /تسجيل/,
+      /\b3\s+كل\s+24/,
+      /24\s+ساعة/,
+      /المضيف/,
+    ]
+    for (const pattern of retiredPatterns) {
+      expect(copy, `legal copy still matches ${pattern}`).not.toMatch(pattern)
+      expect(serialized, `legal data still matches ${pattern}`).not.toMatch(pattern)
+    }
+    for (const language of LANGUAGES) {
+      for (const id of ['privacy', 'terms'] as const) {
+        const anchors = LEGAL_DOCUMENTS[language][id].sections.map((section) => section.id)
+        expect(anchors.join(' ')).not.toMatch(/live[- ]?lecture|lecture|video|room/i)
+      }
+    }
   })
 
   it('never leaks vendor names, infrastructure, identifiers or compliance claims', () => {
@@ -368,8 +481,15 @@ describe('bilingual legal content', () => {
     // Long digit runs would indicate a phone number, ID or hard-coded year.
     expect(copy).not.toMatch(/\d{3,}/)
 
-    // Only the documented product numbers may appear in the copy.
-    const allowedNumbers = new Set(['2', '3', '5', '7', '10', '11', '12', '14', '16', '24', '25', '50'])
+    // Only the configured plan numbers and documented product numbers may appear.
+    const allowedNumbers = new Set([
+      String(FREE_PLAN.lifetimeAnalyses),
+      String(PRICING.pack.priceUsd),
+      String(PRICING.pack.analyses),
+      String(PRICING.pro.priceUsd),
+      String(PRICING.pro.analyses),
+      '5', '7', '11', '14', '16',
+    ])
     for (const match of copy.matchAll(/\d+/g)) {
       expect(allowedNumbers.has(match[0]), `unexpected number "${match[0]}"`).toBe(true)
     }

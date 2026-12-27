@@ -2,6 +2,10 @@ import { useState } from 'react'
 import { Download, FileImage, FileText, LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
+import { ProBadge } from '@/components/ui/ProBadge'
+import { canUseProFeature } from '@/config/entitlements'
+import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
+import { MatchDayPackDialog } from '@/features/match-day-pack/MatchDayPackDialog'
 import { downloadBlob } from '@/services/export/download'
 import {
   buildDrillCardModel,
@@ -9,6 +13,7 @@ import {
   buildDrillCardPng,
   defaultDrillCardFields,
   drillCardFilename,
+  loadDrillCardBrandLogo,
   renderDrillCardCanvas,
 } from '@/services/export/drillCard'
 import type { DrillCardFields } from '@/services/export/drillCard'
@@ -16,6 +21,8 @@ import { captureStudioSnapshot, exportStudioPng } from '@/services/export/png'
 import { useLanguage } from '@/services/localization'
 import { useStudioStore } from '@/store'
 import { useProjectFileTransfer } from '@/features/project-files/useProjectFileTransfer'
+import { useProjectStore } from '@/store/projectStore'
+import { useCapabilities } from '@/services/auth/capabilities'
 
 type DrillExportFormat = 'pdf' | 'png'
 
@@ -28,6 +35,9 @@ export function StudioExportMenu() {
   const [busyPng, setBusyPng] = useState(false)
   const [error, setError] = useState('')
   const [drillOpen, setDrillOpen] = useState(false)
+  const [matchDayOpen, setMatchDayOpen] = useState(false)
+  const entitlement = useCapabilities()
+  const matchDayUnlocked = canUseProFeature('match_pack_pdf', entitlement)
   const projectFile = useProjectFileTransfer()
 
   const exportPng = async () => {
@@ -55,6 +65,22 @@ export function StudioExportMenu() {
       <FileText className="size-3.5" aria-hidden="true" />
       {t('Drill Card')}
     </Button>
+    <Button
+      size="sm"
+      variant="secondary"
+      type="button"
+      onClick={() => {
+        if (!matchDayUnlocked) { openEarlyAccess('pro_feature'); return }
+        setMatchDayOpen(true)
+      }}
+      data-export-match-day-pack=""
+      aria-label={t('Unified Match Day Pack')}
+      title={t('Match Day Report, Before & After, Player Card and WhatsApp Brief')}
+    >
+      <FileText className="size-3.5" aria-hidden="true" />
+      {t('Match Day Pack')}
+      {!matchDayUnlocked ? <ProBadge className="ms-0.5" /> : null}
+    </Button>
     <details className="relative" data-export-project-file="">
       <summary className="inline-flex h-8 cursor-pointer list-none items-center rounded-lg border border-line bg-canvas/40 px-2.5 text-[11px] font-semibold text-ink-muted hover:text-ink">
         {t('Project File')}
@@ -72,6 +98,7 @@ export function StudioExportMenu() {
     {error ? <p role="alert" className="text-[10.5px] text-red-300">{error}</p> : null}
     {projectFile.message ? <p role={projectFile.message.tone === 'error' ? 'alert' : 'status'} className={projectFile.message.tone === 'error' ? 'text-[10.5px] text-red-300' : 'text-[10.5px] text-turf-200'}>{projectFile.message.text}</p> : null}
     {drillOpen ? <DrillCardDialog language={language} onClose={() => setDrillOpen(false)} /> : null}
+    {matchDayOpen ? <MatchDayPackDialog open onClose={() => setMatchDayOpen(false)} /> : null}
   </div>
 }
 
@@ -81,6 +108,7 @@ function DrillCardDialog({ language, onClose }: { language: 'en' | 'ar'; onClose
   const sessionName = useStudioStore((state) => state.session.name)
   const simulationMode = useStudioStore((state) => state.simulationMode)
   const simulationFrameIndex = useStudioStore((state) => state.simulationFrameIndex)
+  const brandKit = useProjectStore((state) => state.brandKit)
   const [fields, setFields] = useState<DrillCardFields>(() => ({
     ...defaultDrillCardFields(language),
     title: sessionName,
@@ -102,7 +130,8 @@ function DrillCardDialog({ language, onClose }: { language: 'en' | 'ar'; onClose
         ? workspace.simulation?.frames[Math.min(simulationFrameIndex, Math.max(0, (workspace.simulation?.frames.length ?? 1) - 1))]
         : undefined
       const activePlayerKeys = currentFrame ? Object.keys(currentFrame.players) : null
-      const model = buildDrillCardModel(workspace, fields, { activePlayerKeys })
+      const model = buildDrillCardModel(workspace, fields, { activePlayerKeys, brandKit })
+      model.logoImage = await loadDrillCardBrandLogo(brandKit)
       const card = renderDrillCardCanvas(model, snapshot.canvas, snapshot.width, snapshot.height)
       const blob = format === 'pdf' ? buildDrillCardPdf(card) : await buildDrillCardPng(card)
       const filename = drillCardFilename(fields.title || sessionName, language, format)

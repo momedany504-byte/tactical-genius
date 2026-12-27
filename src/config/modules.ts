@@ -2,6 +2,7 @@ import {
   Building2,
   ChartNoAxesColumn,
   CirclePlay,
+  Clapperboard,
   FolderKanban,
   LayoutDashboard,
   Library,
@@ -29,6 +30,8 @@ export const NAV_GROUPS: readonly NavGroup[] = [
 export interface ModuleDefinition {
   id: string
   label: string
+  /** Optional built-in Arabic nav label. Used when the shared catalog has no entry for `label`. */
+  labelAr?: string
   path: string
   icon: LucideIcon
   group: NavGroupId
@@ -149,6 +152,17 @@ export const MODULES: readonly ModuleDefinition[] = [
     status: 'live',
     summary: 'Coach workspace with optional cloud accounts, project migration and reports.',
   },
+  {
+    id: 'telestrator',
+    label: 'Video Telestrator',
+    labelAr: 'الشرح المرئي التكتيكي',
+    path: '/telestrator',
+    icon: Clapperboard,
+    group: 'intelligence',
+    status: 'live',
+    summary:
+      'Draw arrows, passing lines, circles and zones over a local video frame or still image, then export a PNG snapshot.',
+  },
 ]
 
 export const PLANNED_MODULES = MODULES.filter((module) => module.status === 'planned')
@@ -192,6 +206,18 @@ function normalisePathname(pathname: string): string {
 export function getModuleByPath(pathname: string): ModuleDefinition | undefined {
   const normalised = normalisePathname(pathname)
   return MODULES.find((module) => module.path === normalised)
+}
+
+/**
+ * Navigation label for the active language. A module may carry its own Arabic
+ * label (with no shared-catalog entry); otherwise callers still translate the
+ * English label through the existing localization catalog.
+ */
+export function getModuleLabel(
+  module: Pick<ModuleDefinition, 'label' | 'labelAr'>,
+  language: 'en' | 'ar',
+): string {
+  return language === 'ar' && module.labelAr ? module.labelAr : module.label
 }
 
 export function getNavGroup(id: NavGroupId): NavGroup {

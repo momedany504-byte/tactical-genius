@@ -18,11 +18,11 @@ export type KitPatternId = (typeof KIT_PATTERN_IDS)[number]
 
 export const KIT_PATTERNS: readonly { id: KitPatternId; label: string }[] = [
   { id: 'solid', label: 'Solid' },
-  { id: 'vertical-stripes', label: 'Vertical stripes' },
-  { id: 'horizontal-hoops', label: 'Horizontal hoops' },
-  { id: 'halves', label: 'Halves' },
-  { id: 'diagonal-sash', label: 'Diagonal sash' },
-  { id: 'contrast-sleeves', label: 'Contrast sleeves' },
+  { id: 'vertical-stripes', label: 'Vertical Stripes' },
+  { id: 'horizontal-hoops', label: 'Horizontal Hoops' },
+  { id: 'halves', label: 'Split Halves' },
+  { id: 'diagonal-sash', label: 'Diagonal Sash' },
+  { id: 'contrast-sleeves', label: 'Collar / Sleeves trim' },
   { id: 'chevron', label: 'Chevron / V-band' },
   { id: 'checkered', label: 'Checkered' },
 ]

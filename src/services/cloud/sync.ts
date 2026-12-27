@@ -7,7 +7,7 @@ import { preserveCopy, readJournal, writeJournal } from './journal'
 import type { SyncJournal } from './journal'
 import { getLocalScopeKey, scopeForUserId } from '@/services/persistence/scope'
 import { mergeProjectData } from '@/services/persistence/mergeProject'
-import { ensureAdminAccess } from '@/services/auth/capabilities'
+import { ensureCloudAccess } from '@/services/auth/capabilities'
 
 export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'offline' | 'conflict' | 'error'
 export type WorkspaceSwitchBlockCode = 'conflict' | 'error' | 'offline' | 'timeout' | 'unsynced' | 'unavailable'
@@ -118,7 +118,7 @@ export async function waitForActiveWorkspaceWrite(): Promise<void> {
 /** Finish any queued cloud write before sign-out; the device copy is saved separately first. */
 export async function flushWorkspaceSync(): Promise<'synced' | 'local-only' | 'pending'> {
   if (timer) { clearTimeout(timer); timer = null }
-  if (!(await ensureAdminAccess())) {
+  if (!(await ensureCloudAccess())) {
     await waitForActiveWorkspaceWrite()
     return 'local-only'
   }
@@ -285,7 +285,7 @@ export async function selectCloudWorkspace(workspaceId: string, options: SelectC
   const task = (async () => {
     if (previous) { try { await previous } catch { /* The next switch starts from the previous attempt's settled state. */ } }
     if (scopeAtRequest !== null && scopeKey !== scopeAtRequest) return
-    if (!(await ensureAdminAccess())) return
+    if (!(await ensureCloudAccess())) return
     await openWorkspace(workspaceId, options)
   })()
   switching = task
@@ -337,7 +337,7 @@ function sameBinding(current: SyncJournal['binding'], persisted: SyncJournal['bi
 }
 export async function refreshWorkspace(options: { discardLeavingLocal?: boolean } = {}): Promise<void> {
   if (running) { rerun = true; return running }
-  if (!(await ensureAdminAccess())) {
+  if (!(await ensureCloudAccess())) {
     if (snapshot.workspaceId) stopCloudSync()
     return
   }
@@ -542,7 +542,7 @@ export async function recoverInterruptedInstall(choice: 'before' | 'target') {
 /** After an explicit legacy import, drop any stale cloud base so the next sync always asks the coach to compare copies. */
 export async function reviewLocalReplacement(): Promise<void> {
   if (!initialized || !scopeKey) return
-  if (!(await ensureAdminAccess())) return
+  if (!(await ensureCloudAccess())) return
   const scope = scopeKey
   const userId = readCloudSession()?.user.id
   if (!userId || !isActiveScope(scope, userId)) return
@@ -559,7 +559,7 @@ export async function reviewLocalReplacement(): Promise<void> {
 }
 async function performResume(): Promise<void> {
   if (!initialized || !scopeKey) return
-  if (!(await ensureAdminAccess())) {
+  if (!(await ensureCloudAccess())) {
     if (snapshot.workspaceId) stopCloudSync()
     return
   }

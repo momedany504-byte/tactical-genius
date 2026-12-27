@@ -21,6 +21,7 @@ export default async function capabilities(request: IncomingMessage, response: S
   const result = await handleCapabilityRequest(webRequest, {
     SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     ADMIN_PRIORITY_EMAILS: process.env.ADMIN_PRIORITY_EMAILS,
   })
   response.statusCode = result.status

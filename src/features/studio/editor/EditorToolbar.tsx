@@ -3,7 +3,7 @@ import { Clapperboard, Eye, EyeOff, Magnet } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { MATCH_FORMATS } from '@/domain'
+import { MATCH_FORMAT_IDS, MATCH_FORMATS } from '@/domain'
 import { useStudioStore } from '@/store'
 import { cn } from '@/lib/cn'
 import { EDITOR_TOOLS } from './editorTools'
@@ -13,14 +13,16 @@ import { StudioExportMenu } from '@/features/studio/StudioExportMenu'
 import { useLanguage } from '@/services/localization'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { canUseProFeature } from '@/config/entitlements'
-import { useIsAdmin } from '@/services/auth/capabilities'
+import { useCapabilities } from '@/services/auth/capabilities'
 import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
+import { ShareLinkButton } from '@/features/share/ShareLinkButton'
 
 export function EditorToolbar() {
   const { t } = useLanguage()
   const tool = useStudioStore((state) => state.editorTool)
   const message = useStudioStore((state) => state.editorMessage)
   const format = useStudioStore((state) => state.session.activeFormat)
+  const setFormat = useStudioStore((state) => state.setActiveFormat)
   const count = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.drawings.length)
   const selectedDrawing = useStudioStore((state) => state.selectedDrawingId)
   const selectedEquipment = useStudioStore((state) => state.selectedEquipmentId)
@@ -38,9 +40,9 @@ export function EditorToolbar() {
   const layerCount = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.tacticalLayers?.length ?? 0)
   const showLayers = useStudioStore((state) => state.showTacticalLayers)
   const setShowLayers = useStudioStore((state) => state.setShowTacticalLayers)
-  const isAdmin = useIsAdmin()
+  const entitlement = useCapabilities()
   const chooseTool = (item: (typeof EDITOR_TOOLS)[number]) => {
-    if (item.pro && !canUseProFeature('pressing_tools', { isAdmin })) {
+    if (item.pro && !canUseProFeature('pressing_tools', entitlement)) {
       openEarlyAccess('pro_feature')
       return
     }
@@ -53,7 +55,33 @@ export function EditorToolbar() {
     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
       <span>{MATCH_FORMATS[format].name} · <span data-drawing-count={count}>{count} drawings</span> · {selectedDrawing ? 'Drawing selected' : selectedLayer ? 'Layer selected' : selectedEquipment ? 'Equipment selected' : selectedPlayer ? 'Player selected' : 'No selection'}</span>
       <ProjectStatus />
-      <StudioExportMenu />
+      <div className="flex flex-wrap items-center gap-1.5">
+        <ShareLinkButton />
+        <StudioExportMenu />
+      </div>
+    </div>
+    <div className="mt-2 flex flex-wrap items-center gap-2" data-studio-format-switcher="">
+      <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Pitch format')}</span>
+      <div role="group" aria-label={t('Pitch format')} className="inline-flex flex-wrap gap-1">
+        {MATCH_FORMAT_IDS.map((id) => {
+          const active = format === id
+          return (
+            <button
+              key={id}
+              type="button"
+              data-format-switcher={id}
+              aria-pressed={active}
+              onClick={() => { if (!active) setFormat(id) }}
+              className={cn(
+                'inline-flex h-8 items-center rounded-lg border px-2.5 text-[10.5px] font-semibold transition-colors',
+                active ? 'border-turf-400/40 bg-turf-400/10 text-turf-100' : 'border-line bg-canvas/40 text-ink-muted hover:text-ink',
+              )}
+            >
+              {t(MATCH_FORMATS[id].name)}
+            </button>
+          )
+        })}
+      </div>
     </div>
     <div role="toolbar" aria-label={t('Tactical drawing tools')} className="mt-2 flex flex-wrap gap-1.5 pb-1">
       {commonTools.map((item) => <button key={item.id} type="button" data-editor-tool={item.id}

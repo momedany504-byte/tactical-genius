@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CheckCircle2, LoaderCircle, LockKeyhole, Sparkles } from 'lucide-react'
+import { CheckCircle2, LoaderCircle, LockKeyhole, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import {
@@ -16,6 +16,8 @@ import { selectActiveFormat, useStudioStore } from '@/store'
 import { cn } from '@/lib/cn'
 import { earlyAccessCopy } from './earlyAccessCopy'
 import { useEarlyAccessStore } from './earlyAccessState'
+import { PaddleUpgradeModal } from './PaddleUpgradeModal'
+import { isCheckoutConfigured } from '@/config/billing'
 
 interface SubmitState {
   busy: boolean
@@ -29,6 +31,9 @@ export function EarlyAccessModal() {
   const open = useEarlyAccessStore((state) => state.open)
   const reason = useEarlyAccessStore((state) => state.reason)
   if (!open) return null
+  // Live checkout deployments use the same gateway modal, routed to overlay
+  // checkout. The Batch 1 reservation flow remains the no-checkout fallback.
+  if (isCheckoutConfigured()) return <PaddleUpgradeModal key={reason ?? 'pro_feature'} />
   // Keying by reason resets the form whenever a different gate opens the modal.
   return <EarlyAccessModalInner key={reason ?? 'pro_feature'} />
 }
@@ -78,11 +83,6 @@ function EarlyAccessModalInner() {
     } catch {
       setState({ busy: false, success: false, error: earlyAccessErrorMessage('unavailable', language) })
     }
-  }
-
-  const continueLocally = () => {
-    close()
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tg:local-shape-check'))
   }
 
   return (
@@ -155,12 +155,6 @@ function EarlyAccessModalInner() {
                 {state.busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Sparkles className="size-4" aria-hidden="true" />}
                 {state.busy ? copy.submitting : copy.primaryCta}
               </Button>
-              {reason === 'quota_reached' ? (
-                <Button type="button" variant="secondary" onClick={continueLocally} data-early-access-local="">
-                  <ArrowRight className="size-4 rtl:rotate-180" aria-hidden="true" />
-                  {copy.secondaryCta}
-                </Button>
-              ) : null}
             </div>
           </div>
         )}

@@ -133,4 +133,13 @@ describe('contact links derived from the config', () => {
     expect(typeof CONTACT_INFO.whatsapp).toBe('string')
     expect(getContactLinks(CONTACT_INFO).every((link) => link.href.startsWith('mailto:') || link.href.startsWith('https://'))).toBe(true)
   })
+
+  it('publishes the official support email for refund and contact requests', () => {
+    expect(CONTACT_INFO.email).toBe('momedany504@gmail.com')
+    expect(getContactLinks(CONTACT_INFO)).toContainEqual({
+      kind: 'email',
+      href: 'mailto:momedany504@gmail.com',
+      label: 'Email',
+    })
+  })
 })

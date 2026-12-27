@@ -5,6 +5,7 @@ import appShell from '../../../app/shell/AppShell.tsx?raw'
 import legalPage from '../LegalPage.tsx?raw'
 import legalContent from '../legalContent.ts?raw'
 import pricing from '../../../config/pricing.ts?raw'
+import { CONTACT_INFO, getContactLinks } from '../../../config/socialLinks'
 
 describe('standalone Refund & Cancellation Policy page wiring', () => {
   it('registers /refund beside Privacy and Terms using the shared LegalPage layout', () => {
@@ -15,15 +16,19 @@ describe('standalone Refund & Cancellation Policy page wiring', () => {
     expect(legalPage).toContain('legalDocument.lastUpdatedLabel ?? formatLastUpdated')
   })
 
-  it('links Refund Policy directly in both app footers right beside Privacy and Terms, and cross-links from Terms', () => {
+  it('links Refund Policy and Pricing directly in both footers beside Privacy and Terms, and cross-links from Terms', () => {
     for (const source of [siteFooter, appShell]) {
+      expect(source).toContain('to="/pricing"')
       expect(source).toContain('to="/privacy"')
       expect(source).toContain('to="/terms"')
       expect(source).toContain('to="/refund"')
       expect(source).toContain("t('Refund Policy')")
+      expect(source).toContain("language === 'ar' ? 'الأسعار' : t('Pricing')")
+      const pricingLink = source.indexOf('to="/pricing"')
       const privacy = source.indexOf('to="/privacy"')
       const terms = source.indexOf('to="/terms"')
       const refund = source.indexOf('to="/refund"')
+      expect(pricingLink).toBeLessThan(privacy)
       expect(privacy).toBeLessThan(terms)
       expect(terms).toBeLessThan(refund)
     }
@@ -33,25 +38,40 @@ describe('standalone Refund & Cancellation Policy page wiring', () => {
     expect(legalPage).toContain('<Link to="/refund"')
   })
 
-  it('reads prices and limits dynamically from pricing.ts and shows no payment is collected now', () => {
+  it('reads prices and limits dynamically from pricing.ts and uses live-billing wording', () => {
     expect(pricing).toContain('priceLabel: \'$10\'')
     expect(pricing).toContain('priceLabel: \'$12\'')
     expect(legalContent).toContain('${PRICING.pack.priceLabel}')
     expect(legalContent).toContain('${PRICING.pack.analyses}')
     expect(legalContent).toContain('${PRICING.pro.priceLabel}')
     expect(legalContent).toContain('${PRICING.pro.analyses}')
-    expect(legalContent).toContain('No payments are currently collected on the platform.')
-    expect(legalContent).toContain('لا يتم تحصيل أي مدفوعات على المنصة حالياً.')
+    expect(legalContent).toContain('Paid checkout is available.')
+    expect(legalContent).toContain('أصبح الدفع للباقات المدفوعة متاحاً الآن')
+    expect(legalContent).not.toContain('No payments are currently collected on the platform.')
+    expect(legalContent).not.toContain('Once paid checkout opens, the available plans will be')
+    expect(legalContent).not.toContain('Upcoming Paid Digital Plans')
     expect(legalContent).toContain("lastUpdatedLabel: 'December 2026'")
     expect(legalContent).toContain("lastUpdatedLabel: 'ديسمبر 2026'")
     expect(legalContent.toLowerCase()).not.toContain('academy')
+    expect(legalContent).toContain('Early Access → live billing')
   })
 
-  it('uses the existing official support email when configured and otherwise shows a visible pre-launch placeholder (never a fake address)', () => {
+  it('renders the configured official support email for refunds instead of the pre-launch placeholder', () => {
+    expect(CONTACT_INFO.email).toBe('momedany504@gmail.com')
+    expect(CONTACT_INFO.email).toMatch(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
+    expect(getContactLinks()).toContainEqual({
+      kind: 'email',
+      href: 'mailto:momedany504@gmail.com',
+      label: 'Email',
+    })
     expect(legalPage).toContain('CONTACT_INFO.email')
     expect(legalPage).toContain('mailto:${email}')
-    expect(legalPage).toContain('data-support-email-placeholder=""')
-    expect(legalPage).toContain('[Support email placeholder — add the official support email before launch]')
+    // The mailto branch is checked before the empty-config fallback, so the
+    // shipped valid address renders and the placeholder is not shown.
+    expect(legalPage.indexOf('mailto:${email}')).toBeLessThan(
+      legalPage.indexOf('data-support-email-placeholder=""'),
+    )
+    expect(legalContent).toContain('refundContact: true')
     // Legal copy itself must not hard-code a support address.
     expect(legalContent).not.toMatch(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)
   })

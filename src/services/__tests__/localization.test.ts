@@ -118,8 +118,8 @@ describe('localization for Training Equipment and the Tactical Operations Room',
   it('localizes player representation, kit patterns, Drill Card and video export controls', () => {
     for (const key of [
       'Player representation', '3D Players', 'Discs', 'Show full 3D player models',
-      'Show flat numbered tactical discs', 'Kit pattern', 'Pattern accent', 'Vertical stripes',
-      'Horizontal hoops', 'Diagonal sash', 'Contrast sleeves', 'Chevron / V-band', 'Checkered',
+      'Show flat numbered tactical discs', 'Kit pattern', 'Pattern accent', 'Vertical Stripes',
+      'Horizontal Hoops', 'Split Halves', 'Diagonal Sash', 'Collar / Sleeves trim', 'Chevron / V-band', 'Checkered',
       'Export Image (PNG)', 'Export Drill Card (PDF / PNG)', 'Export Drill Card', 'Drill Card',
       'Drill title', 'Tactical / technical objective', 'Coaching points', 'Download PNG', 'Download PDF',
       'Video export', 'Aspect ratio', '16:9 Landscape', '9:16 Reel', 'Video quality',

@@ -31,8 +31,6 @@ function richProject(): ProjectEnvelope {
   workspace.simulation = { frames: [captureSimulationFrame(workspace, { id: 'kf-rich', duration: 1.5 })] }
   session.workspaces['7-a-side'] = createEmptyWorkspace('7-a-side')
   session.workspaces['5-a-side'] = createEmptyWorkspace('5-a-side')
-  session.boardCategory = 'set_piece'
-  session.setPieceType = 'corner_attack'
 
   const customFormation = {
     ...getDefaultFormation('11-a-side'), id: 'custom-rich-formation', name: 'Rich Custom Shape',
@@ -52,7 +50,7 @@ function richProject(): ProjectEnvelope {
 }
 
 describe('lossless .json project files', () => {
-  it('round-trips every Batch 1 payload field (11/7/5, kits, equipment, drawings, layers, keyframes, metadata, squads, Brand Kit)', () => {
+  it('round-trips the current payload fields (11/7/5, kits, equipment, drawings, layers, keyframes, squads, Brand Kit)', () => {
     const project = richProject()
     const file = buildProjectFile(project)
     const text = serializeProjectFile(project)
@@ -65,8 +63,8 @@ describe('lossless .json project files', () => {
 
     const session = parsed.project.data.sessions[0]!
     expect(Object.keys(session.workspaces).sort()).toEqual(['11-a-side', '5-a-side', '7-a-side'])
-    expect(session.boardCategory).toBe('set_piece')
-    expect(session.setPieceType).toBe('corner_attack')
+    expect(session).not.toHaveProperty('boardCategory')
+    expect(session).not.toHaveProperty('setPieceType')
     expect(session.workspaces['11-a-side']!.home.colors.pattern).toBe('vertical-stripes')
     expect(session.workspaces['11-a-side']!.away.colors.pattern).toBe('diagonal-sash')
     expect(parsed.project.data.squads[0]!.colors.pattern).toBe('horizontal-hoops')

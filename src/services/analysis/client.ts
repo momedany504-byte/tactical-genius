@@ -50,8 +50,8 @@ async function readErrorMessage(response: Response): Promise<string> {
   return ''
 }
 
-export const QUOTA_REACHED_EN_MESSAGE = "You've used your 3 free deep analyses. Continue with the free shape check, or join Early Access for Pro."
-export const QUOTA_REACHED_AR_MESSAGE = 'خلّصت تحليلاتك العميقة المجانية الثلاث. كمّل بالتحليل الهندسي المجاني، أو احجز مكانك في Early Access لاستخدام Pro.'
+export const QUOTA_REACHED_EN_MESSAGE = "You've used all analyses in your current plan. Upgrade to Pro or get a 25-analysis Pack to continue."
+export const QUOTA_REACHED_AR_MESSAGE = 'استهلكت جميع التحليلات المتاحة في خطتك الحالية. ارتقِ إلى Pro أو احصل على باقة من 25 تحليلاً للمتابعة.'
 
 /**
  * Checks the local completed-analysis cache first and only then enqueues a new

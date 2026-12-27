@@ -1,18 +1,40 @@
 import { useSyncExternalStore } from 'react'
-import { CLOUD_SYNC_MODE } from '@/config/features'
+import { cloudSyncMode } from '@/config/features'
+import { hasActiveProEntitlement } from '@/config/entitlements'
+import type { EntitlementContext } from '@/config/entitlements'
 import { getCloudConfig } from '@/services/cloud/config'
 import { readCloudSession, subscribeCloudSession } from '@/services/cloud/session'
 
 export type CapabilityStatus = 'idle' | 'checking' | 'verified' | 'error'
+export type AnalysesSource = 'free' | 'pack' | 'pro' | 'admin' | null
 
-export interface CapabilitySnapshot {
+export interface CapabilitySnapshot extends EntitlementContext {
   status: CapabilityStatus
   userId: string | null
   token: string | null
   isAdmin: boolean
+  plan: 'free' | 'pack' | 'pro'
+  pro: boolean
+  packCredits: number
+  subscriptionStatus: string | null
+  currentPeriodEnd: string | null
+  cloudSyncAllowed: boolean
+  shareLinksAllowed: boolean
+  analysesSource: AnalysesSource
+  remainingAnalyses: number | null
+  analysesLimit: number | null
+  monthlyLimit: number
+  monthlyUsed: number
 }
 
-let snapshot: CapabilitySnapshot = { status: 'idle', userId: null, token: null, isAdmin: false }
+const EMPTY: CapabilitySnapshot = {
+  status: 'idle', userId: null, token: null, isAdmin: false, plan: 'free', pro: false,
+  packCredits: 0, subscriptionStatus: null, currentPeriodEnd: null, cloudSyncAllowed: false,
+  shareLinksAllowed: false, analysesSource: null, remainingAnalyses: null, analysesLimit: null,
+  monthlyLimit: 0, monthlyUsed: 0,
+}
+
+let snapshot: CapabilitySnapshot = EMPTY
 let inFlight: { token: string; promise: Promise<boolean> } | null = null
 let watching = false
 const listeners = new Set<() => void>()
@@ -33,29 +55,82 @@ export function subscribeCapabilities(listener: () => void): () => void {
 
 export function resetCapabilities(): void {
   inFlight = null
-  publish({ status: 'idle', userId: null, token: null, isAdmin: false })
+  publish({ ...EMPTY })
+}
+
+function count(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback
+}
+
+function nullableCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : null
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+/** Strictly parses this app's `/api/capabilities` response; unknown fields never grant access. */
+export function capabilitySnapshotFromResponse(
+  body: unknown,
+  base: Pick<CapabilitySnapshot, 'status' | 'userId' | 'token'>,
+): CapabilitySnapshot {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ...EMPTY, ...base }
+  }
+  const record = body as Record<string, unknown>
+  const isAdmin = record.isAdmin === true
+  const rawPlan = record.plan
+  const plan = isAdmin ? 'pro' : rawPlan === 'pro' || rawPlan === 'pack' || rawPlan === 'free' ? rawPlan : 'free'
+  const pro = isAdmin || (record.pro === true && plan === 'pro')
+  const packCredits = count(record.packCredits)
+  const analyses = record.analyses && typeof record.analyses === 'object' && !Array.isArray(record.analyses)
+    ? record.analyses as Record<string, unknown>
+    : {}
+  const rawSource = analyses.source
+  const analysesSource: AnalysesSource = rawSource === 'free' || rawSource === 'pack' || rawSource === 'pro' || rawSource === 'admin'
+    ? rawSource : null
+  return {
+    ...base,
+    isAdmin,
+    plan,
+    pro,
+    packCredits,
+    subscriptionStatus: text(record.subscriptionStatus),
+    currentPeriodEnd: text(record.currentPeriodEnd),
+    // Paid feature flags are accepted only when the server's effective plan
+    // supports them. A forged JSON response with plan=free can never unlock them.
+    cloudSyncAllowed: isAdmin || (pro && record.cloudSyncAllowed === true),
+    shareLinksAllowed: isAdmin || (pro && record.shareLinksAllowed === true),
+    analysesSource,
+    remainingAnalyses: nullableCount(analyses.remaining),
+    analysesLimit: nullableCount(analyses.limit),
+    monthlyLimit: count(analyses.monthlyLimit),
+    monthlyUsed: count(analyses.monthlyUsed),
+  }
 }
 
 /**
- * Asks our own server to verify the current sign-in session. Never derives
- * admin status from an email, a client flag or a VITE_* variable.
+ * Asks our own server to verify the current sign-in session and paid
+ * entitlement. Never derives Pro status from an email, local storage, a
+ * client flag or a VITE_* variable. Returns true for admins and active Pro.
  */
 export async function checkCapabilities(options: { force?: boolean } = {}): Promise<boolean> {
   const session = readCloudSession()
   if (!session) {
-    publish({ status: 'verified', userId: null, token: null, isAdmin: false })
+    publish({ ...EMPTY, status: 'verified' })
     return false
   }
-  if (!options.force && snapshot.token === session.access_token && snapshot.status !== 'idle' && snapshot.status !== 'error') {
-    if (snapshot.status === 'verified') return snapshot.isAdmin
+  if (!options.force && snapshot.token === session.access_token && snapshot.status === 'verified') {
+    return hasActiveProEntitlement(snapshot)
   }
   if (!getCloudConfig()) {
-    publish({ status: 'verified', userId: session.user.id, token: session.access_token, isAdmin: false })
+    publish({ ...EMPTY, status: 'verified', userId: session.user.id, token: session.access_token })
     return false
   }
   if (inFlight?.token === session.access_token) return inFlight.promise
   const token = session.access_token
-  publish({ status: 'checking', userId: session.user.id, token, isAdmin: false })
+  publish({ ...EMPTY, status: 'checking', userId: session.user.id, token })
   const promise = (async () => {
     try {
       const response = await fetch('/api/capabilities', {
@@ -65,20 +140,22 @@ export async function checkCapabilities(options: { force?: boolean } = {}): Prom
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
       })
-      let isAdmin = false
+      let body: unknown = null
       if (response.ok) {
-        const body: unknown = await response.json()
-        if (body && typeof body === 'object' && !Array.isArray(body) && (body as { isAdmin?: unknown }).isAdmin === true) {
-          isAdmin = true
-        }
+        try { body = await response.json() } catch { body = null }
       }
       const current = readCloudSession()
       if (!current || current.access_token !== token) return false
-      publish({ status: response.ok ? 'verified' : 'error', userId: session.user.id, token, isAdmin: response.ok && isAdmin })
-      return response.ok && isAdmin
+      const next = capabilitySnapshotFromResponse(body, {
+        status: response.ok ? 'verified' : 'error',
+        userId: session.user.id,
+        token,
+      })
+      publish(next)
+      return response.ok && hasActiveProEntitlement(next)
     } catch {
       const current = readCloudSession()
-      if (current?.access_token === token) publish({ status: 'error', userId: session.user.id, token, isAdmin: false })
+      if (current?.access_token === token) publish({ ...EMPTY, status: 'error', userId: session.user.id, token })
       return false
     } finally {
       if (inFlight?.token === token) inFlight = null
@@ -89,15 +166,21 @@ export async function checkCapabilities(options: { force?: boolean } = {}): Prom
 }
 
 /**
- * Gate for Cloud Sync. In `admin_only` mode only a currently signed-in,
- * server-verified admin may proceed; guests never trigger a network request.
+ * Server-and-mode gate for Cloud Sync. Batch 1's no-checkout fallback keeps
+ * admin-only access. In live checkout mode only a server-verified active Pro
+ * subscriber or admin may proceed; guests/free users stay local-first.
  */
-export async function ensureAdminAccess(): Promise<boolean> {
-  if (CLOUD_SYNC_MODE !== 'admin_only') return true
+export async function ensureCloudAccess(): Promise<boolean> {
+  const mode = cloudSyncMode()
+  if (mode === 'off') return false
   const session = readCloudSession()
   if (!session || !getCloudConfig()) return false
-  return checkCapabilities()
+  if (!(await checkCapabilities())) return false
+  return snapshot.isAdmin === true || snapshot.cloudSyncAllowed === true
 }
+
+/** Backwards-compatible name used by older Batch 1 imports/tests. */
+export const ensureAdminAccess = ensureCloudAccess
 
 /** Resets on sign-out and verifies on every new sign-in token. */
 export function bindCapabilitySessionWatch(): void {
@@ -118,6 +201,9 @@ export function bindCapabilitySessionWatch(): void {
 export function useCapabilities(): CapabilitySnapshot {
   return useSyncExternalStore(subscribeCapabilities, getCapabilitiesSnapshot, getCapabilitiesSnapshot)
 }
+
+/** Alias with an entitlement-oriented name for new Batch 2 call sites. */
+export const useEntitlements = useCapabilities
 
 export function useIsAdmin(): boolean {
   return useCapabilities().isAdmin

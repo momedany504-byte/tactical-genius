@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Tactical Genius — Football Intelligence Platform",
   "short_name": "Tactical Genius",
-  "description": "AI-powered football coaching workspace with a live 3D tactical studio, keyframe simulation and video export, Live Lectures and an AI Tactical Analyst.",
+  "description": "AI-powered football coaching workspace with a live 3D tactical studio, keyframe simulation, video export, a video telestrator and an AI Tactical Analyst.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -58,10 +58,10 @@
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Live Lecture",
-      "short_name": "Live Lecture",
-      "description": "Host or join a live tactical lecture.",
-      "url": "/live-lecture",
+      "name": "Video Telestrator",
+      "short_name": "Telestrator",
+      "description": "Draw tactical notes over a local video frame or still image.",
+      "url": "/telestrator",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]

@@ -2,6 +2,11 @@
  * Structured tactical analysis output returned by queue workers and validated
  * on both the server and the browser before rendering.
  */
+import type { NormalizedPoint, TeamSide } from './common'
+import { PLAYER_INSTRUCTION_TAGS } from './tactics'
+import type { PlayerDuty, PlayerInstructionTag } from './tactics'
+import type { AnalystMode } from './analysis'
+
 export const TACTICAL_ANALYSIS_SCHEMA_VERSION = 2 as const
 
 export interface AnalysisPrinciplesInPossession {
@@ -56,6 +61,61 @@ export interface AnalysisTacticalSolution {
   expected_outcome: string
 }
 
+export interface AnalysisCounterTactic {
+  adjustment: string
+  reason: string
+  execution: string
+  risk: string
+}
+
+export interface AnalysisTransitionAudit {
+  transition: string
+  gap: string
+  pressing_risk: string
+  cover_shadow: string
+  fix: string
+}
+
+export interface AnalysisDrill {
+  title: string
+  objective: string
+  setup: string
+  dimensions: string
+  coaching_points: string[]
+  progression: string
+  regression: string
+  duration: string
+}
+
+/** A safe, structured action the coach can apply to the live board with Undo. */
+export type AnalysisBoardAction =
+  | {
+      type: 'move-player'
+      side: TeamSide
+      slot_id: string
+      x: number
+      y: number
+      reason?: string
+    }
+  | {
+      type: 'add-arrow'
+      side?: TeamSide | null
+      from: NormalizedPoint
+      to: NormalizedPoint
+      style?: 'pass' | 'movement' | 'run'
+      label?: string
+      reason?: string
+    }
+  | {
+      type: 'update-instruction'
+      side: TeamSide
+      slot_id: string
+      duty?: PlayerDuty
+      instruction_tags?: PlayerInstructionTag[]
+      note?: string
+      reason?: string
+    }
+
 export interface TacticalAnalysisOutput {
   executive_summary: string
   principles_of_play: AnalysisPrinciplesOfPlay
@@ -63,6 +123,14 @@ export interface TacticalAnalysisOutput {
   weaknesses_and_gaps: AnalysisWeakness[]
   player_by_player_movements: AnalysisPlayerMovement[]
   actionable_tactical_solutions: AnalysisTacticalSolution[]
+  /** Counter-Tactic mode (also allowed alongside the standard analysis). */
+  counter_tactic?: AnalysisCounterTactic[]
+  /** Keyframe Transition Audit mode. */
+  transition_audit?: AnalysisTransitionAudit[]
+  /** Drill Generator mode. */
+  drill?: AnalysisDrill
+  /** Optional Apply-to-Board payload; validated again before mutating a board. */
+  board_actions?: AnalysisBoardAction[]
 }
 
 /** Queue row shape as returned by Supabase and consumed by the Operations Room. */
@@ -180,6 +248,138 @@ function readPlayerMovements(value: unknown): AnalysisPlayerMovement[] {
   return movements
 }
 
+function readCounterTactics(value: unknown): AnalysisCounterTactic[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > MAX_LIST) throw new Error('counter_tactic must be an array.')
+  return value.map((item, index) => {
+    if (!isRecord(item)) throw new Error(`counter_tactic[${index}] must be an object.`)
+    const path = `counter_tactic[${index}]`
+    return {
+      adjustment: readText(item, 'adjustment', path),
+      reason: readText(item, 'reason', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+      execution: readText(item, 'execution', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+      risk: readText(item, 'risk', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+    }
+  })
+}
+
+function readTransitionAudit(value: unknown): AnalysisTransitionAudit[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > MAX_LIST) throw new Error('transition_audit must be an array.')
+  return value.map((item, index) => {
+    if (!isRecord(item)) throw new Error(`transition_audit[${index}] must be an object.`)
+    const path = `transition_audit[${index}]`
+    return {
+      transition: readText(item, 'transition', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+      gap: readText(item, 'gap', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+      pressing_risk: readText(item, 'pressing_risk', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+      cover_shadow: readText(item, 'cover_shadow', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+      fix: readText(item, 'fix', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+    }
+  })
+}
+
+function readDrill(value: unknown): AnalysisDrill | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) throw new Error('drill must be an object.')
+  const coachingPoints = value.coaching_points
+  if (!Array.isArray(coachingPoints) || coachingPoints.length === 0 || coachingPoints.length > 20
+    || !coachingPoints.every((item) => typeof item === 'string' && item.trim().length > 0 && item.length <= MAX_FIELD)) {
+    throw new Error('drill.coaching_points must be a non-empty list of coaching cues.')
+  }
+  return {
+    title: readText(value, 'title', 'drill'),
+    objective: readText(value, 'objective', 'drill', MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+    setup: readText(value, 'setup', 'drill', MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+    dimensions: readText(value, 'dimensions', 'drill', MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+    coaching_points: coachingPoints.map((item) => (item as string).trim()),
+    progression: readText(value, 'progression', 'drill', MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+    regression: readText(value, 'regression', 'drill', MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+    duration: readText(value, 'duration', 'drill', MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+  }
+}
+
+function unitPoint(value: unknown, path: string): NormalizedPoint | null {
+  if (!isRecord(value)) return null
+  const x = value.x
+  const y = value.y
+  if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 1) return null
+  if (typeof y !== 'number' || !Number.isFinite(y) || y < 0 || y > 1) return null
+  void path
+  return { x, y }
+}
+
+/** Parses one untrusted model action; returns null rather than risking a board write. */
+export function parseAnalysisBoardAction(value: unknown): AnalysisBoardAction | null {
+  if (!isRecord(value) || typeof value.type !== 'string') return null
+  const reasonValue = value.reason
+  if (reasonValue !== undefined && (typeof reasonValue !== 'string' || reasonValue.length > MAX_FIELD)) return null
+  const reason = typeof reasonValue === 'string' && reasonValue.trim() ? reasonValue.trim() : undefined
+  const sideValue = value.side
+  if (value.type === 'move-player') {
+    if (sideValue !== 'home' && sideValue !== 'away') return null
+    const slotId = value.slot_id ?? value.slotId
+    if (typeof slotId !== 'string' || !slotId.trim() || slotId.length > 200) return null
+    const x = value.x
+    const y = value.y
+    if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 1) return null
+    if (typeof y !== 'number' || !Number.isFinite(y) || y < 0 || y > 1) return null
+    return { type: 'move-player', side: sideValue, slot_id: slotId.trim(), x, y, ...(reason ? { reason } : {}) }
+  }
+  if (value.type === 'add-arrow') {
+    if (sideValue !== undefined && sideValue !== null && sideValue !== 'home' && sideValue !== 'away') return null
+    const from = unitPoint(value.from, 'from')
+    const to = unitPoint(value.to, 'to')
+    if (!from || !to) return null
+    if (Math.hypot(to.x - from.x, to.y - from.y) < 0.015) return null
+    const style = value.style === 'pass' || value.style === 'movement' || value.style === 'run' ? value.style : 'movement'
+    const labelValue = value.label
+    if (labelValue !== undefined && (typeof labelValue !== 'string' || labelValue.length > 240)) return null
+    const label = typeof labelValue === 'string' && labelValue.trim() ? labelValue.trim() : undefined
+    return {
+      type: 'add-arrow', ...(sideValue === 'home' || sideValue === 'away' ? { side: sideValue } : {}),
+      from, to, style, ...(label ? { label } : {}), ...(reason ? { reason } : {}),
+    }
+  }
+  if (value.type === 'update-instruction') {
+    if (sideValue !== 'home' && sideValue !== 'away') return null
+    const slotId = value.slot_id ?? value.slotId
+    if (typeof slotId !== 'string' || !slotId.trim() || slotId.length > 200) return null
+    const dutyValue = value.duty
+    if (dutyValue !== undefined && dutyValue !== 'defend' && dutyValue !== 'support' && dutyValue !== 'attack') return null
+    const rawTags = value.instruction_tags ?? value.instructionTags ?? value.tags
+    let tags: PlayerInstructionTag[] | undefined
+    if (rawTags !== undefined) {
+      if (!Array.isArray(rawTags)) return null
+      tags = [...new Set(rawTags.filter((tag): tag is PlayerInstructionTag =>
+        typeof tag === 'string' && (PLAYER_INSTRUCTION_TAGS as readonly string[]).includes(tag)))]
+    }
+    const noteValue = value.note
+    if (noteValue !== undefined && (typeof noteValue !== 'string' || noteValue.length > 2000)) return null
+    const note = typeof noteValue === 'string' ? noteValue.trim() : undefined
+    if (dutyValue === undefined && tags === undefined && note === undefined) return null
+    return {
+      type: 'update-instruction', side: sideValue, slot_id: slotId.trim(),
+      ...(dutyValue !== undefined ? { duty: dutyValue } : {}),
+      ...(tags !== undefined ? { instruction_tags: tags } : {}),
+      ...(note !== undefined ? { note } : {}),
+      ...(reason ? { reason } : {}),
+    }
+  }
+  return null
+}
+
+/** Keeps only well-formed actions; unknown or invalid items are ignored. */
+export function parseAnalysisBoardActions(value: unknown): AnalysisBoardAction[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) throw new Error('board_actions must be an array.')
+  if (value.length > MAX_LIST) throw new Error('board_actions has too many entries.')
+  return value.flatMap((item) => {
+    const parsed = parseAnalysisBoardAction(item)
+    return parsed ? [parsed] : []
+  })
+}
+
 /**
  * Validates the provider's structured JSON, keeping only the fields defined by
  * the analysis contract. The top-level sections, summary and list containers
@@ -189,7 +389,10 @@ function readPlayerMovements(value: unknown): AnalysisPlayerMovement[] {
  * rejecting the entire analysis. Malformed individual
  * `player_by_player_movements` entries are still filtered.
  */
-export function validateTacticalAnalysisOutput(value: unknown): TacticalAnalysisOutput {
+export function validateTacticalAnalysisOutput(
+  value: unknown,
+  options: { analystMode?: AnalystMode } = {},
+): TacticalAnalysisOutput {
   if (!isRecord(value)) throw new Error('The analysis response could not be read.')
   const executive_summary = readText(value, 'executive_summary', 'result', MAX_SUMMARY)
   const principles = value.principles_of_play
@@ -212,6 +415,14 @@ export function validateTacticalAnalysisOutput(value: unknown): TacticalAnalysis
   const actionable_tactical_solutions = readList<AnalysisTacticalSolution>(value.actionable_tactical_solutions, 'actionable_tactical_solutions', ['problem', 'solution', 'expected_outcome'], (item) => ({
     problem: item.problem ?? '', solution: item.solution ?? '', expected_outcome: item.expected_outcome ?? '',
   }))
+  const counter_tactic = readCounterTactics(value.counter_tactic)
+  const transition_audit = readTransitionAudit(value.transition_audit)
+  const drill = readDrill(value.drill)
+  const board_actions = parseAnalysisBoardActions(value.board_actions)
+  const mode = options.analystMode ?? 'standard'
+  if (mode === 'counter-tactic' && !counter_tactic?.length) throw new Error('counter_tactic must contain at least one counter-adjustment.')
+  if (mode === 'transition-audit' && !transition_audit?.length) throw new Error('transition_audit must contain at least one transition finding.')
+  if (mode === 'drill-generator' && !drill) throw new Error('drill is required for the Drill Generator.')
   return {
     executive_summary,
     principles_of_play,
@@ -219,6 +430,10 @@ export function validateTacticalAnalysisOutput(value: unknown): TacticalAnalysis
     weaknesses_and_gaps,
     player_by_player_movements,
     actionable_tactical_solutions,
+    ...(counter_tactic !== undefined ? { counter_tactic } : {}),
+    ...(transition_audit !== undefined ? { transition_audit } : {}),
+    ...(drill !== undefined ? { drill } : {}),
+    ...(board_actions !== undefined ? { board_actions } : {}),
   }
 }
 

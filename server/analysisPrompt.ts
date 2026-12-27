@@ -4,6 +4,7 @@ import type {
   AnalysisMode,
   AnalysisPayload,
   AnalysisSimulationSummary,
+  AnalystMode,
 } from '../src/domain/analysis.js'
 
 export interface AnalysisPromptContext {
@@ -13,6 +14,9 @@ export interface AnalysisPromptContext {
   widthMeters?: number
   equipmentSummary?: AnalysisEquipmentSummary
   simulationSummary?: AnalysisSimulationSummary
+  analystMode?: AnalystMode
+  keyframeCount?: number
+  includeBoardActions?: boolean
 }
 
 function finiteNonNegative(value: unknown): value is number {
@@ -64,6 +68,9 @@ export function buildAnalysisPromptContext(payload: AnalysisPayload): AnalysisPr
     ...(width !== undefined ? { widthMeters: width } : {}),
     ...(equipmentSummary ? { equipmentSummary } : {}),
     ...(simulationSummary ? { simulationSummary } : {}),
+    ...(payload.analystMode ? { analystMode: payload.analystMode } : {}),
+    ...(payload.keyframes?.length ? { keyframeCount: payload.keyframes.length } : {}),
+    ...(payload.includeBoardActions ? { includeBoardActions: true } : {}),
   }
 }
 
@@ -126,6 +133,12 @@ export function buildTacticalAnalysisSystemPrompt(language: 'en' | 'ar', context
     'TRANSITIONS RULE: all principles_of_play.transitions fields — principles_of_play.transitions.attack_to_defense and principles_of_play.transitions.defense_to_attack — are required and MUST be meaningful, non-empty strings. Never omit either field and never return "" for it.',
     'FINAL OUTPUT CONTRACT: Return ONLY the single raw JSON object — start with { and end with }. No markdown fences, no prose before or after, no comments and no trailing commas. `actionable_tactical_solutions` MUST be a JSON array of objects even when there is only one solution (never a single object, string or wrapped object such as {"items": [...]}). The same JSON-array requirement applies to strengths, weaknesses_and_gaps and player_by_player_movements.',
     '',
+    'BATCH 2 OPTIONAL WORKFLOW KEYS (include when requested by the BOARD CONTEXT below):',
+    '- `counter_tactic`: array of {"adjustment":"string","reason":"string","execution":"string","risk":"string"} describing structured counter-adjustments to the opponent setup.',
+    '- `transition_audit`: array of {"transition":"attack-to-defense|defense-to-attack","gap":"string","pressing_risk":"string","cover_shadow":"string","fix":"string"} grounded in the supplied Studio keyframes. Explain pressing gaps and cover shadows without inventing events.',
+    '- `drill`: {"title":"string","objective":"string","setup":"string","dimensions":"string","coaching_points":["string"],"progression":"string","regression":"string","duration":"string"} derived from this board or analysis.',
+    '- `board_actions`: array of safe actions using ONLY supplied slot ids. Allowed shapes: {"type":"move-player","side":"home|away","slot_id":"string","x":0.0,"y":0.0,"reason":"string"}; {"type":"add-arrow","side":"home|away|null","from":{"x":0.0,"y":0.0},"to":{"x":0.0,"y":0.0},"style":"pass|movement|run","label":"string","reason":"string"}; {"type":"update-instruction","side":"home|away","slot_id":"string","duty":"defend|support|attack","instruction_tags":["tag"],"note":"string","reason":"string"}. Coordinates are global normalized pitch coordinates (0–1). Never target a slot id that does not appear in the payload. Return [] when no safe concrete adjustment exists.',
+    '',
     'LANGUAGE RULE: ' + languageRule,
     'Every schema field must contain meaningful, non-empty strings. Never return empty strings or placeholder text.',
   ]
@@ -142,11 +155,23 @@ export function buildTacticalAnalysisSystemPrompt(language: 'en' | 'ar', context
       `- Mode: ${modeName}.`,
       `- Equipment summary: ${describeEquipment(context.equipmentSummary)}`,
       `- Simulation sequence summary: ${describeSimulation(context.simulationSummary)}`,
+      `- Studio keyframes supplied: ${context.keyframeCount ?? 0}.`,
+      `- Requested analyst workflow: ${context.analystMode ?? 'standard'}.`,
       '',
       context.mode === 'training-drill'
         ? 'MODE-SPECIFIC COACHING FOCUS — TRAINING DRILL: State the drill objective in executive_summary. Use principles_of_play, strengths and weaknesses_and_gaps to explain the key coaching points, including how the equipment and space support or limit the drill. Put progression and regression ideas, a recommended work-to-rest ratio, and space/equipment optimisation in actionable_tactical_solutions (problem, solution, expected_outcome). Keep exact per-player adjustments in player_by_player_movements. Write all of this in the requested response language.'
         : 'MODE-SPECIFIC COACHING FOCUS — MATCH TACTIC: Cover build-up structure, pressing triggers, compactness and spacing, offensive and defensive transitions, and key weaknesses. Give exact per-player adjustments in player_by_player_movements and concrete solutions in actionable_tactical_solutions. Write all of this in the requested response language.',
     )
+    if (context.analystMode === 'counter-tactic') {
+      lines.push('BATCH 2 COUNTER-TACTIC REQUIREMENT: The response MUST include a non-empty `counter_tactic` array. Focus on how our setup answers the opponent setup, including structured adjustments, reasons, execution and risk.')
+    } else if (context.analystMode === 'transition-audit') {
+      lines.push('BATCH 2 TRANSITION AUDIT REQUIREMENT: The response MUST include a non-empty `transition_audit` array. Compare consecutive supplied keyframes for attack-to-defense and defense-to-attack gaps, pressing/cover shadows and fixes. State the transition explicitly.')
+    } else if (context.analystMode === 'drill-generator') {
+      lines.push('BATCH 2 DRILL GENERATOR REQUIREMENT: The response MUST include a complete `drill` object with objective, setup/dimensions, coaching points, progression, regression and duration grounded in the current board.')
+    }
+    if (context.includeBoardActions) {
+      lines.push('BATCH 2 APPLY TO BOARD REQUIREMENT: `board_actions` MUST be present (use [] only when no safe action is grounded). Every move/instruction action must reference an actual `slotId` from teams.home.players or teams.away.players in the supplied payload. Prefer a small, coherent set of validated actions.')
+    }
   }
   return lines.join('\n')
 }

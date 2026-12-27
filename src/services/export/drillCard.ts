@@ -1,9 +1,11 @@
 import {
   EQUIPMENT_ITEM_INFO,
+  isValidBrandKit,
   resolveEquipmentConfig,
   simulationPlayerKey,
 } from '@/domain'
 import type {
+  ClubBrandKit,
   EquipmentType,
   SessionWorkspace,
   SimulationKeyframe,
@@ -44,6 +46,10 @@ export interface DrillCardModel {
   players: DrillPlayerCounts
   formatName: string
   dateLabel: string
+  /** Saved Club Brand Kit; when present it styles document chrome only. */
+  brandKit?: ClubBrandKit | null
+  /** Preloaded logo bitmap passed only to the canvas renderer. */
+  logoImage?: CanvasImageSource | null
 }
 
 export function defaultDrillCardFields(language: 'en' | 'ar' = 'en'): DrillCardFields {
@@ -102,7 +108,7 @@ export function countPlacedPlayers(
 export function buildDrillCardModel(
   workspace: Pick<SessionWorkspace, 'home' | 'away' | 'equipment' | 'format'>,
   fields: DrillCardFields,
-  options: { activePlayerKeys?: ReadonlySet<string> | readonly string[] | null; date?: Date } = {},
+  options: { activePlayerKeys?: ReadonlySet<string> | readonly string[] | null; date?: Date; brandKit?: ClubBrandKit | null } = {},
 ): DrillCardModel {
   const date = options.date ?? new Date()
   return {
@@ -113,7 +119,19 @@ export function buildDrillCardModel(
     dateLabel: date.toLocaleDateString(fields.language === 'ar' ? 'ar-EG' : 'en-GB', {
       year: 'numeric', month: 'short', day: 'numeric',
     }),
+    brandKit: options.brandKit && isValidBrandKit(options.brandKit) ? structuredClone(options.brandKit) : null,
   }
+}
+
+/** Preloads the saved crest for the canvas renderer. Invalid/missing logos simply fall back. */
+export async function loadDrillCardBrandLogo(kit: ClubBrandKit | null | undefined): Promise<HTMLImageElement | null> {
+  if (!kit || !isValidBrandKit(kit) || !kit.logoDataUrl || typeof Image === 'undefined') return null
+  return new Promise<HTMLImageElement | null>((resolve) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => resolve(null)
+    image.src = kit.logoDataUrl!
+  })
 }
 
 export function activePlayerKeysFromFrame(frame: Pick<SimulationKeyframe, 'players'> | null | undefined): string[] {
@@ -178,15 +196,31 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width:
   ctx.closePath()
 }
 
-function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, language: 'en' | 'ar'): void {
+function blendHex(base: string, accent: string, weight: number): string {
+  const parse = (value: string): number[] => {
+    const clean = value.replace('#', '')
+    return [0, 2, 4].map((index) => parseInt(clean.slice(index, index + 2), 16))
+  }
+  const from = parse(base)
+  const to = parse(accent)
+  const mixed = from.map((channel, index) => Math.round(channel + ((to[index] ?? channel) - channel) * weight))
+  return `#${mixed.map((channel) => Math.max(0, Math.min(255, channel)).toString(16).padStart(2, '0')).join('')}`
+}
+
+function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, language: 'en' | 'ar', maxWidth?: number): void {
   ctx.direction = language === 'ar' ? 'rtl' : 'ltr'
   ctx.textAlign = language === 'ar' ? 'right' : 'left'
-  ctx.fillText(text, x, y)
+  ctx.fillText(text, x, y, maxWidth)
 }
 
 function splitCoachingPoints(text: string): string[] {
   const lines = text.split(/\n+/).map((line) => line.replace(/^[-•*\d.)\s]+/, '').trim()).filter(Boolean)
   return lines.length ? lines : text.trim() ? [text.trim()] : []
+}
+
+function languageCoachLabel(language: 'en' | 'ar', coachName: string): string {
+  if (!coachName) return ''
+  return language === 'ar' ? `المدرب ${coachName}  ·  ` : `Coach ${coachName}  ·  `
 }
 
 /**
@@ -212,6 +246,13 @@ export function renderDrillCardCanvas(
   const margin = 150
   const contentWidth = width - margin * 2
   const edge = ar ? width - margin : margin
+  const kit = model.brandKit && isValidBrandKit(model.brandKit) ? model.brandKit : null
+  const mastheadStart = kit?.secondaryColor ?? '#0B2419'
+  const mastheadEnd = kit ? blendHex(kit.secondaryColor, kit.primaryColor, 0.45) : '#13402C'
+  const accentColor = kit?.primaryColor ?? '#E8C468'
+  const coachName = kit?.coachName?.trim() ?? ''
+  const logo = model.logoImage ?? null
+  const headerMaxWidth = logo ? contentWidth - 190 : contentWidth
 
   ctx.fillStyle = '#F4F2EA'
   ctx.fillRect(0, 0, width, height)
@@ -219,23 +260,32 @@ export function renderDrillCardCanvas(
 
   // Forest-green masthead.
   const masthead = ctx.createLinearGradient(0, 0, width, 430)
-  masthead.addColorStop(0, '#0B2419')
-  masthead.addColorStop(1, '#13402C')
+  masthead.addColorStop(0, mastheadStart)
+  masthead.addColorStop(1, mastheadEnd)
   ctx.fillStyle = masthead
   ctx.fillRect(0, 0, width, 430)
-  ctx.fillStyle = '#E8C468'
+  ctx.fillStyle = accentColor
   ctx.fillRect(ar ? width - margin - 74 : margin, 72, 74, 8)
+
+  if (logo) {
+    const logoX = ar ? margin : width - margin - 140
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'
+    roundedRect(ctx, logoX - 8, 48, 156, 156, 28)
+    ctx.fill()
+    ctx.drawImage(logo, logoX, 56, 140, 140)
+  }
 
   ctx.fillStyle = '#91C9AA'
   ctx.font = font(700, 34, ar, true)
-  drawLabel(ctx, model.fields.teamHeader.trim() || 'TACTICAL GENIUS', edge, 136, model.fields.language)
+  drawLabel(ctx, kit?.teamName || model.fields.teamHeader.trim() || 'TACTICAL GENIUS', edge, 136, model.fields.language, headerMaxWidth)
   ctx.fillStyle = '#FFFFFF'
   ctx.font = font(800, 92, ar)
-  const titleLines = wrapLines(ctx, model.fields.title.trim() || translate('Training Drill Card', model.fields.language), contentWidth, 2, direction)
+  const titleLines = wrapLines(ctx, model.fields.title.trim() || translate('Training Drill Card', model.fields.language), logo ? contentWidth - 190 : contentWidth, 2, direction)
   titleLines.forEach((line, index) => drawLabel(ctx, line, edge, 256 + index * 104, model.fields.language))
   ctx.fillStyle = '#C5DDCF'
   ctx.font = font(600, 28, ar, true)
-  drawLabel(ctx, `${model.formatName}  ·  ${model.dateLabel}`, edge, 386, model.fields.language)
+  const coachLabel = languageCoachLabel(model.fields.language, coachName)
+  drawLabel(ctx, `${coachLabel}${model.formatName}  ·  ${model.dateLabel}`, edge, 386, model.fields.language, contentWidth)
 
   // Objective.
   ctx.fillStyle = '#163A29'
@@ -273,7 +323,7 @@ export function renderDrillCardCanvas(
   // Pitch snapshot.
   const pitchY = 996
   const pitchHeight = 1110
-  ctx.fillStyle = '#0A1C14'
+  ctx.fillStyle = kit?.primaryColor ?? '#0A1C14'
   roundedRect(ctx, margin - 10, pitchY - 10, contentWidth + 20, pitchHeight + 20, 30)
   ctx.fill()
   ctx.save()
@@ -357,11 +407,14 @@ export function renderDrillCardCanvas(
   }
 
   // Footer.
-  ctx.fillStyle = '#D8DDD1'
+  ctx.fillStyle = kit?.primaryColor ?? '#D8DDD1'
   ctx.fillRect(margin, height - 158, contentWidth, 3)
   ctx.fillStyle = '#6B7C70'
   ctx.font = font(600, 23, ar, true)
-  drawLabel(ctx, 'Tactical Genius · Tactical Studio', edge, height - 92, model.fields.language)
+  const footerBrand = kit
+    ? `${kit.teamName}${coachName ? ` · ${coachName}` : ''}`
+    : 'Tactical Genius · Tactical Studio'
+  drawLabel(ctx, footerBrand, edge, height - 92, model.fields.language, contentWidth - 160)
   ctx.fillStyle = '#91A095'
   ctx.font = font(500, 21, ar, true)
   drawLabel(ctx, translate('Drill Card', model.fields.language), ar ? margin : width - margin, height - 92, model.fields.language)

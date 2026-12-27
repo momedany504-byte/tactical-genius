@@ -12,7 +12,7 @@ import {
 describe('module configuration', () => {
   it('includes the delivered workspaces without Live Lecture, plus Settings, simulator, analyst, performance and coach workspace', () => {
     const live = MODULES.filter((module) => module.status === 'live')
-    expect(live.map((module) => module.id)).toEqual(['dashboard', 'studio', 'sessions', 'squads', 'formations', 'library', 'simulator', 'analyst', 'performance', 'settings', 'workspace'])
+    expect(live.map((module) => module.id)).toEqual(['dashboard', 'studio', 'sessions', 'squads', 'formations', 'library', 'simulator', 'analyst', 'performance', 'settings', 'workspace', 'telestrator'])
     expect(live[0]?.path).toBe('/')
     expect(live[1]?.path).toBe('/studio')
     expect(live[2]?.path).toBe('/sessions')
@@ -24,6 +24,7 @@ describe('module configuration', () => {
     expect(live[8]?.path).toBe('/performance')
     expect(live[9]?.path).toBe('/settings')
     expect(live[10]?.path).toBe('/workspace')
+    expect(live[11]?.path).toBe('/telestrator')
     expect(getModuleByPath('/studio')?.status).toBe('live')
     expect(getModuleByPath('/live-lecture')).toBeUndefined()
     expect(getModuleByPath('/settings')?.status).toBe('live')
@@ -33,6 +34,7 @@ describe('module configuration', () => {
     expect(getModuleByPath('/analyst')?.status).toBe('live')
     expect(getModuleByPath('/performance')?.status).toBe('live')
     expect(getModuleByPath('/performance-analysis')?.status).toBeUndefined()
+    expect(getModuleByPath('/telestrator')?.status).toBe('live')
     expect(getModuleByPath('/workspace')?.status).toBe('live')
   })
 

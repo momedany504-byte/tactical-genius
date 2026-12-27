@@ -8,7 +8,6 @@ export interface EarlyAccessCopy {
   contactLabel: string
   placeholder: string
   primaryCta: string
-  secondaryCta: string
   success: string
   refundLink: string
   planLegend: string
@@ -30,7 +29,7 @@ export function earlyAccessCopy(language: 'en' | 'ar'): EarlyAccessCopy {
         quota_reached: 'خلّصت تحليلاتك العميقة المجانية',
         pro_feature: 'ميزة Pro — قيد التجهيز النهائي',
       },
-      body: 'الاستوديو وكل أدوات التصميم الأساسية والتحليل الهندسي الفوري متاحين مجاناً دايماً. باقة Pro حالياً في مرحلة التجهيز النهائية قبل الفتح الرسمي بتقارير PDF جاهزة للّاعبين وحزمة يوم الماتش وأدوات التحليل المتقدمة — اختر الباقة المناسبة لك لتأكيد مكانك في الدخول المبكر بسعر الأعضاء الأوائل:',
+      body: 'الاستوديو وكل أدوات التصميم الأساسية متاحين مجاناً دايماً. باقة Pro حالياً في مرحلة التجهيز النهائية قبل الفتح الرسمي بتقارير PDF جاهزة للّاعبين وحزمة يوم الماتش وأدوات التحليل المتقدمة — اختر الباقة المناسبة لك لتأكيد مكانك في الدخول المبكر بسعر الأعضاء الأوائل:',
       planLabels: {
         pack: planSummary('pack', 'ar'),
         pro: planSummary('pro', 'ar'),
@@ -38,7 +37,6 @@ export function earlyAccessCopy(language: 'en' | 'ar'): EarlyAccessCopy {
       contactLabel: 'وسيلة التواصل',
       placeholder: 'إيميلك أو رقم واتساب (مثال: +971...)',
       primaryCta: 'احجز مكانك في Early Access',
-      secondaryCta: 'كمّل بالتحليل الهندسي المجاني',
       success: 'تم تأكيد تسجيلك في الدخول المبكر. المميزات الاحترافية في مرحلة التجهيز النهائية، وبمجرد فتحها هيوصلك رابط التفعيل مباشرة بسعر الأعضاء الأوائل.',
       refundLink: 'سياسة الاسترجاع',
       planLegend: 'اختر الباقة',
@@ -52,7 +50,7 @@ export function earlyAccessCopy(language: 'en' | 'ar'): EarlyAccessCopy {
       quota_reached: "You've used your 3 free deep analyses",
       pro_feature: 'Pro Feature — In Final Release Prep',
     },
-    body: 'The core board, standard exports, and instant shape checks stay free forever. Pro is currently in final preparation before release with print-ready PDF match reports, the full Match Pack, and advanced coaching tools. Choose your preferred plan to reserve founding-member early access:',
+    body: 'The core board and standard exports stay free forever. Pro is currently in final preparation before release with print-ready PDF match reports, the full Match Pack, and advanced coaching tools. Choose your preferred plan to reserve founding-member early access:',
     planLabels: {
       pack: planSummary('pack', 'en'),
       pro: planSummary('pro', 'en'),
@@ -60,7 +58,6 @@ export function earlyAccessCopy(language: 'en' | 'ar'): EarlyAccessCopy {
     contactLabel: 'Contact',
     placeholder: 'Email or WhatsApp (e.g. +44... / +971...)',
     primaryCta: 'Join Early Access',
-    secondaryCta: 'Continue with free shape check',
     success: "Your early access spot is confirmed. Pro features are in final preparation, and you'll receive your activation link directly at founding pricing as soon as access opens.",
     refundLink: 'Refund Policy',
     planLegend: 'Choose a plan',

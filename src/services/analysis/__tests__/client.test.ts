@@ -90,7 +90,8 @@ describe('analysis queue client', () => {
     const limited = await enqueueAnalysis(PAYLOAD).catch((error: unknown) => error as AnalysisClientError)
     expect(limited).toBeInstanceOf(AnalysisClientError)
     expect(limited).toMatchObject({ code: 'quota-reached', status: 429, message: 'تم استهلاك التحليلات العميقة المجانية.' })
-    expect(QUOTA_REACHED_EN_MESSAGE).toContain('3')
+    expect(QUOTA_REACHED_EN_MESSAGE).toContain('25')
+    expect(QUOTA_REACHED_EN_MESSAGE).toContain('Pro')
 
     vi.stubGlobal('fetch', vi.fn(async () => new Response('not json', { status: 429 })))
     await expect(enqueueAnalysis(PAYLOAD)).rejects.toMatchObject({

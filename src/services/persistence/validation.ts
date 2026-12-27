@@ -7,7 +7,7 @@ import {
   EQUIPMENT_CONFIG_LIMITS,
   validatePitchConfiguration, validateFormation, validateSquadDraft, validatePlayerDraft,
   createPitchConfiguration,
-  BOARD_CATEGORIES, SET_PIECE_TYPES, isValidBrandKit, isBrandLogoDataUrl, validTacticalLayer,
+  isValidBrandKit, isBrandLogoDataUrl, validTacticalLayer,
   MAX_TACTICAL_LAYERS,
 } from '@/domain'
 import { resolvePlayerInstructionTags } from '@/domain/tactics'
@@ -203,7 +203,7 @@ const workspaces: Validator = (value, path) => {
     if (object(item, path).format !== key) fail(path, 'workspace key and format differ')
   }
 }
-const session = shape({ schemaVersion: choice([1]), id, name: text(200, 1), description: text(10000), activeFormat: choice(MATCH_FORMAT_IDS), workspaces, createdAt: date, updatedAt: date, boardCategory: optional(choice([...BOARD_CATEGORIES])), setPieceType: optional(choice([...SET_PIECE_TYPES])) })
+const session = shape({ schemaVersion: choice([1]), id, name: text(200, 1), description: text(10000), activeFormat: choice(MATCH_FORMAT_IDS), workspaces, createdAt: date, updatedAt: date })
 const envelope = shape({ schemaVersion: choice([1]), savedAt: date, data: shape({ activeSessionId: id, sessions: list(session, 500, 1), squads: list(squad, 200), formations: list(formation, 1000), brandKit: optional(brandKit) }) })
 const count: Record<MatchFormatId, number> = { '11-a-side': 11, '7-a-side': 7, '5-a-side': 5 }
 function unique(values: readonly string[], path: string): void { if (new Set(values).size !== values.length) fail(path, 'duplicate identifiers or values') }
@@ -230,9 +230,28 @@ function validateTeam(teamData: TeamSetup, format: MatchFormatId, project: Proje
 }
 
 /** Rejects the entire input without altering it; callers can offer the raw file for recovery. */
+/**
+ * Batch 1 briefly stored board classification fields on sessions. The product
+ * is now Open Play-only, so those retired keys are ignored before strict
+ * validation. Existing local, cloud and exported files therefore keep opening.
+ */
+function stripRetiredBoardClassification(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const clone = structuredClone(raw) as { data?: { sessions?: unknown } }
+  if (!Array.isArray(clone.data?.sessions)) return clone
+  for (const session of clone.data.sessions) {
+    if (!session || typeof session !== 'object' || Array.isArray(session)) continue
+    const record = session as Record<string, unknown>
+    delete record.boardCategory
+    delete record['set' + 'PieceType']
+  }
+  return clone
+}
+
 export function validateProject(raw: unknown): ProjectEnvelope {
-  envelope(raw, 'project')
-  const parsed = raw as ProjectEnvelope
+  const cleaned = stripRetiredBoardClassification(raw)
+  envelope(cleaned, 'project')
+  const parsed = cleaned as ProjectEnvelope
   const project = parsed.data
   unique(project.sessions.map((s) => s.id), 'sessions')
   unique(project.squads.map((s) => s.id), 'squads')

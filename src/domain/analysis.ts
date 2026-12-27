@@ -14,6 +14,9 @@ export type AnalysisMatchFormat = (typeof ANALYSIS_MATCH_FORMATS)[number]
 export const ANALYSIS_MODES = ['training-drill', 'match-tactic'] as const
 export type AnalysisMode = (typeof ANALYSIS_MODES)[number]
 export type AnalysisModeSelection = 'auto' | AnalysisMode
+/** Batch 2 analyst workflows. `standard` preserves the original full analysis. */
+export const ANALYST_MODES = ['standard', 'counter-tactic', 'transition-audit', 'drill-generator'] as const
+export type AnalystMode = (typeof ANALYST_MODES)[number]
 export const ANALYSIS_CATEGORIES = ['spatial-weakness', 'positioning', 'defensive-gap', 'pressing-structure', 'transition', 'set-up-suggestion'] as const
 export type AnalysisCategory = (typeof ANALYSIS_CATEGORIES)[number]
 export const ANALYSIS_SEVERITIES = ['info', 'low', 'medium', 'high'] as const
@@ -50,6 +53,8 @@ export interface AnalysisFinding {
 export interface AnalysisPayloadPlayer {
   /** Assigned squad player id, never invented. */
   id: string
+  /** Formation slot id used by Apply-to-Board actions (present on Batch 2 payloads). */
+  slotId?: string
   name: string
   number: number
   /** Coach-entered tactical role, falling back to the position label. */
@@ -118,6 +123,15 @@ export interface AnalysisSimulationSummary {
   frameDigest?: string
 }
 
+/** Compact Studio keyframes used by the Keyframe Transition Audit. */
+export interface AnalysisKeyframeSummary {
+  id: string
+  duration: number
+  hold?: number
+  players: Record<string, [number, number]>
+  ball: { x: number; y: number; attachedPlayerId?: string }
+}
+
 export interface AnalysisPayload {
   schemaVersion: typeof ANALYSIS_SCHEMA_VERSION
   /** Selected cloud workspace, checked against the signed-in role by the analysis server. */
@@ -143,6 +157,12 @@ export interface AnalysisPayload {
   equipmentSummary?: AnalysisEquipmentSummary
   /** Simulation sequence summary when frames are available. */
   simulationSummary?: AnalysisSimulationSummary
+  /** Studio keyframe poses, included for transitions between attack/defense states. */
+  keyframes?: AnalysisKeyframeSummary[]
+  /** Counter-Tactic, keyframe Transition Audit or Drill Generator workflow. */
+  analystMode?: AnalystMode
+  /** When true, the analyst also returns validated Apply-to-Board actions. */
+  includeBoardActions?: boolean
   runSummary?: unknown
 }
 

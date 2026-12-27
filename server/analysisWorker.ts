@@ -113,6 +113,9 @@ interface ClaimedJob {
   payload: Record<string, unknown>
   /** 0 means the server verified an admin for this job (never set by the client). */
   priority: number
+  userId: string | null
+  /** Set only by /api/analyze after reading the service-role entitlement row. */
+  quotaSource: 'pro' | 'pack' | null
 }
 
 function parseClaimedRow(value: unknown, fallbackId: string): ClaimedJob | null {
@@ -122,7 +125,9 @@ function parseClaimedRow(value: unknown, fallbackId: string): ClaimedJob | null 
   const payload = value.payload
   if (payload.language !== 'en' && payload.language !== 'ar') return null
   const priority = typeof value.priority === 'number' && Number.isFinite(value.priority) ? value.priority : 2
-  return { id, payload, priority }
+  const userId = typeof value.user_id === 'string' && value.user_id.trim() ? value.user_id.trim() : null
+  const quotaSource = value.quota_source === 'pro' || value.quota_source === 'pack' ? value.quota_source : null
+  return { id, payload, priority, userId, quotaSource }
 }
 
 interface ProviderHealthRecord {
@@ -250,6 +255,34 @@ export async function processNextAnalysisJob(
   const payload = job.payload as unknown as AnalysisPayload
   const messages: AnalysisMessage[] = buildTacticalAnalysisMessages(payload)
 
+  /**
+   * Consume the purchased Pack credit or one Pro monthly analysis exactly once,
+   * atomically in Postgres, only after the provider returned a validated
+   * structured result. Failed/timed-out providers never call this RPC.
+   */
+  const consumePaidQuota = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!job.quotaSource) return { ok: true }
+    if (!job.userId) return { ok: false, error: 'The paid analysis is missing its account reference.' }
+    let response: Response
+    try {
+      response = await fetcher(`${baseUrl}/rest/v1/rpc/tg_consume_analysis_entitlement`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ target_user: job.userId }),
+        cache: 'no-store',
+      })
+    } catch {
+      return { ok: false, error: 'Analysis quota could not be recorded. Please retry.' }
+    }
+    if (!response.ok) return { ok: false, error: 'Analysis quota could not be recorded. Please retry.' }
+    let body: unknown
+    try { body = await response.json() } catch { return { ok: false, error: 'Analysis quota could not be recorded. Please retry.' } }
+    if (!isRecord(body) || body.ok !== true) {
+      return { ok: false, error: 'You have no remaining analysis credits. Upgrade to Pro or get a 25-analysis Pack to continue.' }
+    }
+    return { ok: true }
+  }
+
   // 2. Load provider health (advisory; fail open if the table cannot be read).
   const health = new Map<string, ProviderHealthRecord>()
   try {
@@ -326,7 +359,9 @@ export async function processNextAnalysisJob(
     attempted += 1
     let output: TacticalAnalysisOutput
     try {
-      output = await requestProviderAnalysis(provider, messages, fetcher)
+      output = await requestProviderAnalysis(provider, messages, fetcher, {
+        ...(payload.analystMode ? { analystMode: payload.analystMode } : {}),
+      })
     } catch (error) {
       const secrets = [provider.apiKey, serviceKey, env.CRON_SECRET ?? '']
       const detail = sanitizeProviderError(error instanceof Error ? error.message : 'Provider request failed.', secrets)
@@ -338,6 +373,13 @@ export async function processNextAnalysisJob(
       continue
     }
     await recordHealth(provider.name, true)
+    const consumed = await consumePaidQuota()
+    if (!consumed.ok) {
+      const error = consumed.error ?? 'Analysis quota is exhausted.'
+      const failed = await updateQueueJob(fetcher, queueUrl, headers, jobId, { status: 'failed', error_message: error })
+      if (!failed.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${failed.status}.`)
+      return { processed: 1, job_id: jobId, status: 'failed', provider_used: provider.name, error }
+    }
     const updated = await updateQueueJob(fetcher, queueUrl, headers, jobId, {
       status: 'completed',
       result: output,
@@ -345,7 +387,7 @@ export async function processNextAnalysisJob(
       error_message: null,
     })
     if (!updated.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${updated.status}.`)
-    await finishGuestUsage(jobId, 'completed')
+    if (!job.quotaSource) await finishGuestUsage(jobId, 'completed')
     return { processed: 1, job_id: jobId, status: 'completed', provider_used: provider.name }
   }
 
