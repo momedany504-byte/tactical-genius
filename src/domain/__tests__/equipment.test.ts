@@ -64,6 +64,10 @@ describe('training equipment domain', () => {
     expect(validEquipmentItem(makeItem({ rotation: -1 }))).toBe(false)
     expect(validEquipmentItem(makeItem({ color: '#FFF' }))).toBe(false)
     expect(validEquipmentItem(makeItem({ color: 'red' }))).toBe(false)
+    // Extra balls may carry an active player attachment; other equipment may not.
+    expect(validEquipmentItem(makeItem({ type: 'extra-ball', label: 'Extra Balls', attachedPlayerId: 'player-1' }))).toBe(true)
+    expect(validEquipmentItem(makeItem({ type: 'extra-ball', label: 'Extra Balls', attachedPlayerId: '' }))).toBe(false)
+    expect(validEquipmentItem(makeItem({ type: 'cone', attachedPlayerId: 'player-1' }))).toBe(false)
   })
 
   it('validates lists, rejecting duplicates and lists beyond the workspace limit', () => {

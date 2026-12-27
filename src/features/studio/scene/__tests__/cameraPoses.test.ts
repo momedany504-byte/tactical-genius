@@ -9,18 +9,22 @@ import type { Vec3 } from '../cameraPoses'
 
 const FORMATS: readonly MatchFormatId[] = ['11-a-side', '7-a-side', '5-a-side']
 const ASPECTS = [1.78, 1.3, 0.8, 0.5]
+const FULL_PITCH_PRESETS: readonly CameraPresetId[] = ['broadcast', 'tactical', 'touchline', 'end-to-end']
+const HALF_PRESETS: readonly CameraPresetId[] = ['attacking-half', 'defending-half']
 
 describe('camera preset metadata', () => {
-  it('exposes the four presets with unique ids and labels', () => {
-    expect(CAMERA_PRESET_IDS).toEqual(['broadcast', 'tactical', 'touchline', 'end-to-end'])
-    expect(CAMERA_PRESETS).toHaveLength(4)
-    expect(new Set(CAMERA_PRESETS.map((preset) => preset.label)).size).toBe(4)
+  it('exposes the full-pitch and half-pitch presets with unique ids and labels', () => {
+    expect(CAMERA_PRESET_IDS).toEqual(['broadcast', 'tactical', 'touchline', 'end-to-end', 'attacking-half', 'defending-half'])
+    expect(CAMERA_PRESETS).toHaveLength(6)
+    expect(new Set(CAMERA_PRESETS.map((preset) => preset.label)).size).toBe(6)
     expect(CAMERA_PRESETS.every((preset) => preset.description.length > 10)).toBe(true)
+    expect(CAMERA_PRESETS.filter((preset) => preset.half === 'attacking').map((preset) => preset.id)).toEqual(['attacking-half'])
+    expect(CAMERA_PRESETS.filter((preset) => preset.half === 'defending').map((preset) => preset.id)).toEqual(['defending-half'])
   })
 })
 
 describe('camera pose framing', () => {
-  it.each(CAMERA_PRESET_IDS)('frames the whole apron for every format and aspect ratio (%s)', (preset) => {
+  it.each(FULL_PITCH_PRESETS)('frames the whole apron for every format and aspect ratio (%s)', (preset) => {
     for (const format of FORMATS) {
       const config = createPitchConfiguration(format)
       const runOff = PITCH_RUN_OFF[format]
@@ -73,14 +77,14 @@ describe('camera pose framing', () => {
   it('gives each preset a distinct direction', () => {
     const dimensions = { length: 105, width: 68 }
     const poses = Object.fromEntries(
-      CAMERA_PRESET_IDS.map((preset) => [preset, computeCameraPose(preset, dimensions, 3, 1.6)]),
+      FULL_PITCH_PRESETS.map((preset) => [preset, computeCameraPose(preset, dimensions, 3, 1.6)]),
     ) as Record<CameraPresetId, ReturnType<typeof computeCameraPose>>
     const unit = (preset: CameraPresetId) => {
       const pose = poses[preset]
       const length = Math.hypot(...pose.position)
       return pose.position.map((value) => value / length) as [number, number, number]
     }
-    const directions = CAMERA_PRESET_IDS.map(unit)
+    const directions = FULL_PITCH_PRESETS.map(unit)
     for (let i = 0; i < directions.length; i += 1) {
       for (let j = i + 1; j < directions.length; j += 1) {
         const a = directions[i]
@@ -133,5 +137,54 @@ describe('camera pose framing', () => {
     const wide = computeCameraPose('broadcast', { length: 105, width: 68 }, 3, 0)
     const capped = computeCameraPose('broadcast', { length: 105, width: 68 }, 3, 1.6)
     expect(wide).toEqual(capped)
+  })
+
+  it.each(HALF_PRESETS)('tightly frames only the requested half on desktop and portrait mobile (%s)', (preset) => {
+    for (const format of FORMATS) {
+      const config = createPitchConfiguration(format)
+      const runOff = PITCH_RUN_OFF[format]
+      for (const aspect of ASPECTS) {
+        const full = computeCameraPose('broadcast', config.dimensions, runOff, aspect)
+        const pose = computeCameraPose(preset, config.dimensions, runOff, aspect, {
+          height: config.markings.goal.height,
+        })
+        const attacking = preset === 'attacking-half'
+        const expectedTarget = (attacking ? 1 : -1) * config.dimensions.length / 4
+        expect(pose.target).toEqual([expectedTarget, 0, 0])
+        // Position stays on the same viewing ray from the new target.
+        expect(pose.position[0] - pose.target[0]).toBeCloseTo(0, 6)
+        // A half-pitch view is materially closer than the full broadcast view.
+        const reach = Math.hypot(pose.position[0] - pose.target[0], pose.position[1], pose.position[2])
+        expect(reach).toBeLessThan(Math.hypot(...full.position) * 0.8)
+
+        const halfLength = config.dimensions.length / 4 + runOff
+        const halfWidth = config.dimensions.width / 2 + runOff
+        for (const level of [0, config.markings.goal.height]) {
+          for (const signX of [-1, 1]) {
+            for (const signZ of [-1, 1]) {
+              const corner: Vec3 = [expectedTarget + signX * halfLength, level, signZ * halfWidth]
+              const projected = projectPointToNdc(corner, preset, pose, aspect)
+              expect(projected.depth).toBeGreaterThan(0)
+              expect(Math.abs(projected.x)).toBeLessThanOrEqual(0.951)
+              expect(Math.abs(projected.y)).toBeLessThanOrEqual(0.951)
+            }
+          }
+        }
+      }
+    }
+  })
+
+  it('flips the half-pitch target with the active team attacking direction', () => {
+    const dimensions = { length: 105, width: 68 }
+    const homeAttack = computeCameraPose('attacking-half', dimensions, 5, 1.6)
+    const awayAttack = computeCameraPose('attacking-half', dimensions, 5, 1.6, { attackingDirection: -1 })
+    expect(homeAttack.target[0]).toBeGreaterThan(0)
+    expect(awayAttack.target[0]).toBeLessThan(0)
+    expect(Math.abs(homeAttack.target[0] + awayAttack.target[0])).toBeLessThan(1e-9)
+    const homeDefend = computeCameraPose('defending-half', dimensions, 5, 1.6)
+    const awayDefend = computeCameraPose('defending-half', dimensions, 5, 1.6, { attackingDirection: -1 })
+    expect(homeDefend.target[0]).toBeLessThan(0)
+    expect(awayDefend.target[0]).toBeGreaterThan(0)
+    expect(awayDefend.target[0]).toBeCloseTo(homeAttack.target[0], 9)
   })
 })

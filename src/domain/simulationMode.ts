@@ -4,6 +4,7 @@ import type { BallSnapCandidate, BallState } from './ball'
 import type { NormalizedPoint, TeamSide } from './common'
 import type { MatchFormatId } from './format.types'
 import type { PitchDimensions } from './pitch'
+import type { TrainingEquipmentItem } from './equipment'
 
 export const SIMULATION_DEFAULT_FRAME_DURATION = 1.5
 export const SIMULATION_MIN_FRAME_DURATION = 0.5
@@ -21,6 +22,8 @@ export interface SimulationKeyframe {
   ball: { x: number; y: number; attachedPlayerId?: string }
   /** Equipment id → [x, y, rotationDegrees], omitted when no equipment was placed. */
   equipment?: Record<string, [number, number, number]>
+  /** Extra-ball equipment id → active player key it is snapped to in this keyframe. */
+  equipmentAttachments?: Record<string, string>
   /** Only hidden drawing ids are stored; an omitted list means every drawing is visible. */
   hiddenDrawings?: string[]
 }
@@ -33,6 +36,8 @@ export interface SimulationPose {
   players: Record<string, [number, number]>
   ball: { x: number; y: number; attachedPlayerId?: string }
   equipment: Record<string, [number, number, number]>
+  /** Extra-ball equipment id → active player key it is snapped to. */
+  equipmentAttachments?: Record<string, string>
   hiddenDrawings: string[]
 }
 
@@ -41,7 +46,7 @@ type TeamWorkspace = {
   pitch: { dimensions: PitchDimensions }
   home: { lineup: Array<{ id: string; label: string; playerId: string | null; x: number; y: number }> }
   away: { lineup: Array<{ id: string; label: string; playerId: string | null; x: number; y: number }> }
-  equipment?: Array<{ id: string; x: number; y: number; rotation: number }>
+  equipment?: Array<{ id: string; x: number; y: number; rotation: number; type?: string; attachedPlayerId?: string | null }>
   drawings?: Array<{ id: string }>
 }
 
@@ -96,6 +101,7 @@ export function captureSimulationFrame(
   const equipment = workspace.equipment?.length
     ? Object.fromEntries(workspace.equipment.map((item) => [item.id, [round2(item.x), round2(item.y), round2(item.rotation)] as [number, number, number]]))
     : undefined
+  const equipmentAttachments = activeExtraBallAttachments(workspace)
   const hidden = options.hiddenDrawings?.filter(Boolean) ?? []
   return {
     id: options.id,
@@ -103,8 +109,69 @@ export function captureSimulationFrame(
     players,
     ball: { x: round2(resolved.x), y: round2(resolved.y), ...(attached ? { attachedPlayerId: attached } : {}) },
     ...(equipment ? { equipment } : {}),
+    ...(equipmentAttachments ? { equipmentAttachments } : {}),
     ...(hidden.length ? { hiddenDrawings: [...new Set(hidden)] } : {}),
   }
+}
+
+/** Assigned player keys (player id, or slot id fallback) currently active in the workspace. */
+export function activeSimulationPlayerKeys(workspace: TeamWorkspace): Set<string> {
+  const keys = new Set<string>()
+  for (const side of ['home', 'away'] as const) {
+    for (const slot of workspace[side].lineup) {
+      if (slot.playerId) keys.add(simulationPlayerKey(slot))
+    }
+  }
+  return keys
+}
+
+/**
+ * Snapped extra-ball equipment for the workspace, restricted to balls that are
+ * bound to a player who is actually active (assigned) in the lineup.
+ */
+export function activeExtraBallAttachments(workspace: TeamWorkspace): Record<string, string> | undefined {
+  const active = activeSimulationPlayerKeys(workspace)
+  const entries = (workspace.equipment ?? []).flatMap((item) => (
+    item.type === 'extra-ball' && item.attachedPlayerId && active.has(item.attachedPlayerId)
+      ? [[item.id, item.attachedPlayerId] as const]
+      : []
+  ))
+  return entries.length ? Object.fromEntries(entries) : undefined
+}
+
+/**
+ * Keeps snapped extra balls at the attached active player's foot after lineup
+ * edits, and detaches balls whose player is no longer an active/assigned slot.
+ */
+export function syncWorkspaceExtraBallAttachments<
+  T extends {
+    pitch: { dimensions: PitchDimensions }
+    home: { lineup: Array<{ id: string; playerId: string | null; x: number; y: number }> }
+    away: { lineup: Array<{ id: string; playerId: string | null; x: number; y: number }> }
+    equipment?: TrainingEquipmentItem[]
+  },
+>(workspace: T): T {
+  const items = workspace.equipment
+  if (!items?.some((item) => item.type === 'extra-ball' && item.attachedPlayerId)) return workspace
+  let changed = false
+  const next = items.map((item) => {
+    if (item.type !== 'extra-ball' || !item.attachedPlayerId) return item
+    const attached = (['home', 'away'] as const).flatMap((side) =>
+      workspace[side].lineup.filter((slot) => slot.playerId).map((slot) => ({ side, slot })),
+    ).find(({ slot }) => simulationPlayerKey(slot) === item.attachedPlayerId)
+    if (!attached) {
+      changed = true
+      const { attachedPlayerId: _detached, ...free } = item
+      void _detached
+      return free
+    }
+    const point = formationPointToGlobal(attached.slot, attached.side)
+    const foot = attachedBallPoint(point, attached.side, workspace.pitch.dimensions)
+    if (item.x === foot.x && item.y === foot.y) return item
+    changed = true
+    return { ...item, x: foot.x, y: foot.y }
+  })
+  return changed ? { ...workspace, equipment: next } : workspace
 }
 
 export function clampFrameDuration(duration: number): number {
@@ -129,10 +196,14 @@ export function timelineDurationSeconds(frames: readonly Pick<SimulationKeyframe
 /** Returns a frame pose with the ball resolved to the attached player's live foot position. */
 export function poseFromKeyframe(frame: SimulationKeyframe, workspace: TeamWorkspace, dimensions: PitchDimensions): SimulationPose {
   const resolved = resolveKeyframeBall(frame, workspace, dimensions)
+  const equipmentAttachments = frame.equipmentAttachments
+    ? Object.fromEntries(Object.entries(frame.equipmentAttachments).filter(([, playerKey]) => Boolean(frame.players[playerKey])))
+    : undefined
   return {
     players: frame.players,
     ball: { x: resolved.x, y: resolved.y, ...(frame.ball.attachedPlayerId ? { attachedPlayerId: frame.ball.attachedPlayerId } : {}) },
     equipment: frame.equipment ?? {},
+    ...(equipmentAttachments && Object.keys(equipmentAttachments).length ? { equipmentAttachments } : {}),
     hiddenDrawings: frame.hiddenDrawings ?? [],
   }
 }
@@ -191,6 +262,9 @@ export function interpolatePoses(from: SimulationPose, to: SimulationPose, linea
       y: from.ball.y + (to.ball.y - from.ball.y) * t,
     },
     equipment,
+    ...(from.equipmentAttachments || to.equipmentAttachments
+      ? { equipmentAttachments: t < 0.5 ? from.equipmentAttachments ?? {} : to.equipmentAttachments ?? {} }
+      : {}),
     hiddenDrawings: t < 0.5 ? from.hiddenDrawings : to.hiddenDrawings,
   }
 }

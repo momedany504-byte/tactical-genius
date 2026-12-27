@@ -7,6 +7,7 @@ import {
   worldToMeter,
 } from '@/domain'
 import type {
+  LineupSlot,
   MatchFormatId,
   NormalizedPoint,
   PitchDimensions,
@@ -135,4 +136,23 @@ export function tokenAccentForFormat(format: MatchFormatId): string {
   if (format === '5-a-side') return '#e8c468'
   if (format === '7-a-side') return '#bfe8cf'
   return '#f3f8f4'
+}
+
+/**
+ * Lineup slots that may render a player token during simulation playback.
+ * Only slots with an assigned player AND a position in the supplied frame are
+ * included — empty slots and default formation positions never fall back in.
+ * Without simulation positions this returns every assigned slot for editing.
+ */
+export function visibleTokenSlotIds(
+  side: TeamSide,
+  lineup: readonly Pick<LineupSlot, 'id' | 'playerId'>[],
+  simulationPositions?: Readonly<Record<string, { x: number; y: number }>>,
+): Set<string> {
+  return new Set(
+    lineup
+      .filter((slot) => Boolean(slot.playerId))
+      .filter((slot) => !simulationPositions || Boolean(simulationPositions[`${side}:${slot.id}`]))
+      .map((slot) => slot.id),
+  )
 }

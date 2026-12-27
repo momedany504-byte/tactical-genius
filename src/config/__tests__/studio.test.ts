@@ -12,14 +12,16 @@ import {
 } from '../studio'
 
 describe('studio configuration', () => {
-  it('exposes four camera presets with the default included', () => {
-    expect(CAMERA_PRESET_IDS).toHaveLength(4)
+  it('exposes the full-pitch and half-pitch camera presets with the default included', () => {
+    expect(CAMERA_PRESET_IDS).toHaveLength(6)
     expect(CAMERA_PRESETS.map((preset) => preset.id)).toEqual([...CAMERA_PRESET_IDS])
     expect(isCameraPresetId(DEFAULT_CAMERA_PRESET)).toBe(true)
     expect(isCameraPresetId('tactical')).toBe(true)
     expect(isCameraPresetId('drone')).toBe(false)
     expect(isCameraPresetId(null)).toBe(false)
     expect(getCameraPreset('touchline').label).toBe('Low touchline')
+    expect(getCameraPreset('attacking-half').half).toBe('attacking')
+    expect(getCameraPreset('defending-half').half).toBe('defending')
   })
 
   it('throws for an unknown camera preset id', () => {

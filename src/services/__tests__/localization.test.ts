@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EQUIPMENT_CATEGORIES, EQUIPMENT_ITEM_INFO, EQUIPMENT_TYPES } from '@/domain/equipment'
+import { CAMERA_PRESETS } from '@/config/studio'
 import { translate } from '../localization'
 
 const ARABIC = /[\u0600-\u06FF]/
@@ -12,6 +13,15 @@ function expectArabic(key: string): void {
 }
 
 describe('localization for Training Equipment and the Tactical Operations Room', () => {
+  it('localizes every camera preset label and tooltip, including the half-pitch views', () => {
+    for (const preset of CAMERA_PRESETS) {
+      expectArabic(preset.label)
+      expectArabic(preset.description)
+    }
+    expect(translate('Attacking half', 'ar')).toBe('نصف الملعب الهجومي')
+    expect(translate('Defending half', 'ar')).toBe('نصف الملعب الدفاعي')
+  })
+
   it('localizes every equipment category, item, inspector and error string', () => {
     const keys = [
       'Training Equipment', 'Drag any item onto the pitch, or tap it to place it in the middle.',

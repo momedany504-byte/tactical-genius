@@ -8,6 +8,10 @@ import type { PitchDimensions } from '@/domain'
  * the camera. The distance is solved so that the run-off rectangle fits the
  * perspective frustum at any aspect ratio, which keeps all three formats fully
  * framed on desktop, tablet and portrait mobile viewports.
+ *
+ * Half-pitch presets move the target to the centre of the active team's
+ * attacking or defending half and frame only that half (plus run-off), so the
+ * same solver produces a clean, tighter view on every viewport.
  */
 
 export type Vec3 = readonly [number, number, number]
@@ -23,6 +27,11 @@ export interface CameraPoseOptions {
   padding?: number
   /** Tallest pitch-side object (goal height) kept inside the frame. */
   height?: number
+  /**
+   * Pitch-length direction the active team attacks: `1` is left → right (home,
+   * the default), `-1` is right → left (away). Only used by half-pitch presets.
+   */
+  attackingDirection?: 1 | -1
 }
 
 export interface CameraBasis {
@@ -36,6 +45,8 @@ interface PresetFrame {
   direction: Vec3
   /** Top-down presets rotate the camera roll so the pitch length stays horizontal. */
   topDown: boolean
+  /** Half-pitch presets frame half of the length, centred on this end. */
+  half?: 'attacking' | 'defending'
 }
 
 export const CAMERA_FOV_DEG = 40
@@ -47,6 +58,8 @@ const PRESET_FRAMES: Record<CameraPresetId, PresetFrame> = {
   tactical: { direction: [0, 1, 0.12], topDown: true },
   touchline: { direction: [0, 0.16, 0.987], topDown: false },
   'end-to-end': { direction: [-0.94, 0.33, 0.08], topDown: false },
+  'attacking-half': { direction: [0, 0.4, 0.916], topDown: false, half: 'attacking' },
+  'defending-half': { direction: [0, 0.4, 0.916], topDown: false, half: 'defending' },
 }
 
 function normalize(vector: Vec3): Vec3 {
@@ -104,7 +117,15 @@ export function computeCameraPose(
   const tanVertical = Math.tan((fovDeg * Math.PI) / 360)
   const tanHorizontal = tanVertical * clampedAspect
 
-  const halfX = dimensions.length / 2 + runOff
+  const halfDirection = frame.half
+    ? frame.half === 'attacking'
+      ? (options.attackingDirection ?? 1)
+      : -(options.attackingDirection ?? 1)
+    : 0
+  // The full-pitch target is the scene origin; half-pitch targets sit at the
+  // centre of the requested half (+length/4 attacking, −length/4 defending).
+  const targetX = halfDirection * (dimensions.length / 4)
+  const halfX = frame.half ? dimensions.length / 4 + runOff : dimensions.length / 2 + runOff
   const halfZ = dimensions.width / 2 + runOff
 
   let distance = 2
@@ -112,10 +133,11 @@ export function computeCameraPose(
   for (const level of levels) {
     for (const signX of [-1, 1]) {
       for (const signZ of [-1, 1]) {
-        const point: Vec3 = [signX * halfX, level, signZ * halfZ]
-        const horizontal = Math.abs(dot(point, right))
-        const vertical = Math.abs(dot(point, up))
-        const depthOffset = dot(point, forward)
+        const point: Vec3 = [targetX + signX * halfX, level, signZ * halfZ]
+        const relative: Vec3 = [point[0] - targetX, point[1], point[2]]
+        const horizontal = Math.abs(dot(relative, right))
+        const vertical = Math.abs(dot(relative, up))
+        const depthOffset = dot(relative, forward)
         const neededForX = (horizontal * padding) / tanHorizontal - depthOffset
         const neededForY = (vertical * padding) / tanVertical - depthOffset
         distance = Math.max(distance, neededForX, neededForY)
@@ -130,8 +152,12 @@ export function computeCameraPose(
   }
 
   return {
-    position: [direction[0] * distance, direction[1] * distance, direction[2] * distance],
-    target: [0, 0, 0],
+    position: [
+      targetX + direction[0] * distance,
+      direction[1] * distance,
+      direction[2] * distance,
+    ],
+    target: [targetX, 0, 0],
   }
 }
 

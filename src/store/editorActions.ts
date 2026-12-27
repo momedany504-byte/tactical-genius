@@ -14,7 +14,7 @@ import type { DrawingInput, EditorTool } from '@/domain/drawing'
 import { createId, nowIso } from '@/lib/id'
 import { replaceActiveWorkspace } from './studioState'
 import type { StudioState } from './studioState'
-import { isSimulationEditing, moveSimulationEquipment, rotateSimulationEquipment, setBallWithSnap } from './simulationState'
+import { isSimulationEditing, moveSimulationEquipment, playerCandidatesForBase, rotateSimulationEquipment, setBallWithSnap, snapExtraBallDrag } from './simulationState'
 
 export interface EditorActions {
   setEditorTool: (tool: EditorTool) => void
@@ -131,13 +131,45 @@ export function createEditorActions(set: SetState, get: () => StudioState): Omit
     },
     moveEquipment: (id, point) => {
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false
-      if (isSimulationEditing(get())) {
-        const next = moveSimulationEquipment(get(), id, point)
-        if (next === get()) return false
+      const state = get()
+      if (isSimulationEditing(state)) {
+        const next = moveSimulationEquipment(state, id, point)
+        if (next === state) return false
         set(next)
         return true
       }
       const target = clampToPitch(point)
+      const workspace = getActiveWorkspace(state.session)
+      const existing = (workspace.equipment ?? []).find((item) => item.id === id)
+      if (!existing) return false
+      if (existing.type === 'extra-ball') {
+        const snap = snapExtraBallDrag(
+          state,
+          target,
+          existing.attachedPlayerId,
+          playerCandidatesForBase(workspace),
+          workspace.format,
+          workspace.pitch.dimensions,
+        )
+        let changed = false
+        equipment((items) => {
+          const current = items.find((item) => item.id === id)
+          if (!current) return items
+          const next: TrainingEquipmentItem = { ...current, x: snap.x, y: snap.y }
+          if (snap.attachedPlayerId) next.attachedPlayerId = snap.attachedPlayerId
+          else delete next.attachedPlayerId
+          if (current.x === next.x && current.y === next.y && (current.attachedPlayerId ?? undefined) === (next.attachedPlayerId ?? undefined)) return items
+          changed = true
+          return items.map((item) => item.id === id ? next : item)
+        })
+        // The snap ring/suppression state is transient and never enters undo history.
+        set({
+          equipmentSnapTargetId: snap.snapTargetId,
+          equipmentSnapSuppressedIds: snap.suppressedIds,
+          equipmentSnapAnchorDistanceMeters: snap.anchorDistanceMeters,
+        })
+        return changed
+      }
       let changed = false
       equipment((items) => {
         const index = items.findIndex((item) => item.id === id)

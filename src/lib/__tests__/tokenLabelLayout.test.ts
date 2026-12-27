@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { CAMERA_PRESET_IDS } from '@/config/studio'
 import type { CameraPresetId } from '@/config/studio'
 import { MATCH_FORMAT_IDS, createPitchConfiguration } from '@/domain'
 import type { MatchFormatId } from '@/domain'
@@ -19,7 +18,8 @@ const VIEWPORT = { width: 1280, height: 800 }
 const ASPECT = VIEWPORT.width / VIEWPORT.height
 const CHIP = { width: 92, height: 13 }
 const TOKEN = { height: 2.05, radius: 0.45 }
-const PRESETS: readonly CameraPresetId[] = CAMERA_PRESET_IDS
+// Full-pitch presets only: these cases sample points around the centre of the pitch.
+const PRESETS: readonly CameraPresetId[] = ['broadcast', 'tactical', 'touchline', 'end-to-end']
 
 function projectorFor(format: MatchFormatId, preset: CameraPresetId, zoom = 1): TokenLabelProjector {
   const dimensions = createPitchConfiguration(format).dimensions

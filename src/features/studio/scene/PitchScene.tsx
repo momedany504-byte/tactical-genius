@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useThree } from '@react-three/fiber'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type { CameraPresetId } from '@/config/studio'
-import { buildPitchPlan } from '@/domain'
+import { buildPitchPlan, formationPointToGlobal, simulationPlayerKey } from '@/domain'
 import type {
   BallState,
   EntityId,
@@ -34,6 +34,7 @@ import { getScenePalette } from './scenePalette'
 import type { CameraTelemetry } from './sceneTelemetry'
 import type { SimulationFrame } from '@/domain/simulation'
 import type { SceneRenderBudget } from './renderBudget'
+import { useStudioStore } from '@/store'
 
 interface SceneLightsProps {
   format: MatchFormatId
@@ -142,6 +143,7 @@ export function PitchScene({
   const plan = useMemo(() => buildPitchPlan(format, pitch), [format, pitch])
   const gl = useThree((state) => state.gl)
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
+  const equipmentSnapTargetId = useStudioStore((state) => state.equipmentSnapTargetId)
   const footballTextures = useMemo(
     () => createFootballTextureSet({ anisotropy: renderBudget.textureAnisotropy }),
     [renderBudget.textureAnisotropy],
@@ -170,6 +172,19 @@ export function PitchScene({
     locked,
   }
   const simulationBallPosition = simulationFrame?.ball ?? (ballPreview ? { x: ballPreview.x * plan.dimensions.length, y: ballPreview.y * plan.dimensions.width } : null)
+  let equipmentSnapWorld: { x: number; z: number } | null = null
+  if (equipmentSnapTargetId && !simulationFrame) {
+    for (const [side, team] of [['home', homeTeam], ['away', awayTeam]] as const) {
+      const slot = team.lineup.find((entry) => entry.playerId && simulationPlayerKey(entry) === equipmentSnapTargetId)
+      if (!slot) continue
+      const point = formationPointToGlobal(slot, side)
+      equipmentSnapWorld = {
+        x: (point.x - 0.5) * plan.dimensions.length,
+        z: (point.y - 0.5) * plan.dimensions.width,
+      }
+      break
+    }
+  }
 
   return (
     <>
@@ -192,6 +207,12 @@ export function PitchScene({
       <PlayerTokens {...tokenProps} side="away" team={awayTeam} squad={awaySquad} />
       {simulationBallPosition ? <SimulationBall position={simulationBallPosition} length={plan.dimensions.length} width={plan.dimensions.width} shadows={renderBudget.shadows} format={format} ballScale={ballScale} textures={footballTextures} /> : null}
       {ball ? <BallLayer format={format} dimensions={plan.dimensions} ball={ball} homeTeam={homeTeam} awayTeam={awayTeam} controlsRef={controlsRef} locked={locked} ballScale={ballScale} textures={footballTextures} /> : null}
+      {equipmentSnapWorld ? (
+        <mesh position={[equipmentSnapWorld.x, 0.06, equipmentSnapWorld.z]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={6}>
+          <ringGeometry args={[1.15, 1.48, 44]} />
+          <meshBasicMaterial color="#F2D37A" transparent opacity={0.92} depthWrite={false} toneMapped={false} />
+        </mesh>
+      ) : null}
       <CameraRig
         preset={preset}
         resetNonce={resetNonce}

@@ -18,6 +18,7 @@ import type {
 } from '@/domain'
 import { cn } from '@/lib/cn'
 import type { SimulationFrame } from '@/domain/simulation'
+import { useLanguage } from '@/services/localization'
 
 const StudioCanvas = lazy(() => import('./scene/StudioCanvas'))
 
@@ -93,6 +94,7 @@ export function StudioViewport({
   drawingsInteractive,
 }: StudioViewportProps) {
   const info = MATCH_FORMATS[format]
+  const { t } = useLanguage()
 
   return (
     <section dir="ltr" aria-labelledby="studio-viewport-heading" className="tg-rise tg-rise-2 min-w-0">
@@ -152,7 +154,7 @@ export function StudioViewport({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/80 px-3.5 py-2.5">
-          <div role="group" aria-label="Camera presets" className="flex flex-wrap items-center gap-1">
+          <div role="group" aria-label={t('Camera presets')} className="flex flex-wrap items-center gap-1">
             {CAMERA_PRESETS.map((option) => {
               const active = option.id === preset
               return (
@@ -161,16 +163,16 @@ export function StudioViewport({
                   type="button"
                   aria-pressed={active}
                   data-camera-preset={option.id}
-                  title={option.description}
+                  title={t(option.description)}
                   onClick={() => onSelectPreset(option.id)}
                   className={cn(
-                    'inline-flex h-8 items-center rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors duration-200',
+                    'inline-flex h-8 items-center whitespace-nowrap rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors duration-200',
                     active
                       ? 'bg-turf-400/10 text-turf-100 shadow-[inset_0_0_0_1px_rgba(63,200,132,0.28)]'
                       : 'text-ink-muted hover:bg-white/[0.04] hover:text-ink',
                   )}
                 >
-                  {option.label}
+                  {t(option.label)}
                 </button>
               )
             })}
@@ -182,7 +184,7 @@ export function StudioViewport({
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface/60 px-2.5 text-[11.5px] font-semibold text-ink-muted transition-colors duration-200 hover:border-line-strong hover:text-ink"
           >
             <RotateCcw className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
-            Reset view
+            {t('Reset view')}
           </button>
         </div>
       </div>

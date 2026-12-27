@@ -39,6 +39,7 @@ export function useEquipmentDrag({ controlsRef, dimensions, onMove }: UseEquipme
   const startDrag = useCallback((equipmentId: EntityId, native: PointerEvent) => {
     cleanupRef.current?.()
     const store = useStudioStore.getState()
+    store.clearEquipmentSnapTarget()
     store.beginEditGroup()
     store.selectEquipment(equipmentId)
     const controls = controlsRef.current
@@ -114,6 +115,7 @@ export function useEquipmentDrag({ controlsRef, dimensions, onMove }: UseEquipme
       try { dom.releasePointerCapture(native.pointerId) } catch { /* Capture may already be released. */ }
       if (cancelled) useStudioStore.getState().cancelEditGroup()
       else useStudioStore.getState().endEditGroup()
+      useStudioStore.getState().clearEquipmentSnapTarget()
       if (controls) controls.enabled = useStudioStore.getState().editorTool === 'select'
       draggingRef.current = false
       cleanupRef.current = null
@@ -132,6 +134,7 @@ export function useEquipmentDrag({ controlsRef, dimensions, onMove }: UseEquipme
       window.removeEventListener('blur', handleBlur)
       window.removeEventListener('keydown', handleKey, true)
       useStudioStore.getState().cancelEditGroup()
+      useStudioStore.getState().clearEquipmentSnapTarget()
       try { if (dom.hasPointerCapture(native.pointerId)) dom.releasePointerCapture(native.pointerId) } catch { /* ignore */ }
       if (controls) controls.enabled = useStudioStore.getState().editorTool === 'select'
       draggingRef.current = false

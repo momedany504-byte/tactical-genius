@@ -8,6 +8,7 @@ import {
   getActiveWorkspace,
   validatePitchConfiguration,
   syncWorkspaceBallPosition,
+  syncWorkspaceExtraBallAttachments,
 } from '@/domain'
 import type {
   EntityId,
@@ -79,6 +80,12 @@ export interface StudioState {
   ballSnapSuppressedIds: EntityId[]
   /** Pointer-to-foot distance captured when the current ball attachment was created. */
   ballSnapAnchorDistanceMeters: number | null
+  /** Player highlighted while dragging an extra ball near them. */
+  equipmentSnapTargetId: EntityId | null
+  /** Players an extra ball detached from during its current drag gesture. */
+  equipmentSnapSuppressedIds: EntityId[]
+  /** Pointer-to-foot distance captured when the current extra-ball attachment was created. */
+  equipmentSnapAnchorDistanceMeters: number | null
   /** Simulation Mode timeline (keyframes live on the workspace; these are transient UI flags). */
   simulationMode: boolean
   simulationPlaying: boolean
@@ -171,6 +178,9 @@ export function createInitialStudioState(options: InitialStudioOptions = {}): St
     ballSnapTargetId: null,
     ballSnapSuppressedIds: [],
     ballSnapAnchorDistanceMeters: null,
+    equipmentSnapTargetId: null,
+    equipmentSnapSuppressedIds: [],
+    equipmentSnapAnchorDistanceMeters: null,
     simulationMode: false,
     simulationPlaying: false,
     simulationFrameIndex: 0,
@@ -185,7 +195,7 @@ export function replaceActiveWorkspace(
   workspace: SessionWorkspace,
   now: ISODateString = nowIso(),
 ): StudioState {
-  const syncedWorkspace = syncWorkspaceBallPosition(workspace)
+  const syncedWorkspace = syncWorkspaceExtraBallAttachments(syncWorkspaceBallPosition(workspace))
   return {
     ...state,
     session: {

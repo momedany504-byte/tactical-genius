@@ -1,4 +1,4 @@
-import { poseAtTimelineTime, simulationPlayerKey, timelineDurationSeconds } from '@/domain'
+import { attachedBallPoint, poseAtTimelineTime, simulationPlayerKey, timelineDurationSeconds } from '@/domain'
 import type { NormalizedPoint, SessionWorkspace, SimulationKeyframe, SimulationPose, TeamSide, TrainingEquipmentItem } from '@/domain'
 import { SIMULATION_ENGINE_VERSION } from '@/domain/simulation'
 import type {
@@ -80,6 +80,20 @@ function frameFromPose(
   })
   const ball = { x: pose.ball.x * length, y: pose.ball.y * width }
 
+  const equipment: Record<string, [number, number, number]> = { ...pose.equipment }
+  if (pose.equipmentAttachments) {
+    for (const [equipmentId, playerKey] of Object.entries(pose.equipmentAttachments)) {
+      const participant = participants.find((entry) => entry.key === playerKey)
+      const playerPosition = participant ? pose.players[participant.key] : undefined
+      if (!participant || !playerPosition) continue
+      const foot = attachedBallPoint({ x: playerPosition[0], y: playerPosition[1] }, participant.side, scenario.workspace.pitch.dimensions)
+      const rotation = equipment[equipmentId]?.[2]
+        ?? scenario.workspace.equipment?.find((item) => item.id === equipmentId)?.rotation
+        ?? 0
+      equipment[equipmentId] = [foot.x, foot.y, rotation]
+    }
+  }
+
   let nearest: FrameParticipant | null = null
   let nearestDistance = Number.POSITIVE_INFINITY
   for (const entry of participants) {
@@ -101,7 +115,7 @@ function frameFromPose(
     carrierId: nearest?.participantId ?? null,
     players,
     hiddenDrawings: [...pose.hiddenDrawings],
-    equipment: { ...pose.equipment },
+    equipment,
   }
 }
 
@@ -163,14 +177,47 @@ export function runFromStudioKeyframes(scenario: SimulationScenario): Simulation
   }
 }
 
-/** Applies the keyframe's saved equipment poses to the scenario's equipment snapshot. */
+/** Frame player positions (metres) re-keyed by the active simulation player key (assigned player id). */
+function framePlayerPositionsByKey(
+  workspace: SessionWorkspace,
+  frame: SimulationFrame,
+): Map<string, { x: number; y: number; side: TeamSide }> {
+  const { length, width } = workspace.pitch.dimensions
+  const byParticipant = new Map(frame.players.map((player) => [player.id, player]))
+  const positions = new Map<string, { x: number; y: number; side: TeamSide }>()
+  for (const side of ['home', 'away'] as const) {
+    for (const slot of workspace[side].lineup) {
+      if (!slot.playerId) continue
+      const pose = byParticipant.get(`${side}:${slot.id}`)
+      if (!pose) continue
+      positions.set(simulationPlayerKey(slot), { x: pose.x / length, y: pose.y / width, side })
+    }
+  }
+  return positions
+}
+
+/**
+ * Applies the keyframe's saved equipment poses to the scenario's equipment
+ * snapshot. Extra balls snapped to an active player follow that player's frame
+ * position for both Studio-keyframe and rule-engine playback; unassigned
+ * players are never used as attachment targets.
+ */
 export function equipmentItemsForFrame(
   workspace: SessionWorkspace,
   frame: SimulationFrame | null | undefined,
 ): TrainingEquipmentItem[] | undefined {
-  if (!frame?.equipment || !workspace.equipment?.length) return undefined
+  if (!workspace.equipment?.length) return undefined
+  if (!frame?.equipment && !workspace.equipment.some((item) => item.type === 'extra-ball' && item.attachedPlayerId)) return undefined
+  const playerPositions = frame ? framePlayerPositionsByKey(workspace, frame) : null
+  const frameEquipment = frame?.equipment
+  const dimensions = workspace.pitch.dimensions
   return workspace.equipment.map((item) => {
-    const pose = frame.equipment?.[item.id]
-    return pose ? { ...item, x: pose[0], y: pose[1], rotation: pose[2] } : item
+    const pose = frameEquipment?.[item.id]
+    const placed = pose ? { ...item, x: pose[0], y: pose[1], rotation: pose[2] } : item
+    if (placed.type !== 'extra-ball' || !placed.attachedPlayerId) return placed
+    const attached = playerPositions?.get(placed.attachedPlayerId)
+    if (!attached) return placed
+    const foot = attachedBallPoint({ x: attached.x, y: attached.y }, attached.side, dimensions)
+    return { ...placed, x: foot.x, y: foot.y }
   })
 }

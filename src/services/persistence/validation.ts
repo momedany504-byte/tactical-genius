@@ -75,6 +75,7 @@ const drawing: Validator = (value, path) => {
 const equipmentItem = shape({
   id, type: choice(EQUIPMENT_TYPES), label: text(MAX_EQUIPMENT_LABEL, 1),
   x: number(0, 1), y: number(0, 1), rotation: number(0, 360), color: colour,
+  attachedPlayerId: optional(nullable(id)),
 })
 const equipment = optional(list(equipmentItem, MAX_EQUIPMENT))
 const ballState = optional(shape({ x: number(0, 1), y: number(0, 1), attachedPlayerId: optional(nullable(id)) }))
@@ -98,10 +99,19 @@ const keyframeEquipment: Validator = (value, path) => {
     tuple(3, [number(0, 1), number(0, 1), number(0, 360)])(pose, `${path}.${key}`)
   }
 }
+const keyframeEquipmentAttachments: Validator = (value, path) => {
+  const entries = Object.entries(object(value, path))
+  if (entries.length > MAX_EQUIPMENT) fail(path, 'expected a bounded equipment attachment map')
+  for (const [key, playerKey] of entries) {
+    id(key, `${path}.${key}`)
+    id(playerKey, `${path}.${key}`)
+  }
+}
 const keyframe = shape({
   id, duration: number(0.5, 5), players: keyframePlayers,
   ball: shape({ x: number(0, 1), y: number(0, 1), attachedPlayerId: optional(nullable(id)) }),
   equipment: optional(keyframeEquipment),
+  equipmentAttachments: optional(keyframeEquipmentAttachments),
   hiddenDrawings: optional(list(id, 200)),
 })
 const simulationTimeline = optional(shape({ frames: list(keyframe, 60) }))

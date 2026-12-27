@@ -29,6 +29,7 @@ import {
   lineupPointToWorld,
   resolveTokenKit,
   tokenAccentForFormat,
+  visibleTokenSlotIds,
 } from './playerTokens3d'
 import { useTokenDrag } from './useTokenDrag'
 import { useStudioStore } from '@/store'
@@ -179,13 +180,17 @@ export function PlayerTokens({
     setHoveredSlotId((current) => (current === slotId ? null : current))
 
   const compactLabels = format === '11-a-side'
+  // Playback renders only players present in the simulation frame; editing
+  // shows every assigned token plus dashed markers for empty slots.
+  const playbackSlots = simulationPositions ? visibleTokenSlotIds(side, team.lineup, simulationPositions) : null
 
   return (
     <group>
       {team.lineup.map((slot) => {
+        if (playbackSlots && !playbackSlots.has(slot.id)) return null
         const player = slot.playerId ? (playerById.get(slot.playerId) ?? null) : null
+        const simulationPosition = simulationPositions?.[`${side}:${slot.id}`]
         if (!player) {
-          if (simulationPositions) return null
           const world = lineupPointToWorld(slot, side, dimensions)
           return (
             <group key={slot.id}>
@@ -225,7 +230,7 @@ export function PlayerTokens({
             onPointerDown={handlePointerDown}
             onHoverStart={handleHoverStart}
               onHoverEnd={handleHoverEnd}
-              simulationPosition={simulationPositions?.[`${side}:${slot.id}`]}
+              simulationPosition={simulationPosition}
           />
         )
       })}

@@ -47,7 +47,8 @@ function prefersReducedMotion(): boolean {
 /**
  * Perspective camera controller: constrained OrbitControls (rotate, zoom, pan,
  * touch) plus smooth ease-out animation between the Broadcast, Tactical, Low
- * touchline and End-to-end presets. User interaction cancels any running
+ * touchline, End-to-end and half-pitch presets. Half-pitch views follow the
+ * active team's attacking direction. User interaction cancels any running
  * animation; container resizes refit the framing while the view is untouched.
  */
 export function CameraRig({
@@ -61,6 +62,8 @@ export function CameraRig({
 }: CameraRigProps) {
   const camera = useThree((state) => state.camera)
   const drawing = useStudioStore((state) => state.editorTool !== 'select')
+  const activeTeamSide = useStudioStore((state) => state.activeTeamSide)
+  const attackingDirection: 1 | -1 = activeTeamSide === 'away' ? -1 : 1
   const aspect = useThree((state) => state.size.width / Math.max(1, state.size.height))
 
   const animationRef = useRef<PoseAnimation | null>(null)
@@ -69,10 +72,10 @@ export function CameraRig({
   const lastReportRef = useRef(0)
   const lastAspectRef = useRef(aspect)
 
-  const latest = useRef({ preset, dimensions, runOff, goalHeight, aspect, onCameraChange })
+  const latest = useRef({ preset, dimensions, runOff, goalHeight, aspect, attackingDirection, onCameraChange })
   useEffect(() => {
-    latest.current = { preset, dimensions, runOff, goalHeight, aspect, onCameraChange }
-  }, [preset, dimensions, runOff, goalHeight, aspect, onCameraChange])
+    latest.current = { preset, dimensions, runOff, goalHeight, aspect, attackingDirection, onCameraChange }
+  }, [preset, dimensions, runOff, goalHeight, aspect, attackingDirection, onCameraChange])
 
   const report = (force: boolean) => {
     const controls = controlsRef.current
@@ -98,6 +101,7 @@ export function CameraRig({
     const current = latest.current
     const pose = computeCameraPose(current.preset, current.dimensions, current.runOff, current.aspect, {
       height: current.goalHeight,
+      attackingDirection: current.attackingDirection,
     })
     const toPosition = new Vector3(pose.position[0], pose.position[1], pose.position[2])
     const toTarget = new Vector3(pose.target[0], pose.target[1], pose.target[2])
@@ -131,7 +135,7 @@ export function CameraRig({
     if (!controlsRef.current) return
     applyPose(appliedRef.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pose inputs are listed individually
-  }, [preset, resetNonce, dimensions.length, dimensions.width, runOff, goalHeight])
+  }, [preset, resetNonce, dimensions.length, dimensions.width, runOff, goalHeight, attackingDirection])
 
   // Keep the pitch framed when the viewport aspect changes, unless the user has moved the camera.
   useEffect(() => {

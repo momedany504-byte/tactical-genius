@@ -3,7 +3,14 @@ import type { MatchFormatId } from '@/domain'
 
 /** Static studio configuration shared by the store, 3D camera rig and UI controls. */
 
-export const CAMERA_PRESET_IDS = ['broadcast', 'tactical', 'touchline', 'end-to-end'] as const
+export const CAMERA_PRESET_IDS = [
+  'broadcast',
+  'tactical',
+  'touchline',
+  'end-to-end',
+  'attacking-half',
+  'defending-half',
+] as const
 
 export type CameraPresetId = (typeof CAMERA_PRESET_IDS)[number]
 
@@ -11,6 +18,8 @@ export interface CameraPresetDefinition {
   id: CameraPresetId
   label: string
   description: string
+  /** Half-pitch presets frame the active team's attacking or defending end. */
+  half?: 'attacking' | 'defending'
 }
 
 export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
@@ -33,6 +42,18 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     id: 'end-to-end',
     label: 'End-to-end',
     description: 'Behind the left goal, looking the full length.',
+  },
+  {
+    id: 'attacking-half',
+    label: 'Attacking half',
+    description: 'Tight view of the active team’s attacking half for small-sided and shooting drills.',
+    half: 'attacking',
+  },
+  {
+    id: 'defending-half',
+    label: 'Defending half',
+    description: 'Tight view of the active team’s defending half for build-up and pressing drills.',
+    half: 'defending',
   },
 ]
 

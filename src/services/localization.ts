@@ -771,4 +771,14 @@ Object.assign(messages, {
   'A new version is ready to load.': 'إصدار جديد جاهز للتحميل.',
   'Refresh': 'تحديث',
   'Dismiss': 'إغلاق',
+
+  // Half-pitch camera presets.
+  'Attacking half': 'نصف الملعب الهجومي',
+  'Defending half': 'نصف الملعب الدفاعي',
+  'Tight view of the active team’s attacking half for small-sided and shooting drills.': 'عرض قريب لنصف الملعب الهجومي للفريق النشط لتدريبات اللعب المصغّر والتصويب.',
+  'Tight view of the active team’s defending half for build-up and pressing drills.': 'عرض قريب لنصف الملعب الدفاعي للفريق النشط لتدريبات بناء اللعب والضغط.',
+  'Elevated main-stand view, like a televised match.': 'عرض مرتفع من المدرج الرئيسي، كما في مباراة تلفزيونية.',
+  'Near top-down view for shape, spacing and zones.': 'عرض شبه علوي للتشكيل والتباعد والمناطق.',
+  'Low sideline view across the pitch.': 'عرض منخفض من خط التماس عبر الملعب.',
+  'Behind the left goal, looking the full length.': 'من خلف المرمى الأيسر، بطول الملعب كاملاً.',
 })

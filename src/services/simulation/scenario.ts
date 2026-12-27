@@ -1,4 +1,4 @@
-import { formationPointToGlobal, validatePitchConfiguration } from '@/domain'
+import { formationPointToGlobal, syncWorkspaceExtraBallAttachments, validatePitchConfiguration } from '@/domain'
 import type { SessionWorkspace, Squad } from '@/domain'
 import { DEFAULT_BALL_SCALE, MAX_BALL_SCALE, MIN_BALL_SCALE } from '@/domain/simulation'
 import type { SimulationScenario, SimulationParameters } from '@/domain/simulation'
@@ -6,6 +6,56 @@ import { sanitizeLegacyScenarioInstructionTags, validateScenarioShape } from '@/
 
 export const DEFAULT_SIMULATION_PARAMETERS: SimulationParameters = { playerSpeed: 5.2, ballSpeed: 14, passInterval: 3, tackleRadius: 1.2 }
 type ScenarioOptions = Pick<SimulationScenario, 'id' | 'name' | 'createdAt' | 'ballStart' | 'possession' | 'duration' | 'tickSeconds' | 'seed'> & { ballScale?: number; parameters?: SimulationParameters }
+
+/**
+ * Drops references to players who are not active participants from a frozen
+ * scenario snapshot: bench players, ball/extra-ball attachments, and stale
+ * Studio keyframe poses or equipment bindings. Empty formation slots stay (they
+ * carry no player identity) so the pitch geometry still renders correctly.
+ */
+export function sanitizeScenarioSnapshot(scenario: SimulationScenario): SimulationScenario {
+  const activePlayerKeys = new Set(scenario.participants.map((participant) => participant.playerId))
+  const snapshot = structuredClone(scenario)
+  for (const side of ['home', 'away'] as const) {
+    const team = snapshot.workspace[side]
+    team.benchPlayerIds = []
+    if (team.captainId && !activePlayerKeys.has(team.captainId)) team.captainId = null
+  }
+  if (snapshot.workspace.ball?.attachedPlayerId && !activePlayerKeys.has(snapshot.workspace.ball.attachedPlayerId)) {
+    const { attachedPlayerId: _detached, ...freeBall } = snapshot.workspace.ball
+    void _detached
+    snapshot.workspace.ball = freeBall
+  }
+  if (snapshot.workspace.equipment) {
+    for (const item of snapshot.workspace.equipment) {
+      if (item.attachedPlayerId && !activePlayerKeys.has(item.attachedPlayerId)) delete item.attachedPlayerId
+    }
+  }
+  if (snapshot.workspace.simulation) {
+    snapshot.workspace.simulation = {
+      frames: snapshot.workspace.simulation.frames.map((frame) => {
+        const players = Object.fromEntries(Object.entries(frame.players).filter(([key]) => activePlayerKeys.has(key)))
+        const { attachedPlayerId: ballAttachment, ...freeBall } = frame.ball
+        const ball = ballAttachment && activePlayerKeys.has(ballAttachment)
+          ? frame.ball
+          : freeBall
+        const equipmentAttachments = frame.equipmentAttachments
+          ? Object.fromEntries(Object.entries(frame.equipmentAttachments).filter(([, playerKey]) => activePlayerKeys.has(playerKey)))
+          : undefined
+        const { equipmentAttachments: _drop, ...rest } = frame
+        void _drop
+        return {
+          ...rest,
+          players,
+          ball,
+          ...(equipmentAttachments && Object.keys(equipmentAttachments).length ? { equipmentAttachments } : {}),
+        }
+      }),
+    }
+  }
+  const syncedWorkspace = syncWorkspaceExtraBallAttachments(snapshot.workspace)
+  return syncedWorkspace === snapshot.workspace ? snapshot : { ...snapshot, workspace: syncedWorkspace }
+}
 
 /** Freeze actual coach-entered lineups into a detached snapshot; no invented players. */
 export function createSimulationScenario(workspace: SessionWorkspace, squads: readonly Squad[], options: ScenarioOptions): SimulationScenario {
@@ -20,6 +70,7 @@ export function createSimulationScenario(workspace: SessionWorkspace, squads: re
     })
   })
   const scenario: SimulationScenario = { ...options, ballScale: options.ballScale ?? DEFAULT_BALL_SCALE, schemaVersion: 1, workspace: structuredClone(workspace), participants, parameters: { ...(options.parameters ?? DEFAULT_SIMULATION_PARAMETERS) } }
+  scenario.workspace = sanitizeScenarioSnapshot(scenario).workspace
   validateSimulationScenario(scenario)
   return scenario
 }
@@ -69,5 +120,5 @@ export function parseSimulationScenario(raw: unknown): SimulationScenario {
   validateScenarioShape(sanitized)
   const scenario = sanitized as SimulationScenario
   validateSimulationScenario(scenario)
-  return structuredClone(scenario)
+  return structuredClone(sanitizeScenarioSnapshot(scenario))
 }

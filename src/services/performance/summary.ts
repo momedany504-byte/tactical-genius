@@ -17,20 +17,34 @@ export interface PerformanceTotals {
 
 const emptyMetrics = (): SimulationTeamMetrics => ({ possessionSeconds: 0, attemptedPasses: 0, completedPasses: 0, turnoversWon: 0, presses: 0, finalThirdEntries: 0, zoneEntries: 0, distanceMeters: 0 })
 
+/**
+ * Distance for the players actually frozen into this scenario. Saved runs may
+ * carry extra `playerDistances` keys from older builds or malformed imports;
+ * those must never inflate performance metrics.
+ */
+export function participantDistanceMeters(scenario: SimulationScenario, run: SimulationRun): number {
+  let total = 0
+  for (const participant of scenario.participants) {
+    const distance = run.playerDistances[participant.id]
+    if (typeof distance === 'number' && Number.isFinite(distance)) total += distance
+  }
+  return total
+}
+
 export function summarizePerformance(runs: readonly CompletedPerformanceRun[]): PerformanceTotals {
   const bySide = { home: emptyMetrics(), away: emptyMetrics() }
   let attemptedPasses = 0
   let completedPasses = 0
   let zoneEntries = 0
   let totalPlayerDistanceMeters = 0
-  for (const { run } of runs) {
+  for (const { scenario, run } of runs) {
     for (const side of ['home', 'away'] as const) {
       for (const [key, value] of Object.entries(run.metrics[side]) as Array<[keyof SimulationTeamMetrics, number]>) bySide[side][key] += value
       attemptedPasses += run.metrics[side].attemptedPasses
       completedPasses += run.metrics[side].completedPasses
       zoneEntries += run.metrics[side].zoneEntries
     }
-    totalPlayerDistanceMeters += Object.values(run.playerDistances).reduce((sum, distance) => sum + distance, 0)
+    totalPlayerDistanceMeters += participantDistanceMeters(scenario, run)
   }
   return { runCount: runs.length, attemptedPasses, completedPasses, completionPercent: attemptedPasses > 0 ? completedPasses / attemptedPasses * 100 : null, zoneEntries, totalPlayerDistanceMeters, bySide }
 }

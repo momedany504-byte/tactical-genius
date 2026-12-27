@@ -145,6 +145,12 @@ export interface TrainingEquipmentItem {
   /** Degrees clockwise, normalised to 0–360. */
   rotation: number
   color: string
+  /**
+   * Only used by `extra-ball` items: the active player key (assigned player id,
+   * or slot id fallback) this extra ball is snapped to. Omitted when the ball
+   * is free on the pitch.
+   */
+  attachedPlayerId?: string | null
 }
 
 export function normalizeRotation(rotation: number): number {
@@ -154,6 +160,7 @@ export function normalizeRotation(rotation: number): number {
 export function validEquipmentItem(item: unknown): item is TrainingEquipmentItem {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return false
   const candidate = item as Partial<TrainingEquipmentItem>
+  const attachment = candidate.attachedPlayerId
   return typeof candidate.id === 'string' && candidate.id.length > 0 && candidate.id.length <= 200
     && typeof candidate.type === 'string' && EQUIPMENT_TYPES.includes(candidate.type as EquipmentType)
     && typeof candidate.label === 'string' && candidate.label.trim().length > 0 && candidate.label.length <= MAX_EQUIPMENT_LABEL
@@ -161,6 +168,8 @@ export function validEquipmentItem(item: unknown): item is TrainingEquipmentItem
     && typeof candidate.y === 'number' && Number.isFinite(candidate.y) && candidate.y >= 0 && candidate.y <= 1
     && typeof candidate.rotation === 'number' && Number.isFinite(candidate.rotation) && candidate.rotation >= 0 && candidate.rotation <= 360
     && typeof candidate.color === 'string' && EQUIPMENT_COLOR_PATTERN.test(candidate.color)
+    && (attachment === undefined || attachment === null || (typeof attachment === 'string' && attachment.length > 0 && attachment.length <= 200))
+    && (candidate.type === 'extra-ball' || attachment === undefined || attachment === null)
 }
 
 export function validEquipment(items: unknown): items is TrainingEquipmentItem[] {

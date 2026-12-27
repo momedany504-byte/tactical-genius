@@ -1,5 +1,6 @@
 import {
   attachedBallPoint,
+  activeExtraBallAttachments,
   clampToPitch,
   formationPointToGlobal,
   getActiveWorkspace,
@@ -8,7 +9,7 @@ import {
   simulationPlayerKey,
   snapBallToNearestPlayer,
 } from '@/domain'
-import type { BallState, EntityId, NormalizedPoint, SessionWorkspace, SimulationKeyframe, TeamSide } from '@/domain'
+import type { BallSnapCandidate, BallState, EntityId, NormalizedPoint, SessionWorkspace, SimulationKeyframe, TeamSide } from '@/domain'
 import { getBallSnapDetachThreshold, getBallSnapRadius, MAX_SIMULATION_KEYFRAMES, PLAYBACK_SPEED_OPTIONS } from '@/config/studio'
 import type { PlaybackSpeed } from '@/config/studio'
 import { createId } from '@/lib/id'
@@ -31,6 +32,8 @@ export interface SimulationActions {
   /** Ends a ball drag: clears cooldown and re-evaluates the release point with every player eligible. */
   releaseBallSnap: (point: NormalizedPoint | null) => void
   clearBallSnapTarget: () => void
+  /** Clears the transient snap ring/gesture state after an extra-ball drag. */
+  clearEquipmentSnapTarget: () => void
   setSmartBallSnap: (enabled: boolean) => void
 }
 
@@ -72,17 +75,93 @@ export function moveSimulationPlayer(state: StudioState, side: TeamSide, slotId:
   if (!slot) return state
   const key = simulationPlayerKey(slot)
   const global = formationPointToGlobal(point, side)
+  const dimensions = workspace.pitch.dimensions
   return updateActiveFrame(state, (frame) => {
     const x = round2(global.x)
     const y = round2(global.y)
     const attached = frame.ball.attachedPlayerId === key
-    const foot = attached ? attachedBallPoint({ x, y }, side, workspace.pitch.dimensions) : null
+    const playerFoot = attachedBallPoint({ x, y }, side, dimensions)
+    const foot = attached ? playerFoot : null
+    let equipment = frame.equipment
+    const attachments = frame.equipmentAttachments
+    if (attachments) {
+      for (const [equipmentId, playerKey] of Object.entries(attachments)) {
+        if (playerKey !== key) continue
+        const existing = equipment?.[equipmentId]
+        const rotation = existing?.[2] ?? workspace.equipment?.find((item) => item.id === equipmentId)?.rotation ?? 0
+        equipment = {
+          ...(equipment ?? {}),
+          [equipmentId]: [round2(playerFoot.x), round2(playerFoot.y), rotation],
+        }
+      }
+    }
     return {
       ...frame,
       players: { ...frame.players, [key]: [x, y] },
       ball: foot ? { ...frame.ball, x: round2(foot.x), y: round2(foot.y) } : frame.ball,
+      ...(equipment ? { equipment } : {}),
     }
   })
+}
+
+export interface ExtraBallSnapUpdate {
+  x: number
+  y: number
+  attachedPlayerId?: EntityId
+  snapTargetId: EntityId | null
+  suppressedIds: EntityId[]
+  anchorDistanceMeters: number | null
+}
+
+/**
+ * Shared Smart Ball Snap resolution for a dragged extra ball. Mirrors the
+ * primary ball's drag contract: a snapped ball detaches once the pointer pulls
+ * past the small threshold; the player just left is suppressed for the gesture
+ * so it cannot re-snap immediately.
+ */
+export function snapExtraBallDrag(
+  state: StudioState,
+  point: NormalizedPoint,
+  attachedPlayerId: EntityId | null | undefined,
+  candidates: readonly BallSnapCandidate[],
+  format: SessionWorkspace['format'],
+  dimensions: SessionWorkspace['pitch']['dimensions'],
+): ExtraBallSnapUpdate {
+  const enabled = state.smartBallSnap
+  const suppressed = enabled ? (state.equipmentSnapSuppressedIds ?? []) : []
+  const result = snapBallToNearestPlayer(point, candidates, dimensions, getBallSnapRadius(format), enabled, {
+    attachedPlayerId: attachedPlayerId ?? null,
+    suppressedPlayerIds: suppressed,
+    attachedAnchorDistanceMeters: state.equipmentSnapAnchorDistanceMeters ?? 0,
+    ...(enabled ? { detachThresholdMeters: getBallSnapDetachThreshold(format) } : {}),
+  })
+  const suppressedIds = enabled && attachedPlayerId && result.snappedTo !== attachedPlayerId
+    ? [attachedPlayerId]
+    : suppressed
+  return {
+    x: result.ball.x,
+    y: result.ball.y,
+    ...(result.snappedTo ? { attachedPlayerId: result.snappedTo } : {}),
+    snapTargetId: result.snappedTo,
+    suppressedIds,
+    anchorDistanceMeters: result.anchorDistanceMeters,
+  }
+}
+
+function keyframeBallCandidates(workspace: SessionWorkspace, frame: SimulationKeyframe): BallSnapCandidate[] {
+  return (['home', 'away'] as const).flatMap((side) =>
+    workspace[side].lineup.flatMap((slot) => {
+      if (!slot.playerId) return []
+      const id = simulationPlayerKey(slot)
+      const pose = frame.players[id]
+      if (!pose) return []
+      return [{ id, side, x: pose[0], y: pose[1] }]
+    }),
+  )
+}
+
+function formatEquipmentAttachments(attachments: Record<string, string>): Pick<SimulationKeyframe, 'equipmentAttachments'> | Record<string, never> {
+  return Object.keys(attachments).length ? { equipmentAttachments: attachments } : {}
 }
 
 export function moveSimulationEquipment(state: StudioState, equipmentId: EntityId, point: NormalizedPoint): StudioState {
@@ -91,6 +170,32 @@ export function moveSimulationEquipment(state: StudioState, equipmentId: EntityI
   const base = (workspace.equipment ?? []).find((item) => item.id === equipmentId)
   if (!base) return state
   const target = clampToPitch(point)
+  if (base.type === 'extra-ball') {
+    const frame = workspace.simulation!.frames[state.simulationFrameIndex]!
+    const attached = frame.equipmentAttachments?.[equipmentId] ?? base.attachedPlayerId
+    const snap = snapExtraBallDrag(state, target, attached, keyframeBallCandidates(workspace, frame), workspace.format, workspace.pitch.dimensions)
+    const next = updateActiveFrame(state, (current) => {
+      const existing = current.equipment?.[equipmentId]
+      const rotation = existing?.[2] ?? base.rotation
+      const attachments = { ...(current.equipmentAttachments ?? {}) }
+      if (snap.attachedPlayerId) attachments[equipmentId] = snap.attachedPlayerId
+      else delete attachments[equipmentId]
+      const { equipmentAttachments: _previousAttachments, ...rest } = current
+      void _previousAttachments
+      return {
+        ...rest,
+        equipment: { ...(current.equipment ?? {}), [equipmentId]: [round2(snap.x), round2(snap.y), round2(rotation)] },
+        ...formatEquipmentAttachments(attachments),
+      }
+    })
+    if (next === state) return state
+    return {
+      ...next,
+      equipmentSnapTargetId: snap.snapTargetId,
+      equipmentSnapSuppressedIds: snap.suppressedIds,
+      equipmentSnapAnchorDistanceMeters: snap.anchorDistanceMeters,
+    }
+  }
   return updateActiveFrame(state, (frame) => {
     const existing = frame.equipment?.[equipmentId]
     const rotation = existing?.[2] ?? base.rotation
@@ -172,7 +277,7 @@ export function setBallWithSnap(state: StudioState, point: NormalizedPoint, smar
   }
 }
 
-function playerCandidatesForBase(workspace: SessionWorkspace) {
+export function playerCandidatesForBase(workspace: SessionWorkspace): BallSnapCandidate[] {
   return (['home', 'away'] as const).flatMap((side) =>
     workspace[side].lineup.flatMap((slot) => {
       if (!slot.playerId) return []
@@ -207,6 +312,7 @@ export function createSimulationActions(set: SetState, get: () => StudioState): 
           }))),
           ball: compactBall(resolvedWorkspaceBall(workspace)),
           ...(workspace.equipment?.length ? { equipment: Object.fromEntries(workspace.equipment.map((item) => [item.id, [round2(item.x), round2(item.y), round2(item.rotation)] as [number, number, number]])) } : {}),
+          ...formatEquipmentAttachments(activeExtraBallAttachments(workspace) ?? {}),
         }
         const nextWorkspace: SessionWorkspace = { ...workspace, simulation: { frames: [frame] } }
         return { ...replaceActiveWorkspace(state, nextWorkspace), simulationMode: true, simulationPlaying: false, simulationFrameIndex: 0, ballSnapTargetId: null }
@@ -251,6 +357,7 @@ export function createSimulationActions(set: SetState, get: () => StudioState): 
           id: createId('frame'), duration: 1.5, players: Object.fromEntries(points),
           ball: compactBall(resolvedWorkspaceBall(workspace)),
           ...(workspace.equipment?.length ? { equipment: Object.fromEntries(workspace.equipment.map((item) => [item.id, [round2(item.x), round2(item.y), round2(item.rotation)] as [number, number, number]])) } : {}),
+          ...formatEquipmentAttachments(activeExtraBallAttachments(workspace) ?? {}),
         }
       }
       const insertAt = frames.length ? activeIndex + 1 : 0
@@ -313,9 +420,19 @@ export function createSimulationActions(set: SetState, get: () => StudioState): 
         ? state
         : { ballSnapTargetId: null, ballSnapSuppressedIds: [], ballSnapAnchorDistanceMeters: null }
     )),
+    clearEquipmentSnapTarget: () => set((state) => (
+      state.equipmentSnapTargetId === null
+      && (state.equipmentSnapSuppressedIds?.length ?? 0) === 0
+      && (state.equipmentSnapAnchorDistanceMeters ?? null) === null
+        ? state
+        : { equipmentSnapTargetId: null, equipmentSnapSuppressedIds: [], equipmentSnapAnchorDistanceMeters: null }
+    )),
     setSmartBallSnap: (enabled) => set({
       smartBallSnap: enabled,
-      ...(enabled ? {} : { ballSnapTargetId: null, ballSnapSuppressedIds: [], ballSnapAnchorDistanceMeters: null }),
+      ...(enabled ? {} : {
+        ballSnapTargetId: null, ballSnapSuppressedIds: [], ballSnapAnchorDistanceMeters: null,
+        equipmentSnapTargetId: null, equipmentSnapSuppressedIds: [], equipmentSnapAnchorDistanceMeters: null,
+      }),
     }),
   }
 }

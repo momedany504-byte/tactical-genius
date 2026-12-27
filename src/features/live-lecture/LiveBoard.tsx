@@ -17,12 +17,16 @@ export function LiveBoard({ workspace, simulationFrame }: { workspace: SessionWo
       {[...plan.lines, ...plan.accentLines].map((line) => <polyline key={line.id} points={[...line.points, ...(line.closed ? line.points.slice(0, 1) : [])].map((point) => `${point.x * scale},${point.y * scale}`).join(' ')} fill="none" stroke="white" strokeWidth={Math.max(.15, plan.lineWidth * scale)}/>)}
       {plan.marks.map((mark) => <circle key={mark.id} cx={mark.x * scale} cy={mark.y * scale} r={mark.radius * scale} fill="white"/>)}
       {plan.goals.map((goal) => <rect key={goal.side} x={(goal.goalLineX + (goal.outward < 0 ? -goal.depth : 0)) * scale} y={(goal.centreY - goal.width / 2) * scale} width={goal.depth * scale} height={goal.width * scale} fill="none" stroke="white" strokeWidth=".2"/>)}
-      {(['home', 'away'] as const).flatMap((side) => workspace[side].lineup.map((slot) => {
+      {(['home', 'away'] as const).flatMap((side) => workspace[side].lineup.flatMap((slot) => {
+        if (!slot.playerId) return []
         const player = simulationFrame?.players.find((entry) => entry.id === `${side}:${slot.id}`)
+        // Only players present in the frozen simulation frame are drawn; never
+        // fall back to default positions for slots the run does not contain.
+        if (simulationFrame && !player) return []
         const point = formationPointToGlobal(slot, side)
         const x = player ? player.x * scale : point.x * 100
         const y = player ? player.y * scale : point.y * height
-        return <g key={`${side}-${slot.id}`}><circle cx={x} cy={y} r="1.7" fill={workspace[side].colors.primary} stroke="white" strokeWidth=".3"/><text x={x} y={y + 3.6} textAnchor="middle" fontSize="2.4" fill="white">{slot.label}</text></g>
+        return [<g key={`${side}-${slot.id}`}><circle cx={x} cy={y} r="1.7" fill={workspace[side].colors.primary} stroke="white" strokeWidth=".3"/><text x={x} y={y + 3.6} textAnchor="middle" fontSize="2.4" fill="white">{slot.label}</text></g>]
       }))}
       {simulationFrame && <circle cx={simulationFrame.ball.x / workspace.pitch.dimensions.length * 100} cy={simulationFrame.ball.y / workspace.pitch.dimensions.width * height} r=".8" fill="white" stroke="black" strokeWidth=".2"/>}
       {workspace.drawings.map((drawing) => {
