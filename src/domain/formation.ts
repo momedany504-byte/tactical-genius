@@ -1,6 +1,6 @@
-import type { EntityId, ISODateString } from './common'
-import type { MatchFormatId } from './format.types'
-import type { PlayerPosition } from './player'
+import type { EntityId, ISODateString } from './common.js'
+import type { MatchFormatId } from './format.types.js'
+import type { PlayerPosition } from './player.js'
 
 /**
  * One positional slot inside a formation.

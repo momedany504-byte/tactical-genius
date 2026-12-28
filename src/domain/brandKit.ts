@@ -1,4 +1,4 @@
-import type { ISODateString } from './common'
+import type { ISODateString } from './common.js'
 
 export const BRAND_KIT_NAME_MAX = 120
 export const BRAND_KIT_COACH_MAX = 120

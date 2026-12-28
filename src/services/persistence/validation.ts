@@ -9,12 +9,12 @@ import {
   createPitchConfiguration,
   isValidBrandKit, isBrandLogoDataUrl, validTacticalLayer,
   MAX_TACTICAL_LAYERS,
-} from '@/domain'
-import { resolvePlayerInstructionTags } from '@/domain/tactics'
-import type { ClubBrandKit, Formation, MatchFormatId, PitchConfiguration, TacticalDrawing, TacticalLayer, TeamSetup } from '@/domain'
-import { validDrawing } from '@/domain/drawing'
-import { BUILT_IN_FORMATIONS } from '@/domain/formationPresets'
-import type { ProjectEnvelope, ProjectData } from './project'
+} from '../../domain/index.js'
+import { resolvePlayerInstructionTags } from '../../domain/tactics.js'
+import type { ClubBrandKit, Formation, MatchFormatId, PitchConfiguration, TacticalDrawing, TacticalLayer, TeamSetup } from '../../domain/index.js'
+import { validDrawing } from '../../domain/drawing.js'
+import { BUILT_IN_FORMATIONS } from '../../domain/formationPresets.js'
+import type { ProjectEnvelope, ProjectData } from './project.js'
 
 type Validator = (value: unknown, path: string) => void
 function fail(path: string, message: string): never { throw new Error(`${path}: ${message}`) }
@@ -175,7 +175,7 @@ const workspace: Validator = (value, path) => {
 /** A standalone canonical workspace, without requiring the sender's private squad library. */
 export function validateWorkspaceSnapshot(value: unknown): void {
   workspace(value, 'workspace')
-  const data = value as import('@/domain').SessionWorkspace
+  const data = value as import('../../domain/index.js').SessionWorkspace
   const expected = { '11-a-side': 11, '7-a-side': 7, '5-a-side': 5 }[data.format]
   for (const team of [data.home, data.away]) {
     if (team.lineup.length !== 0 && team.lineup.length !== expected) fail('workspace.lineup', 'lineup size does not match format')

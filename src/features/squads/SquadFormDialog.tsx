@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
+import { ImageCropperModal } from '@/components/media/ImageCropperModal'
+import type { ImageCropResult } from '@/components/media/ImageCropperModal'
 import { Select } from '@/components/ui/Select'
 import { TextField } from '@/components/ui/TextField'
 import { validateSquadDraft } from '@/domain'
@@ -51,6 +53,7 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
   const [submitted, setSubmitted] = useState(false)
   const [photoError, setPhotoError] = useState('')
   const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoCropFile, setPhotoCropFile] = useState<File | null>(null)
 
   const validation = validateSquadDraft(draft, squads, mode === 'edit' ? (squad?.id ?? undefined) : undefined)
   const errors = validation.errors
@@ -59,6 +62,24 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
 
   const mark = (field: string) => setTouched((current) => ({ ...current, [field]: true }))
   const patch = (partial: Partial<SquadDraft>) => setDraft((current) => ({ ...current, ...partial }))
+  const handleCroppedPhoto = async (cropped: ImageCropResult) => {
+    setPhotoBusy(true)
+    setPhotoError('')
+    try {
+      const extension = cropped.blob.type === 'image/png' ? 'png' : 'webp'
+      const result = await readSquadPhotoFile(
+        new File([cropped.blob], `squad-photo.${extension}`, { type: cropped.blob.type }),
+      )
+      if (result.ok) {
+        patch({ photoUrl: result.dataUrl })
+        setPhotoCropFile(null)
+      } else {
+        setPhotoError(result.error)
+      }
+    } finally {
+      setPhotoBusy(false)
+    }
+  }
   const patchColor = (key: KitColorKey, value: string) =>
     setDraft((current) => ({ ...current, colors: { ...current.colors, [key]: value } }))
   const patchPattern = (pattern: KitPatternId) =>
@@ -123,16 +144,12 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
           <div className="mt-2 flex flex-wrap items-center gap-3">
             {draft.photoUrl ? <img src={draft.photoUrl} alt="Squad image preview" className="size-16 rounded-lg border border-line object-cover" /> : <div className="flex size-16 items-center justify-center rounded-lg border border-dashed border-line bg-canvas/50 text-[10px] text-ink-subtle">No image</div>}
             <div className="min-w-0 flex-1">
-              <input id="squad-photo" type="file" accept="image/*" disabled={photoBusy} onChange={async (event) => {
+              <input id="squad-photo" type="file" accept="image/png,image/jpeg,image/webp" disabled={photoBusy} onChange={(event) => {
                 const file = event.currentTarget.files?.[0]
                 event.currentTarget.value = ''
                 if (!file) return
-                setPhotoBusy(true)
                 setPhotoError('')
-                const result = await readSquadPhotoFile(file)
-                setPhotoBusy(false)
-                if (result.ok) patch({ photoUrl: result.dataUrl })
-                else setPhotoError(result.error)
+                setPhotoCropFile(file)
               }} data-squad-photo-input="" className="block w-full text-[11px] text-ink-muted file:me-2 file:min-h-10 file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:font-semibold file:text-ink" />
               <p className="mt-1 text-[10px] leading-4 text-ink-subtle">JPEG, PNG or WebP. Images are resized before saving; compressed image limit is 2 MB.</p>
             </div>
@@ -248,6 +265,15 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
           {show('teamPrinciples') && errors.teamPrinciples ? <p className="mt-1 text-[11px] text-red-300">{errors.teamPrinciples}</p> : null}
         </details>
       </div>
+      <ImageCropperModal
+        open={photoCropFile !== null}
+        file={photoCropFile}
+        initialPreset="square"
+        maxDimension={1200}
+        title="Crop squad image"
+        onCancel={() => setPhotoCropFile(null)}
+        onConfirm={handleCroppedPhoto}
+      />
     </Dialog>
   )
 }

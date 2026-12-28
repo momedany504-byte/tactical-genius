@@ -41,7 +41,7 @@ import { useStudioStore } from '@/store'
 import { hasBallHitPriority } from './ballHitPriority'
 import type { PlayerRepresentation } from '@/config/studio'
 import { defaultFacingYaw } from '@/domain'
-import { getDiscTokenTexture, getKitPatternTexture } from './kitPatternTexture'
+import { discTokenTextureKey, getDiscTokenTexture, getKitPatternTexture } from './kitPatternTexture'
 import { liveWorldFromNormalized } from '../simulation/liveSimulation'
 import type { LiveSimulationRef } from '../simulation/liveSimulation'
 
@@ -142,7 +142,13 @@ export function PlayerTokens({
       }
     }
     return { outfield: build(team.colors.primary), goalkeeper: build(team.colors.goalkeeper) }
-  }, [team.colors])
+  }, [
+    team.colors.primary,
+    team.colors.secondary,
+    team.colors.accent,
+    team.colors.goalkeeper,
+    team.colors.pattern,
+  ])
   useEffect(
     () => () => {
       kits.outfield.figure.dispose()
@@ -357,6 +363,20 @@ function PlayerToken({
         textColor: getContrastText(kitResource.shirt),
       })
     : null
+  // Stable key for the flattened disc material. R3F reconciles unkeyed sibling
+  // <mesh> nodes by position, so without these keys the 3D figure mesh (and its
+  // white vertex-coloured material) can be reused for the disc body/top when
+  // the representation switches. Re-keying whenever the representation or any
+  // kit input changes guarantees a fresh material bound to the current texture.
+  const discKey = representation === 'discs'
+    ? discTokenTextureKey({
+        shirt: kitResource.shirt,
+        accent: kitResource.accent,
+        pattern: kitResource.pattern,
+        number: String(player.shirtNumber),
+        textColor: getContrastText(kitResource.shirt),
+      })
+    : ''
   const liveWorld = liveSimulation?.current
 
   useFrame(() => {
@@ -385,33 +405,47 @@ function PlayerToken({
     <>
       <group ref={groupRef} position={[world.x, 0, world.z]} rotation={[0, facing, 0]}>
         {representation === 'discs' ? (
-          <>
-            <mesh geometry={resources.discBody} castShadow={shadows} receiveShadow>
-              <meshStandardMaterial color={kitResource.shirt} roughness={0.58} metalness={0.01} />
-            </mesh>
-            <mesh geometry={resources.discTop}>
+          <group key={`discs:${discKey}`}>
+            <mesh key="disc-body" geometry={resources.discBody} castShadow={shadows} receiveShadow>
               <meshStandardMaterial
+                key={`disc-body-material:${kitResource.shirt}`}
+                color={kitResource.shirt}
+                roughness={0.58}
+                metalness={0.01}
+                needsUpdate
+              />
+            </mesh>
+            <mesh key="disc-top" geometry={resources.discTop}>
+              <meshStandardMaterial
+                key={`disc-top-material:${discKey}`}
                 map={discTexture ?? undefined}
                 color={discTexture ? '#ffffff' : kitResource.shirt}
                 roughness={0.54}
                 metalness={0.01}
+                needsUpdate
               />
             </mesh>
             {isCaptain ? (
-              <mesh position={[0, 0.078, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={3}>
+              <mesh key="disc-captain" position={[0, 0.078, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={3}>
                 <ringGeometry args={[0.62, 0.7, 48]} />
                 <meshBasicMaterial color={CAPTAIN_GOLD} transparent opacity={0.96} depthWrite={false} toneMapped={false} />
               </mesh>
             ) : null}
-          </>
+          </group>
         ) : (
-          <>
-            <mesh geometry={kitResource.figure} material={materials.figure} castShadow={shadows} receiveShadow />
+          <group key="players-3d">
+            <mesh key="player-figure" geometry={kitResource.figure} material={materials.figure} castShadow={shadows} receiveShadow />
             {kitResource.jerseyMaterial ? (
-              <mesh geometry={resources.jersey} material={kitResource.jerseyMaterial} castShadow={shadows} receiveShadow />
+              <mesh
+                key="player-jersey"
+                geometry={resources.jersey}
+                material={kitResource.jerseyMaterial}
+                castShadow={shadows}
+                receiveShadow
+              />
             ) : null}
-            {isCaptain ? <mesh geometry={resources.band} material={materials.gold} /> : null}
-          </>
+            {isCaptain ? <mesh key="player-captain-band" geometry={resources.band} material={materials.gold} /> : null}
+          </group>
         )}
         {selected ? (
           <mesh geometry={resources.selectRing}>

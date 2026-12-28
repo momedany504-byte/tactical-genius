@@ -1,4 +1,4 @@
-import type { EntityId, ISODateString, NormalizedPoint, TeamSide } from './common'
+import type { EntityId, ISODateString, NormalizedPoint, TeamSide } from './common.js'
 
 /**
  * Tactical drawing model.

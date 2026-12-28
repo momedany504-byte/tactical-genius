@@ -1,6 +1,6 @@
-import type { MatchFormatId } from './format.types'
-import type { Formation, FormationSlot } from './formation'
-import type { PlayerPosition } from './player'
+import type { MatchFormatId } from './format.types.js'
+import type { Formation, FormationSlot } from './formation.js'
+import type { PlayerPosition } from './player.js'
 
 /**
  * Built-in formation presets for every match format.

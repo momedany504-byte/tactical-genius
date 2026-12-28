@@ -12,7 +12,8 @@ import type {
   TrainingEquipmentItem,
 } from '@/domain'
 import { translate } from '@/services/localization'
-import { DRILL_CARD_HEIGHT, DRILL_CARD_WIDTH, containFitRect } from './framing'
+import { imageSourceSize } from '@/services/matchDayPack/canvas'
+import { DRILL_CARD_HEIGHT, DRILL_CARD_WIDTH, containFitRect, coverFitRect } from './framing'
 
 /** Editable fields stored with a Drill Card export. */
 export interface DrillCardFields {
@@ -272,7 +273,16 @@ export function renderDrillCardCanvas(
     ctx.fillStyle = 'rgba(255,255,255,0.92)'
     roundedRect(ctx, logoX - 8, 48, 156, 156, 28)
     ctx.fill()
-    ctx.drawImage(logo, logoX, 56, 140, 140)
+    const logoSize = imageSourceSize(logo)
+    if (logoSize.width > 0 && logoSize.height > 0) {
+      const fit = coverFitRect(logoSize.width, logoSize.height, 140, 140)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(logoX, 56, 140, 140)
+      ctx.clip()
+      ctx.drawImage(logo, logoX + fit.left, 56 + fit.top, fit.width, fit.height)
+      ctx.restore()
+    }
   }
 
   ctx.fillStyle = '#91C9AA'

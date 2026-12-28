@@ -3,9 +3,9 @@
  * and rendered by the standalone `/share/:id` route. It intentionally strips
  * player photos and free-form squad notes before anything leaves the device.
  */
-import { MATCH_FORMAT_IDS, isKitPatternId } from '@/domain'
-import type { KitPatternId, MatchFormatId, SessionWorkspace, Squad, TacticalSession } from '@/domain'
-import { validateWorkspaceSnapshot } from '@/services/persistence/validation'
+import { MATCH_FORMAT_IDS, isKitPatternId } from '../../domain/index.js'
+import type { KitPatternId, MatchFormatId, SessionWorkspace, Squad, TacticalSession } from '../../domain/index.js'
+import { validateWorkspaceSnapshot } from '../persistence/validation.js'
 
 export const SHARED_BOARD_SCHEMA_VERSION = 1 as const
 export const MAX_SHARED_PAYLOAD_CHARS = 1_500_000

@@ -1,4 +1,4 @@
-import type { MatchFormatId } from './format.types'
+import type { MatchFormatId } from './format.types.js'
 
 export const MATCH_FORMAT_IDS = ['11-a-side', '7-a-side', '5-a-side'] as const
 

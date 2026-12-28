@@ -1,5 +1,4 @@
-import { useSyncExternalStore } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react'
 import { BrandMark } from '@/components/brand/BrandMark'
 import { SiteFooter } from '@/components/layout/SiteFooter'
@@ -8,7 +7,6 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { trackEvent } from '@/lib/analytics'
 import { cn } from '@/lib/cn'
 import { setLanguage, useLanguage } from '@/services/localization'
-import { readCloudSession, subscribeCloudSession } from '@/services/cloud/session'
 import { isCheckoutConfigured } from '@/config/billing'
 import { openCheckout } from '@/features/early-access/earlyAccessState'
 import { pricingCopy } from './pricingCopy'
@@ -24,20 +22,14 @@ export interface PricingPageProps {
 
 /**
  * Route wrapper for the standalone page. With live checkout configured, paid
- * CTAs open the overlay for the signed-in account; visitors are sent to sign
- * in first. Without checkout, PricingPage keeps its existing sign-in links.
+ * CTAs open secure overlay checkout directly for both guests and signed-in users.
+ * The buyer's email is collected at checkout; the webhook stores the entitlement by
+ * normalized email and the buyer sets a password afterwards on /activate-account.
+ * Without checkout, PricingPage keeps its existing sign-in links.
  */
 export function PricingPageRoute() {
-  const navigate = useNavigate()
-  const session = useSyncExternalStore(subscribeCloudSession, readCloudSession, readCloudSession)
   if (!isCheckoutConfigured()) return <PricingPage />
-  const onChoose = (plan: PlanId) => {
-    if (!session?.user.id) {
-      navigate(`/workspace?mode=sign-in&plan=${plan}`)
-      return
-    }
-    openCheckout(plan)
-  }
+  const onChoose = (plan: PlanId) => openCheckout(plan)
   return <PricingPage onChoose={onChoose} />
 }
 

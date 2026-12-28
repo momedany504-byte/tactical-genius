@@ -28,6 +28,7 @@ const FULL_ENV: ProviderEnvironment = {
   CEREBRAS_API_KEY: 'cerebras-key',
   MISTRAL_API_KEY: 'mistral-key',
   OPENROUTER_API_KEY: 'openrouter-key',
+  NVIDIA_API_KEY: 'nvidia-key',
   GITHUB_MODELS_TOKEN: 'github-token',
   CLOUDFLARE_ACCOUNT_ID: 'cf-account',
   CLOUDFLARE_API_TOKEN: 'cf-token',
@@ -64,24 +65,26 @@ describe('analysis provider registry', () => {
   it('builds the full failover order with default models and endpoints', () => {
     const registry = buildProviderRegistry(FULL_ENV)
     expect(registry.map((item) => item.name)).toEqual([
-      'gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'cloudflare',
+      'gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'nvidia', 'cloudflare',
     ])
     expect(registry.map((item) => item.model)).toEqual([
       'gemini-3.5-flash-lite',
       'openai/gpt-oss-120b',
-      'llama-3.3-70b',
+      'gpt-oss-120b',
       'mistral-small-latest',
       'openrouter/free',
+      'qwen/qwen4-35b-a3b',
       '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
     ])
     expect(registry.map((item) => item.apiKey)).toEqual([
-      'gemini-key', 'groq-key', 'cerebras-key', 'mistral-key', 'openrouter-key', 'cf-token',
+      'gemini-key', 'groq-key', 'cerebras-key', 'mistral-key', 'openrouter-key', 'nvidia-key', 'cf-token',
     ])
     expect(registry.find((item) => item.name === 'gemini')?.endpoint).toBe('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions')
     expect(registry.find((item) => item.name === 'groq')?.endpoint).toBe('https://api.groq.com/openai/v1/chat/completions')
     expect(registry.find((item) => item.name === 'cerebras')?.endpoint).toBe('https://api.cerebras.ai/v1/chat/completions')
     expect(registry.find((item) => item.name === 'mistral')?.endpoint).toBe('https://api.mistral.ai/v1/chat/completions')
     expect(registry.find((item) => item.name === 'openrouter')?.endpoint).toBe('https://openrouter.ai/api/v1/chat/completions')
+    expect(registry.find((item) => item.name === 'nvidia')?.endpoint).toBe('https://integrate.api.nvidia.com/v1/chat/completions')
     expect(registry.find((item) => item.name === 'cloudflare')?.endpoint).toBe('https://api.cloudflare.com/client/v4/accounts/cf-account/ai/v1/chat/completions')
     expect(registry.filter((item) => !item.supportsJsonObject).map((item) => item.name)).toEqual(['cloudflare'])
   })
@@ -108,11 +111,12 @@ describe('analysis provider registry', () => {
       CEREBRAS_API_KEY: 'k', CEREBRAS_MODEL: 'cerebras-custom',
       MISTRAL_API_KEY: 'k', MISTRAL_MODEL: 'mistral-custom',
       OPENROUTER_API_KEY: 'k', OPENROUTER_MODEL: 'openrouter-custom',
+      NVIDIA_API_KEY: 'k', NVIDIA_MODEL: 'nvidia-custom',
       GITHUB_MODELS_TOKEN: 'k', GITHUB_MODELS_MODEL: 'github-custom',
       CLOUDFLARE_ACCOUNT_ID: 'a', CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_MODEL: 'cf-custom',
     })
     expect(registry.map((item) => item.model)).toEqual([
-      'gemini-custom', 'groq-custom', 'cerebras-custom', 'mistral-custom', 'openrouter-custom', 'cf-custom',
+      'gemini-custom', 'groq-custom', 'cerebras-custom', 'mistral-custom', 'openrouter-custom', 'nvidia-custom', 'cf-custom',
     ])
   })
 })
@@ -176,7 +180,7 @@ describe('quality-consistent round-robin rotation', () => {
 
   it('uses the same prompt and structured-output contract for every OpenAI-compatible provider', async () => {
     const output = makeTacticalOutput()
-    for (const name of ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter'] as const) {
+    for (const name of ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'nvidia'] as const) {
       const fetcher = vi.fn(async () => chatResponse(JSON.stringify(output)))
       await expect(requestProviderAnalysis(provider({ name }), MESSAGES, fetcher as unknown as typeof fetch)).resolves.toEqual(output)
       const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as Record<string, unknown>

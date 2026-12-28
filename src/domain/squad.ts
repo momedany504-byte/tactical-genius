@@ -1,6 +1,6 @@
-import type { EntityId, ISODateString } from './common'
-import type { MatchFormatId } from './format.types'
-import type { Player } from './player'
+import type { EntityId, ISODateString } from './common.js'
+import type { MatchFormatId } from './format.types.js'
+import type { Player } from './player.js'
 
 /** Shirt pattern presets shared by 3D jerseys, disc tokens and exports. */
 export const KIT_PATTERN_IDS = [

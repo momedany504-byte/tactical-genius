@@ -84,6 +84,17 @@ type PackTab = 'report' | 'comparison' | 'player-card' | 'brief'
  * It reads the live Studio workspace, squads, custom formations and Club Brand
  * Kit itself; no additional data props are required.
  */
+/** Loads a player portrait (PNG/JPEG/WebP data URL) for the Player Card canvas. */
+function loadPlayerPhotoImage(dataUrl: string | null): Promise<HTMLImageElement | null> {
+  if (!dataUrl || !/^data:image\/(?:png|jpeg|webp);base64,/i.test(dataUrl)) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => resolve(null)
+    image.src = dataUrl
+  })
+}
+
 export function MatchDayPackDialog({ open, onClose, className, analysisSummary }: MatchDayPackDialogProps) {
   if (!open) return null
   return (
@@ -389,7 +400,7 @@ function BrandingPanel({ branding, copy }: { branding: PackBranding; copy: PackC
             <img
               src={branding.logoDataUrl}
               alt=""
-              className="absolute inset-0 size-full object-contain p-1"
+                  className="absolute inset-0 size-full object-cover"
               onError={() => setLogoFailed(true)}
             />
           ) : null}
@@ -573,11 +584,14 @@ function PlayerCardTab({
     setPreview('loading')
     void (async () => {
       try {
-        const logo = await loadBrandLogoImage(model.branding.logoDataUrl)
+        const [logo, photo] = await Promise.all([
+          loadBrandLogoImage(model.branding.logoDataUrl),
+          loadPlayerPhotoImage(model.photoUrl),
+        ])
         if (cancelled) return
         const canvas = canvasRef.current
         if (!canvas) return
-        renderPlayerCardCanvas(model, { logo }, canvas)
+        renderPlayerCardCanvas(model, { logo, photo }, canvas)
         if (!cancelled) setPreview('ready')
       } catch {
         if (!cancelled) setPreview('error')
@@ -592,9 +606,12 @@ function PlayerCardTab({
     setMessage('')
     setError('')
     try {
-      const logo = await loadBrandLogoImage(model.branding.logoDataUrl)
+      const [logo, photo] = await Promise.all([
+        loadBrandLogoImage(model.branding.logoDataUrl),
+        loadPlayerPhotoImage(model.photoUrl),
+      ])
       const canvas = document.createElement('canvas')
-      renderPlayerCardCanvas(model, { logo }, canvas)
+      renderPlayerCardCanvas(model, { logo, photo }, canvas)
       const blob = await canvasToPngBlob(canvas)
       const filename = matchDayPackFilename(
         'player-card',

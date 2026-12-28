@@ -1,6 +1,6 @@
-import { MATCH_FORMATS } from './format'
-import type { MatchFormatId } from './format.types'
-import type { PitchConfiguration, PitchDimensions } from './pitch'
+import { MATCH_FORMATS } from './format.js'
+import type { MatchFormatId } from './format.types.js'
+import type { PitchConfiguration, PitchDimensions } from './pitch.js'
 
 /**
  * Plan-view pitch geometry derived from a resolved `PitchConfiguration`.

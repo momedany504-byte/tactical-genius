@@ -1,13 +1,13 @@
-import type { EntityId, ISODateString } from './common'
-import type { MatchFormatId } from './format.types'
-import type { PlayerLabelMode, PlayerPosition } from './player'
-import type { PitchConfiguration } from './pitch'
-import type { TeamColors } from './squad'
-import type { PlayerInstruction, TacticalDrawing, TeamTactics } from './tactics'
-import type { TrainingEquipmentItem } from './equipment'
-import type { BallState } from './ball'
-import type { SimulationTimeline } from './simulationMode'
-import type { TacticalLayer } from './tacticalLayer'
+import type { EntityId, ISODateString } from './common.js'
+import type { MatchFormatId } from './format.types.js'
+import type { PlayerLabelMode, PlayerPosition } from './player.js'
+import type { PitchConfiguration } from './pitch.js'
+import type { TeamColors } from './squad.js'
+import type { PlayerInstruction, TacticalDrawing, TeamTactics } from './tactics.js'
+import type { TrainingEquipmentItem } from './equipment.js'
+import type { BallState } from './ball.js'
+import type { SimulationTimeline } from './simulationMode.js'
+import type { TacticalLayer } from './tacticalLayer.js'
 
 /**
  * Version of the serialised tactical session shape. Increment when an existing

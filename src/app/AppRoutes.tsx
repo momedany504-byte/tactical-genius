@@ -20,6 +20,7 @@ import { SettingsPage } from '@/features/settings/SettingsPage'
 import { PricingPageRoute } from '@/features/pricing/PricingPage'
 import { VideoTelestratorPage } from '@/features/telestrator/VideoTelestratorPage'
 import { SharedBoardPage } from '@/features/share/SharedBoardPage'
+import { ActivateAccountPage } from '@/features/account/ActivateAccountPage'
 
 /**
  * Implemented product modules render inside the shared application shell;
@@ -39,6 +40,7 @@ export function AppRoutes() {
       <Route path="terms" element={<LegalPage document="terms" />} />
       <Route path="refund" element={<LegalPage document="refund" />} />
       <Route path="pricing" element={<PricingPageRoute />} />
+      <Route path="activate-account" element={<ActivateAccountPage />} />
       <Route path="share/:id" element={<SharedBoardPage />} />
       <Route path="welcome" element={<LandingPage />} />
 

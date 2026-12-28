@@ -13,16 +13,22 @@ import {
   Keyboard,
   ListOrdered,
   LoaderCircle,
+  MousePointer2,
   Pause,
+  PenLine,
   Play,
+  Redo2,
   RefreshCw,
   Route,
+  ScanEye,
   ShieldCheck,
   SkipBack,
   SkipForward,
+  Spline,
   SquareDashed,
   Trash2,
   TriangleAlert,
+  Type,
   Undo2,
   Upload,
 } from 'lucide-react'
@@ -32,28 +38,78 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { ImageCropperModal } from '@/components/media/ImageCropperModal'
+import type { ImageCropResult } from '@/components/media/ImageCropperModal'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { downloadBlob } from '@/services/export/download'
 import { useLanguage } from '@/services/localization'
-import { canUndoAnnotations, annotationReducer, EMPTY_ANNOTATION_STATE } from './annotationReducer'
-import { createAnnotation, makeAnnotation, normalizePointer } from './annotationGeometry'
+import {
+  canRedoAnnotations,
+  canUndoAnnotations,
+  annotationReducer,
+  EMPTY_ANNOTATION_STATE,
+} from './annotationReducer'
+import {
+  createAnnotation,
+  makeAnnotation,
+  MAX_PEN_POINTS,
+  normalizePointer,
+} from './annotationGeometry'
+import {
+  annotationBounds,
+  hitTestAnnotations,
+  resizeAnnotationTo,
+  SELECTION_HIT_TOLERANCE,
+  translateAnnotation,
+} from './annotationTransform'
 import { classifyMediaFile, formatByteSize, MEDIA_ACCEPT, validateMediaFile } from './mediaFile'
 import type { MediaKind, MediaValidationError } from './mediaFile'
 import { clampMediaTime, formatMediaTime, FRAME_STEP_SECONDS } from './mediaTime'
-import { buildRenderPlan, drawRenderPlan, TELESTRATOR_COLORS } from './renderPlan'
+import {
+  buildRenderPlan,
+  drawRenderPlan,
+  TELESTRATOR_COLORS,
+  TELESTRATOR_SWATCHES,
+  TELESTRATOR_ZONE_FILL_ALPHA,
+} from './renderPlan'
 import { planSnapshotExport, snapshotFilename } from './snapshotPlan'
 import { TELESTRATOR_COPY } from './telestratorCopy'
 import type { TelestratorCopy } from './telestratorCopy'
-import { TELESTRATOR_TOOLS } from './telestratorTypes'
-import type { TelestratorAnnotation, TelestratorTool } from './telestratorTypes'
+import { TELESTRATOR_TOOLBAR_TOOLS } from './telestratorTypes'
+import type {
+  AnnotationStyle,
+  NormalizedPoint,
+  TelestratorAnnotation,
+  TelestratorStrokeWidth,
+  TelestratorToolbarTool,
+} from './telestratorTypes'
 
 const DRAFT_ID = 'draft'
 
-const TOOL_ICONS: Readonly<Record<TelestratorTool, LucideIcon>> = {
+const TOOL_ICONS: Readonly<Record<TelestratorToolbarTool, LucideIcon>> = {
+  select: MousePointer2,
   arrow: ArrowUpRight,
   circle: Circle,
   pass: Route,
   zone: SquareDashed,
+  'curved-arrow': Spline,
+  pen: PenLine,
+  text: Type,
+  spotlight: ScanEye,
+}
+
+function toolColor(tool: TelestratorToolbarTool): string {
+  return tool === 'select' ? '#e8c468' : TELESTRATOR_COLORS[tool]
+}
+
+const PLAYBACK_SPEEDS = [0.25, 0.5, 1] as const
+const STROKE_WIDTHS: readonly TelestratorStrokeWidth[] = ['thin', 'medium', 'thick']
+
+interface SelectionTransform {
+  readonly mode: 'move' | 'resize'
+  readonly pointerId: number
+  readonly annotation: TelestratorAnnotation
+  readonly start: NormalizedPoint
 }
 
 interface LoadedMedia {
@@ -109,16 +165,37 @@ export function VideoTelestratorPage() {
   const [exportedFile, setExportedFile] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [annotationState, dispatch] = useReducer(annotationReducer, EMPTY_ANNOTATION_STATE)
-  const [activeTool, setActiveTool] = useState<TelestratorTool>('arrow')
+  const [activeTool, setActiveTool] = useState<TelestratorToolbarTool>('arrow')
   const [draft, setDraft] = useState<TelestratorAnnotation | null>(null)
   const [canvasSize, setCanvasSize] = useState<CanvasSize>({ width: 0, height: 0 })
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [styleColor, setStyleColor] = useState<string>(TELESTRATOR_COLORS.arrow)
+  const [strokeWidth, setStrokeWidth] = useState<TelestratorStrokeWidth>('medium')
+  const [dashed, setDashed] = useState(false)
+  const [fillOpacity, setFillOpacity] = useState(TELESTRATOR_ZONE_FILL_ALPHA)
+  const [playbackRate, setPlaybackRate] = useState<number>(1)
+  const [transformPreview, setTransformPreview] = useState<TelestratorAnnotation | null>(null)
+  const [imageCropFile, setImageCropFile] = useState<File | null>(null)
+  const transformRef = useRef<SelectionTransform | null>(null)
 
   const { annotations } = annotationState
   const canUndo = canUndoAnnotations(annotationState)
+  const canRedo = canRedoAnnotations(annotationState)
   const canClear = annotations.length > 0
+  const selectedAnnotation = selectedId
+    ? annotations.find((annotation) => annotation.id === selectedId) ?? null
+    : null
+  // While a move/resize drag is in progress the preview replaces the stored
+  // annotation visually; one reducer update is committed at pointer-up.
+  const displayAnnotations = transformPreview
+    ? annotations.map((annotation) =>
+        annotation.id === transformPreview.id ? transformPreview : annotation,
+      )
+    : annotations
+  const canDeleteSelected = selectedAnnotation !== null
 
   // Release the current object URL when the page unmounts and cancel pending exports.
   useEffect(() => () => {
@@ -163,18 +240,17 @@ export function VideoTelestratorPage() {
     const context = canvas.getContext('2d')
     if (!context) return
     context.clearRect(0, 0, canvas.width, canvas.height)
-    const visible = draft ? [...annotations, draft] : annotations
+    const visible = draft ? [...displayAnnotations, draft] : displayAnnotations
     drawRenderPlan(context, buildRenderPlan(visible, canvas.width, canvas.height))
-  }, [annotations, draft, canvasSize, mediaReady])
+    const highlighted = transformPreview ?? selectedAnnotation
+    if (highlighted && !draft) {
+      drawSelectionOutline(context, highlighted, canvas.width, canvas.height)
+    }
+  }, [displayAnnotations, annotations, draft, canvasSize, mediaReady, selectedAnnotation, transformPreview])
 
   const openFilePicker = () => fileInputRef.current?.click()
 
-  const handleChosenFile = (file: File) => {
-    const validation = validateMediaFile({ name: file.name, type: file.type, size: file.size })
-    if (validation) {
-      setFileError(validation)
-      return
-    }
+  const applyChosenFile = (file: File) => {
     const kind = classifyMediaFile(file)
     if (!kind) {
       setFileError('unsupported-type')
@@ -208,9 +284,49 @@ export function VideoTelestratorPage() {
     setDraft(null)
     draftRef.current = null
     draftPointerRef.current = null
+    transformRef.current = null
+    setTransformPreview(null)
+    setSelectedId(null)
     annotationIdRef.current = 0
     durationProbeRef.current = false
     dispatch({ type: 'reset' })
+  }
+
+  const handleChosenFile = (file: File) => {
+    const validation = validateMediaFile({ name: file.name, type: file.type, size: file.size })
+    if (validation) {
+      setFileError(validation)
+      return
+    }
+    const kind = classifyMediaFile(file)
+    if (!kind) {
+      setFileError('unsupported-type')
+      return
+    }
+    // Still images pass through the same reusable crop/adjust modal as every
+    // other image upload. Videos load directly.
+    if (kind === 'image') {
+      setFileError(null)
+      setImageCropFile(file)
+      return
+    }
+    applyChosenFile(file)
+  }
+
+  const handleImageCropped = (cropped: ImageCropResult) => {
+    const source = imageCropFile
+    if (!source) return
+    const extension = cropped.blob.type === 'image/png' ? 'png' : 'webp'
+    const base = source.name.replace(/\.[^./\\]+$/, '') || 'tactical-frame'
+    const file = new File([cropped.blob], `${base}.${extension}`, { type: cropped.blob.type })
+    const validation = validateMediaFile({ name: file.name, type: file.type, size: file.size })
+    if (validation) {
+      setFileError(validation)
+      setImageCropFile(null)
+      return
+    }
+    setImageCropFile(null)
+    applyChosenFile(file)
   }
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -248,6 +364,11 @@ export function VideoTelestratorPage() {
     }
     setMediaFailed(false)
     setMediaReady(true)
+    try {
+      video.playbackRate = playbackRate
+    } catch {
+      // Playback-rate changes are best effort for exotic media engines.
+    }
   }
 
   const handleVideoDurationChange = () => {
@@ -359,19 +480,104 @@ export function VideoTelestratorPage() {
     setDraft(next)
   }
 
+  const newAnnotationStyle = (): AnnotationStyle => ({
+    color: styleColor,
+    width: strokeWidth,
+    dashed,
+    opacity: fillOpacity,
+  })
+
+  const beginSelectionTransform = (
+    event: ReactPointerEvent<HTMLCanvasElement>,
+    point: NormalizedPoint,
+  ): boolean => {
+    if (selectedAnnotation) {
+      const bounds = annotationBounds(selectedAnnotation)
+      const handle = { x: bounds.x + bounds.width, y: bounds.y + bounds.height }
+      if (Math.hypot(point.x - handle.x, point.y - handle.y) <= SELECTION_HIT_TOLERANCE * 1.9) {
+        transformRef.current = {
+          mode: 'resize',
+          pointerId: event.pointerId,
+          annotation: selectedAnnotation,
+          start: point,
+        }
+        setTransformPreview(selectedAnnotation)
+        return true
+      }
+    }
+    const hit = hitTestAnnotations(annotations, point)
+    if (!hit) {
+      setSelectedId(null)
+      return false
+    }
+    setSelectedId(hit.id)
+    transformRef.current = {
+      mode: 'move',
+      pointerId: event.pointerId,
+      annotation: hit,
+      start: point,
+    }
+    setTransformPreview(hit)
+    return true
+  }
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!mediaReady || exporting || mediaFailed) return
     if (event.pointerType === 'mouse' && event.button !== 0) return
     if (draftRef.current) return
     const point = canvasPointFrom(event.clientX, event.clientY)
     if (!point) return
+    if (activeTool === 'select') {
+      if (transformRef.current) return
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } catch {
+        // Pointer capture is best effort; selection still works over the canvas.
+      }
+      if (beginSelectionTransform(event, point)) {
+        draftPointerRef.current = event.pointerId
+        const video = videoRef.current
+        if (video && !video.paused) video.pause()
+      }
+      return
+    }
+    if (activeTool === 'text') {
+      const id = `annotation-${++annotationIdRef.current}`
+      const annotation = createAnnotation({
+        id,
+        kind: 'text',
+        start: point,
+        end: point,
+        text: 'Callout',
+        style: newAnnotationStyle(),
+      })
+      if (!annotation) return
+      dispatch({ type: 'add', annotation })
+      setSelectedId(id)
+      setActiveTool('select')
+      setExportFailed(false)
+      setExportedFile(null)
+      const video = videoRef.current
+      if (video && !video.paused) video.pause()
+      return
+    }
+    setSelectedId(null)
+    setTransformPreview(null)
     try {
       event.currentTarget.setPointerCapture(event.pointerId)
     } catch {
       // Pointer capture is best effort; drawing still works while the pointer stays over the canvas.
     }
     draftPointerRef.current = event.pointerId
-    updateDraft(makeAnnotation({ id: DRAFT_ID, kind: activeTool, start: point, end: point }))
+    updateDraft(
+      makeAnnotation({
+        id: DRAFT_ID,
+        kind: activeTool,
+        start: point,
+        end: point,
+        style: newAnnotationStyle(),
+      }),
+    )
     // Freeze the clip the moment drawing starts so annotations match the visible frame.
     const video = videoRef.current
     if (video && !video.paused) video.pause()
@@ -381,14 +587,78 @@ export function VideoTelestratorPage() {
   }
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const transform = transformRef.current
+    if (transform && transform.pointerId === event.pointerId) {
+      const point = canvasPointFrom(event.clientX, event.clientY)
+      if (!point) return
+      if (transform.mode === 'resize') {
+        const bounds = annotationBounds(transform.annotation)
+        setTransformPreview(
+          resizeAnnotationTo(transform.annotation, {
+            x: bounds.x,
+            y: bounds.y,
+            width: Math.max(0.03, point.x - bounds.x),
+            height: Math.max(0.03, point.y - bounds.y),
+          }),
+        )
+      } else {
+        setTransformPreview(
+          translateAnnotation(
+            transform.annotation,
+            point.x - transform.start.x,
+            point.y - transform.start.y,
+          ),
+        )
+      }
+      return
+    }
     const current = draftRef.current
     if (!current || draftPointerRef.current !== event.pointerId) return
     const point = canvasPointFrom(event.clientX, event.clientY)
     if (!point) return
-    updateDraft(makeAnnotation({ id: current.id, kind: current.kind, start: current.start, end: point }))
+    if (current.kind === 'pen') {
+      const points = [...current.points, point].slice(-MAX_PEN_POINTS)
+      updateDraft(
+        makeAnnotation({
+          id: current.id,
+          kind: 'pen',
+          start: points[0] ?? current.start,
+          end: point,
+          points,
+          style: current.style,
+        }),
+      )
+    } else {
+      updateDraft(
+        makeAnnotation({
+          ...current,
+          end: point,
+          ...(current.kind === 'curved-arrow' ? { control: undefined } : {}),
+        }),
+      )
+    }
   }
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const transform = transformRef.current
+    if (transform && transform.pointerId === event.pointerId) {
+      if (transformPreview) {
+        dispatch({ type: 'update', annotation: transformPreview })
+        setExportFailed(false)
+        setExportedFile(null)
+      }
+      transformRef.current = null
+      draftPointerRef.current = null
+      setTransformPreview(null)
+      try {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        }
+      } catch {
+        // The capture may already have been released by the browser.
+      }
+      return
+    }
     const current = draftRef.current
     if (!current || draftPointerRef.current !== event.pointerId) return
     const point = canvasPointFrom(event.clientX, event.clientY)
@@ -402,12 +672,22 @@ export function VideoTelestratorPage() {
       // The capture may already have been released by the browser.
     }
     if (!point) return
-    const annotation = createAnnotation({
-      id: `annotation-${++annotationIdRef.current}`,
-      kind: current.kind,
-      start: current.start,
-      end: point,
-    })
+    const annotation =
+      current.kind === 'pen'
+        ? createAnnotation({
+            id: `annotation-${++annotationIdRef.current}`,
+            kind: 'pen',
+            start: current.start,
+            end: point,
+            points: [...current.points, point],
+            style: current.style,
+          })
+        : createAnnotation({
+            ...current,
+            id: `annotation-${++annotationIdRef.current}`,
+            end: point,
+            ...(current.kind === 'curved-arrow' ? { control: undefined } : {}),
+          })
     if (!annotation) return
     dispatch({ type: 'add', annotation })
     setExportFailed(false)
@@ -415,26 +695,132 @@ export function VideoTelestratorPage() {
   }
 
   const cancelDraft = () => {
+    if (transformRef.current) {
+      transformRef.current = null
+      draftPointerRef.current = null
+      setTransformPreview(null)
+    }
     if (!draftRef.current) return
     draftPointerRef.current = null
     updateDraft(null)
   }
 
   const handleLostPointerCapture = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (transformRef.current?.pointerId === event.pointerId) {
+      transformRef.current = null
+      draftPointerRef.current = null
+      setTransformPreview(null)
+      return
+    }
     if (draftPointerRef.current === event.pointerId) cancelDraft()
   }
 
   const handleUndo = () => {
+    transformRef.current = null
+    setTransformPreview(null)
     dispatch({ type: 'undo' })
     setExportFailed(false)
     setExportedFile(null)
   }
 
+  const handleRedo = () => {
+    transformRef.current = null
+    setTransformPreview(null)
+    dispatch({ type: 'redo' })
+    setExportFailed(false)
+    setExportedFile(null)
+  }
+
+  const handleDeleteSelected = () => {
+    if (!selectedId) return
+    transformRef.current = null
+    setTransformPreview(null)
+    dispatch({ type: 'delete', id: selectedId })
+    setSelectedId(null)
+    setExportFailed(false)
+    setExportedFile(null)
+  }
+
   const handleClear = () => {
+    transformRef.current = null
+    setTransformPreview(null)
+    setSelectedId(null)
     dispatch({ type: 'clear' })
     setExportFailed(false)
     setExportedFile(null)
   }
+
+  const chooseTool = (tool: TelestratorToolbarTool) => {
+    setActiveTool(tool)
+    if (tool !== 'select') {
+      setSelectedId(null)
+      setTransformPreview(null)
+      setStyleColor(TELESTRATOR_COLORS[tool])
+      setStrokeWidth('medium')
+      setDashed(tool === 'pass')
+      setFillOpacity(TELESTRATOR_ZONE_FILL_ALPHA)
+    }
+  }
+
+  const updateSelectedStyle = (patch: Partial<AnnotationStyle>) => {
+    if (!selectedAnnotation) return
+    dispatch({
+      type: 'update',
+      annotation: {
+        ...selectedAnnotation,
+        style: { ...selectedAnnotation.style, ...patch },
+      },
+    })
+    setExportFailed(false)
+    setExportedFile(null)
+  }
+
+  const changeText = (text: string) => {
+    if (!selectedAnnotation || selectedAnnotation.kind !== 'text') return
+    const next = text.slice(0, 120)
+    // Keep an empty draft editable in the input without invalidating the shape:
+    // the reducer rejects an empty label, so only commit non-empty text.
+    if (!next.trim()) return
+    dispatch({ type: 'update', annotation: { ...selectedAnnotation, text: next } })
+  }
+
+  const changePlaybackRate = (rate: number) => {
+    setPlaybackRate(rate)
+    const video = videoRef.current
+    if (video) video.playbackRate = rate
+  }
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (!mediaReady) return
+      const key = event.key.toLowerCase()
+      const modifier = event.ctrlKey || event.metaKey
+      if (modifier && key === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) handleRedo()
+        else handleUndo()
+        return
+      }
+      if (modifier && key === 'y') {
+        event.preventDefault()
+        handleRedo()
+        return
+      }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId) {
+        event.preventDefault()
+        handleDeleteSelected()
+        return
+      }
+      if (event.key === 'Escape') {
+        cancelDraft()
+        setSelectedId(null)
+      }
+    }
+    window.addEventListener('keydown', handleGlobalKeyDown)
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+  })
 
   const handleExport = async () => {
     if (!media || !mediaReady || exporting) return
@@ -466,7 +852,7 @@ export function VideoTelestratorPage() {
       context.fillRect(0, 0, plan.width, plan.height)
       context.drawImage(source, 0, 0, plan.width, plan.height)
       // Same plan/draw helper as the on-screen overlay, scaled to native resolution.
-      drawRenderPlan(context, buildRenderPlan(annotations, plan.width, plan.height))
+      drawRenderPlan(context, buildRenderPlan(displayAnnotations, plan.width, plan.height))
       const blob = await new Promise<Blob | null>((resolve) => {
         output.toBlob(resolve, plan.mimeType)
       })
@@ -499,6 +885,14 @@ export function VideoTelestratorPage() {
   const annotationCountText =
     annotations.length === 0 ? copy.noAnnotations : copy.annotationCount(annotations.length)
   const controlsLocked = exporting || !mediaReady
+  const selectedStyle = selectedAnnotation?.style
+  const uiColor = selectedStyle?.color ??
+    (selectedAnnotation ? TELESTRATOR_COLORS[selectedAnnotation.kind] : styleColor)
+  const uiStrokeWidth = selectedStyle?.width ??
+    (selectedAnnotation ? 'medium' : strokeWidth)
+  const uiDashed = selectedStyle?.dashed ??
+    (selectedAnnotation ? selectedAnnotation.kind === 'pass' : dashed)
+  const uiOpacity = selectedStyle?.opacity ?? fillOpacity
 
   return (
     <div
@@ -529,6 +923,14 @@ export function VideoTelestratorPage() {
           aria-label={copy.chooseFile}
           onChange={handleFileInputChange}
           data-telestrator-file-input=""
+        />
+        <ImageCropperModal
+          open={imageCropFile !== null}
+          file={imageCropFile}
+          initialPreset="original"
+          maxDimension={1920}
+          onCancel={() => setImageCropFile(null)}
+          onConfirm={handleImageCropped}
         />
 
         {fileErrorMessage ? (
@@ -642,7 +1044,7 @@ export function VideoTelestratorPage() {
                   className="flex flex-wrap gap-1.5"
                   data-telestrator-tools=""
                 >
-                  {TELESTRATOR_TOOLS.map((tool) => {
+                  {TELESTRATOR_TOOLBAR_TOOLS.map((tool) => {
                     const Icon = TOOL_ICONS[tool]
                     const active = activeTool === tool
                     return (
@@ -652,7 +1054,7 @@ export function VideoTelestratorPage() {
                         data-telestrator-tool={tool}
                         aria-pressed={active}
                         disabled={controlsLocked}
-                        onClick={() => setActiveTool(tool)}
+                        onClick={() => chooseTool(tool)}
                         className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[12px] font-semibold transition-colors duration-150 disabled:pointer-events-none disabled:opacity-45 ${
                           active
                             ? 'border-turf-400/50 bg-turf-400/10 text-turf-100'
@@ -662,15 +1064,162 @@ export function VideoTelestratorPage() {
                         <Icon
                           className="size-3.5"
                           strokeWidth={2}
-                          style={{ color: TELESTRATOR_COLORS[tool] }}
+                          style={{ color: toolColor(tool) }}
                           aria-hidden="true"
                         />
-                        {copy.tools[tool]}
+                        {tool === 'select' ? copy.select : copy.tools[tool]}
                       </button>
                     )
                   })}
                 </div>
               </div>
+
+              {activeTool !== 'select' || selectedAnnotation ? (
+                <div
+                  className="mt-3 rounded-xl border border-line bg-canvas/30 p-2.5"
+                  data-telestrator-style-controls=""
+                >
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle">
+                      {copy.styleTitle}
+                    </span>
+                    <div
+                      role="group"
+                      aria-label={copy.colorLabel}
+                      className="flex items-center gap-1.5"
+                    >
+                      {TELESTRATOR_SWATCHES.map((swatch) => {
+                        const active = uiColor.toLowerCase() === swatch.color
+                        return (
+                          <button
+                            key={swatch.id}
+                            type="button"
+                            aria-label={swatch.id}
+                            title={swatch.id}
+                            aria-pressed={active}
+                            disabled={controlsLocked}
+                            onClick={() => {
+                              setStyleColor(swatch.color)
+                              updateSelectedStyle({ color: swatch.color })
+                            }}
+                            className={`size-5 rounded-full border transition-transform hover:scale-110 disabled:opacity-40 ${
+                              active ? 'border-white ring-2 ring-white/30' : 'border-white/25'
+                            }`}
+                            style={{ backgroundColor: swatch.color }}
+                            data-telestrator-swatch={swatch.id}
+                          />
+                        )
+                      })}
+                      <label
+                        className="relative inline-flex size-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-line-strong bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)]"
+                        title={copy.customColor}
+                      >
+                        <input
+                          type="color"
+                          aria-label={copy.customColor}
+                          value={/^#[0-9a-f]{6}$/i.test(uiColor) ? uiColor : '#fde047'}
+                          disabled={controlsLocked}
+                          onChange={(event) => {
+                            setStyleColor(event.currentTarget.value)
+                            updateSelectedStyle({ color: event.currentTarget.value })
+                          }}
+                          className="absolute inset-0 size-full cursor-pointer opacity-0"
+                          data-telestrator-color-picker=""
+                        />
+                      </label>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={copy.strokeWidthLabel}
+                      className="flex items-center gap-1"
+                    >
+                      {STROKE_WIDTHS.map((width) => {
+                        const label =
+                          width === 'thin'
+                            ? copy.widthThin
+                            : width === 'medium'
+                              ? copy.widthMedium
+                              : copy.widthThick
+                        return (
+                          <button
+                            key={width}
+                            type="button"
+                            aria-pressed={uiStrokeWidth === width}
+                            disabled={controlsLocked}
+                            onClick={() => {
+                              setStrokeWidth(width)
+                              updateSelectedStyle({ width })
+                            }}
+                            className={`h-7 rounded-md border px-2 text-[10.5px] font-semibold disabled:opacity-40 ${
+                              uiStrokeWidth === width
+                                ? 'border-turf-400/50 bg-turf-400/10 text-turf-100'
+                                : 'border-line text-ink-muted hover:text-ink'
+                            }`}
+                            data-telestrator-width={width}
+                          >
+                            {label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 text-[10.5px] text-ink-muted">
+                      <input
+                        type="checkbox"
+                        checked={uiDashed}
+                        disabled={controlsLocked}
+                        onChange={(event) => {
+                          setDashed(event.currentTarget.checked)
+                          updateSelectedStyle({ dashed: event.currentTarget.checked })
+                        }}
+                        className="size-3.5 accent-turf-400"
+                        data-telestrator-dashed=""
+                      />
+                      {uiDashed ? copy.dashed : copy.solid}
+                    </label>
+                    <label className="inline-flex min-w-[180px] flex-1 items-center gap-2 text-[10.5px] text-ink-muted">
+                      <span className="whitespace-nowrap">{copy.opacityLabel}</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={uiOpacity}
+                        disabled={controlsLocked}
+                        onChange={(event) => {
+                          const opacity = Number(event.currentTarget.value)
+                          setFillOpacity(opacity)
+                          updateSelectedStyle({ opacity })
+                        }}
+                        aria-label={copy.opacityLabel}
+                        className="h-1.5 min-w-0 flex-1 cursor-pointer accent-turf-400 disabled:opacity-40"
+                        data-telestrator-opacity=""
+                      />
+                      <span className="w-8 text-right font-mono text-[10px] text-ink-subtle">
+                        {Math.round(uiOpacity * 100)}%
+                      </span>
+                    </label>
+                  </div>
+                  {selectedAnnotation?.kind === 'text' ? (
+                    <label className="mt-2 flex items-center gap-2 text-[10.5px] text-ink-muted">
+                      <span className="whitespace-nowrap">{copy.textLabel}</span>
+                      <input
+                        type="text"
+                        value={selectedAnnotation.text}
+                        maxLength={120}
+                        disabled={controlsLocked}
+                        onChange={(event) => changeText(event.currentTarget.value)}
+                        placeholder={copy.textPlaceholder}
+                        className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-canvas/60 px-2.5 text-[12px] text-ink outline-none placeholder:text-ink-subtle focus:border-turf-400/60 disabled:opacity-40"
+                        data-telestrator-text=""
+                      />
+                    </label>
+                  ) : activeTool === 'text' ? (
+                    <p className="mt-2 text-[10.5px] text-ink-subtle">{copy.textHint}</p>
+                  ) : selectedAnnotation && activeTool === 'select' ? (
+                    <p className="mt-2 text-[10.5px] text-ink-subtle">{copy.selectHint}</p>
+                  ) : null}
+                </div>
+              ) : null}
 
               <div
                 dir="ltr"
@@ -781,6 +1330,7 @@ export function VideoTelestratorPage() {
                       data-telestrator-step-back=""
                     >
                       <SkipBack className="size-3.5" aria-hidden="true" />
+                      <span>{copy.frameBack}</span>
                     </Button>
                     <Button
                       size="sm"
@@ -792,7 +1342,26 @@ export function VideoTelestratorPage() {
                       data-telestrator-step-forward=""
                     >
                       <SkipForward className="size-3.5" aria-hidden="true" />
+                      <span>{copy.frameForward}</span>
                     </Button>
+                    <label className="inline-flex items-center gap-1.5 text-[10.5px] text-ink-muted">
+                      <span className="sr-only">{copy.speedLabel}</span>
+                      <select
+                        value={playbackRate}
+                        disabled={controlsLocked}
+                        onChange={(event) => changePlaybackRate(Number(event.currentTarget.value))}
+                        aria-label={copy.speedLabel}
+                        title={copy.speedLabel}
+                        className="h-8 rounded-lg border border-line bg-canvas/60 px-2 text-[11px] text-ink outline-none focus:border-turf-400/60 disabled:opacity-40"
+                        data-telestrator-speed=""
+                      >
+                        {PLAYBACK_SPEEDS.map((rate) => (
+                          <option key={rate} value={rate}>
+                            {rate}x
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <span
                       dir="ltr"
                       className="ms-auto inline-flex items-center gap-1.5 rounded-lg border border-line bg-canvas/40 px-2.5 py-1.5 font-mono text-[10.5px] text-ink-muted"
@@ -851,6 +1420,26 @@ export function VideoTelestratorPage() {
                   >
                     <Undo2 className="size-3.5" aria-hidden="true" />
                     {copy.undo}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleRedo}
+                    disabled={!canRedo || controlsLocked}
+                    data-telestrator-redo=""
+                  >
+                    <Redo2 className="size-3.5" aria-hidden="true" />
+                    {copy.redo}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleDeleteSelected}
+                    disabled={!canDeleteSelected || controlsLocked}
+                    data-telestrator-delete=""
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    {copy.deleteSelected}
                   </Button>
                   <Button
                     size="sm"
@@ -920,6 +1509,37 @@ export function VideoTelestratorPage() {
       </div>
     </div>
   )
+}
+
+function drawSelectionOutline(
+  context: CanvasRenderingContext2D,
+  annotation: TelestratorAnnotation,
+  width: number,
+  height: number,
+): void {
+  const bounds = annotationBounds(annotation)
+  const unit = Math.min(width, height)
+  const pad = Math.max(3, unit * 0.008)
+  const x = bounds.x * width - pad
+  const y = bounds.y * height - pad
+  const w = bounds.width * width + pad * 2
+  const h = bounds.height * height + pad * 2
+  const handleX = (bounds.x + bounds.width) * width
+  const handleY = (bounds.y + bounds.height) * height
+  context.save()
+  context.strokeStyle = '#e8c468'
+  context.lineWidth = Math.max(1.5, unit * 0.0024)
+  context.setLineDash([Math.max(4, unit * 0.01), Math.max(3, unit * 0.006)])
+  context.strokeRect(x, y, w, h)
+  context.setLineDash([])
+  context.beginPath()
+  context.arc(handleX, handleY, Math.max(5, unit * 0.011), 0, Math.PI * 2)
+  context.fillStyle = '#e8c468'
+  context.fill()
+  context.strokeStyle = '#0b130f'
+  context.lineWidth = 2
+  context.stroke()
+  context.restore()
 }
 
 function TelestratorStepsCard({ copy }: { copy: TelestratorCopy }) {

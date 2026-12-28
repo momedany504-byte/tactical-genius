@@ -349,12 +349,16 @@ export async function processNextAnalysisJob(
       ? orderedProviderRegistry(registry)
       : orderProvidersForRequest(registry, options.rotationSeed)
   const failures: string[] = []
+  const skipped: string[] = []
   let attempted = 0
   for (const provider of orderedRegistry) {
     const record = health.get(provider.name)
     if (record?.status === 'cooldown' && record.cooldownUntil) {
       const until = Date.parse(record.cooldownUntil)
-      if (Number.isFinite(until) && until > Date.now()) continue
+      if (Number.isFinite(until) && until > Date.now()) {
+        skipped.push(`${provider.name} (cooldown until ${record.cooldownUntil})`)
+        continue
+      }
     }
     attempted += 1
     let output: TacticalAnalysisOutput
@@ -365,6 +369,13 @@ export async function processNextAnalysisJob(
     } catch (error) {
       const secrets = [provider.apiKey, serviceKey, env.CRON_SECRET ?? '']
       const detail = sanitizeProviderError(error instanceof Error ? error.message : 'Provider request failed.', secrets)
+      const status = error instanceof ProviderRequestError ? error.status : null
+      // Never swallow provider failures silently: Vercel runtime logs must show
+      // which provider failed, its HTTP status and a short sanitized reason.
+      console.error(
+        `[analysis-worker] job ${jobId} provider ${provider.name} failed` +
+          `${status === null ? '' : ` with HTTP ${status}`}: ${detail.slice(0, 300)}`,
+      )
       const cooldownMs = error instanceof ProviderRequestError && error.status === 402
         ? PROVIDER_BILLING_COOLDOWN_MS
         : PROVIDER_COOLDOWN_MS
@@ -373,6 +384,10 @@ export async function processNextAnalysisJob(
       continue
     }
     await recordHealth(provider.name, true)
+    console.info(
+      `[analysis-worker] job ${jobId} succeeded with ${provider.name} after ${attempted} attempt(s). ` +
+        `Skipped: ${skipped.join(', ') || 'none'}. Failed: ${failures.join(' | ') || 'none'}.`,
+    )
     const consumed = await consumePaidQuota()
     if (!consumed.ok) {
       const error = consumed.error ?? 'Analysis quota is exhausted.'
@@ -392,6 +407,9 @@ export async function processNextAnalysisJob(
   }
 
   if (attempted === 0) {
+    console.warn(
+      `[analysis-worker] job ${jobId} deferred; every provider is cooling down. Skipped: ${skipped.join(', ') || 'none'}.`,
+    )
     // Every configured provider is still cooling down. Release the job back to
     // pending so a later invocation can process it once a provider recovers.
     const updated = await updateQueueJob(fetcher, queueUrl, headers, jobId, { status: 'pending', error_message: null })
@@ -400,6 +418,9 @@ export async function processNextAnalysisJob(
   }
 
   const error = sanitizeProviderError(`All analysis providers failed. ${failures.join(' | ')}`, [serviceKey, env.CRON_SECRET ?? '']).slice(0, 1000)
+  console.error(
+    `[analysis-worker] job ${jobId} failed on every provider. Skipped: ${skipped.join(', ') || 'none'}. Failed: ${failures.join(' | ')}.`,
+  )
   const updated = await updateQueueJob(fetcher, queueUrl, headers, jobId, { status: 'failed', error_message: error })
   if (!updated.ok) throw new WorkerStoreError(`Queue update failed with HTTP ${updated.status}.`)
   await finishGuestUsage(jobId, 'failed')

@@ -1,4 +1,4 @@
-import type { PlanId } from './pricing'
+import type { PlanId } from './pricing.js'
 
 export const EARLY_ACCESS_REASONS = ['quota_reached', 'pro_feature'] as const
 export type EarlyAccessReason = (typeof EARLY_ACCESS_REASONS)[number]

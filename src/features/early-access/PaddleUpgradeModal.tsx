@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { CheckCircle2, CreditCard, LoaderCircle, LockKeyhole, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
@@ -45,6 +45,7 @@ const COPY = {
     tryAgain: 'Try checkout again',
     selected: 'Selected',
     billingNote: 'One-time Pack credits never expire. Pro renews monthly until cancelled; access continues through the paid period.',
+    payFirstNote: 'Pay first — no account needed. After payment you will set a password for your email and your purchase is linked automatically.',
   },
   ar: {
     quotaTitle: 'اختر طريقة المتابعة',
@@ -71,6 +72,7 @@ const COPY = {
     tryAgain: 'إعادة المحاولة',
     selected: 'محددة',
     billingNote: 'أرصدة الباقة لمرة واحدة ولا تنتهي. يتجدد Pro شهرياً حتى الإلغاء، ويستمر الوصول حتى نهاية الفترة المدفوعة.',
+    payFirstNote: 'ادفع أولاً — لا حاجة إلى حساب. بعد الدفع ستُنشئ كلمة مرور لبريدك وسيُربط شراؤك تلقائياً.',
   },
 } as const
 
@@ -82,6 +84,7 @@ export function PaddleUpgradeModal() {
   const preferredPlan = useEarlyAccessStore((state) => state.plan)
   const close = useEarlyAccessStore((state) => state.closeEarlyAccess)
   const { language } = useLanguage()
+  const navigate = useNavigate()
   const session = useSyncExternalStore(subscribeCloudSession, readCloudSession, readCloudSession)
   const copy = COPY[language]
   const [plan, setPlan] = useState<PlanId>(() => preferredPlan ?? 'pro')
@@ -118,7 +121,7 @@ export function PaddleUpgradeModal() {
   }
 
   const startCheckout = async () => {
-    if (!session?.user.id || state === 'opening' || state === 'polling') return
+    if (state === 'opening' || state === 'polling') return
     finished.current = false
     setError('')
     setState('opening')
@@ -126,14 +129,21 @@ export function PaddleUpgradeModal() {
     try {
       await openPaddleCheckout({
         plan,
-        userId: session.user.id,
-        email: session.user.email,
+        userId: session?.user.id,
+        email: session?.user.email,
         language,
         onEvent: (event) => {
           if (!mounted.current) return
           if (isPaddleCompletionEvent(event)) {
             if (finished.current) return
             finished.current = true
+            if (!session?.user.id) {
+              // Guest "pay first" flow: the webhook stores the entitlement by
+              // the email collected inside Paddle; the buyer then sets a password.
+              close()
+              navigate(`/activate-account?plan=${plan}`)
+              return
+            }
             void pollForEntitlement(plan, startingCredits)
             return
           }
@@ -169,27 +179,12 @@ export function PaddleUpgradeModal() {
         </Link>
         <Button variant="secondary" onClick={close}>{copy.close}</Button>
         {state === 'cancelled' || state === 'error' ? (
-          <Button onClick={() => void startCheckout()} disabled={!session?.user.id}>{copy.tryAgain}</Button>
+          <Button onClick={() => void startCheckout()}>{copy.tryAgain}</Button>
         ) : null}
       </>}
     >
       <div data-billing-checkout-modal="" data-billing-state={state} dir={language === 'ar' ? 'rtl' : 'ltr'} className="grid gap-4">
-        {!session?.user.id ? (
-          <div className="rounded-2xl border border-turf-400/25 bg-turf-400/[0.06] p-4">
-            <p className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-              <LockKeyhole className="size-4 text-turf-300" aria-hidden="true" />{copy.signInTitle}
-            </p>
-            <p className="mt-2 text-[12px] leading-5 text-ink-muted">{copy.signInBody}</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Link to={`/workspace?mode=sign-in&plan=${plan}`} onClick={close} className="inline-flex h-10 items-center rounded-lg bg-turf-400 px-3.5 text-[12px] font-bold text-canvas hover:bg-turf-300">
-                {copy.signIn}
-              </Link>
-              <Link to={`/workspace?mode=sign-up&plan=${plan}`} onClick={close} className="inline-flex h-10 items-center rounded-lg border border-line bg-surface px-3.5 text-[12px] font-semibold text-ink-muted hover:text-ink">
-                {copy.createAccount}
-              </Link>
-            </div>
-          </div>
-        ) : state === 'success' ? (
+        {state === 'success' && session?.user.id ? (
           <div role="status" className="rounded-2xl border border-turf-400/30 bg-turf-400/[0.07] p-5 text-start">
             <p className="flex items-center gap-2 text-[14px] font-semibold text-ink">
               <CheckCircle2 className="size-5 shrink-0 text-turf-300" aria-hidden="true" />
@@ -199,6 +194,14 @@ export function PaddleUpgradeModal() {
           </div>
         ) : (
           <>
+            {!session?.user.id ? (
+              <p
+                className="rounded-xl border border-turf-400/25 bg-turf-400/[0.05] px-3 py-2.5 text-[11.5px] leading-5 text-turf-100"
+                data-pay-first-note=""
+              >
+                {copy.payFirstNote}
+              </p>
+            ) : null}
             <fieldset disabled={state === 'opening' || state === 'awaiting' || state === 'polling'}>
               <legend className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{copy.planLegend}</legend>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">

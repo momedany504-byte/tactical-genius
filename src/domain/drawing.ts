@@ -1,7 +1,7 @@
-import type { NormalizedPoint, TeamSide } from './common'
-import { pointDistance, polygonArea } from './drawingGeometry'
-import { DRAWING_KINDS, DRAWING_KIND_INFO, isZoneDrawing } from './tactics'
-import type { DrawingKind, DrawingStyle, TacticalDrawing } from './tactics'
+import type { NormalizedPoint, TeamSide } from './common.js'
+import { pointDistance, polygonArea } from './drawingGeometry.js'
+import { DRAWING_KINDS, DRAWING_KIND_INFO, isZoneDrawing } from './tactics.js'
+import type { DrawingKind, DrawingStyle, TacticalDrawing } from './tactics.js'
 
 /** Smart Pro layer tools are editor tools but commit into `tacticalLayers`, not `drawings`. */
 export type TacticalLayerTool = 'press-zone' | 'cover-shadow'

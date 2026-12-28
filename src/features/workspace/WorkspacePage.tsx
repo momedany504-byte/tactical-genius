@@ -26,10 +26,12 @@ import {
   listWorkspaceMembers,
   listOrganizations,
   readCloudSession,
+  requestPasswordReset,
   signIn,
   signOut,
   signUp,
   subscribeCloudSession,
+  updatePassword,
 } from '@/services/cloud/client'
 import { forgetInvitationLink, readInvitationLink } from '@/services/cloud/invitationLink'
 import type { CloudOrganization, WorkspaceInvitation, WorkspaceMember } from '@/services/cloud/client'
@@ -69,7 +71,10 @@ export function WorkspacePage() {
   const [inviteRole, setInviteRole] = useState<'analyst' | 'coach'>('analyst')
   const [inviteUrl, setInviteUrl] = useState<{ organizationId: string; url: string } | null>(null)
   const [memberState, setMemberState] = useState<{ organizationId: string; members: WorkspaceMember[]; invitations: WorkspaceInvitation[] } | null>(null)
-  const [mode, setMode] = useState<'sign-in' | 'sign-up'>(() => CLOUD_SYNC_MODE !== 'admin_only' && searchParams.get('mode') === 'sign-up' ? 'sign-up' : 'sign-in')
+  // Public self-service Sign Up stays closed on the Account page. New buyers
+  // create an account from /activate-account after paying; here returning
+  // users/admins only see Sign in and Forgot password.
+  const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in')
   const [online, setOnline] = useState(() => navigator.onLine)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -84,7 +89,9 @@ export function WorkspacePage() {
   const capabilities = useCapabilities()
   const adminOnlyMode = CLOUD_SYNC_MODE === 'admin_only'
   const adminSync = !adminOnlyMode || capabilities.isAdmin
-  const allowSignUp = CLOUD_SYNC_MODE !== 'admin_only'
+  const allowSignUp = CLOUD_SYNC_MODE !== 'admin_only' && capabilities.isAdmin
+  const [recoveryMode, setRecoveryMode] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
   // State from another account is never rendered while a new account is loading.
   const organizations = userId && organizationState?.userId === userId ? organizationState.organizations : []
   const legacy = userId && legacyState?.userId === userId ? legacyState.data : null
@@ -147,6 +154,17 @@ export function WorkspacePage() {
       }
     })()
   }, [userId, searchParams, adminSync])
+  useEffect(() => {
+    if (!window.location.hash.includes('type=recovery')) return
+    void (async () => {
+      try {
+        const ok = await completeInvitationSignIn()
+        if (ok) setRecoveryMode(true)
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'The password reset link could not be verified.')
+      }
+    })()
+  }, [])
   const selectedOrganization = organizations.find((organization) => organization.id === cloudSync.workspaceId && organization.kind === 'team')
   const canManageSelected = Boolean(selectedOrganization && /^(owner|admin)$/.test(selectedOrganization.role))
   useEffect(() => {
@@ -270,6 +288,14 @@ export function WorkspacePage() {
     if (next) setMessage(mode === 'sign-in' ? 'Signed in. Loading your private workspace and local data…' : 'Account created and signed in. Loading your private workspace…')
     else setMessage('Account created. Check your email to confirm it, then sign in.')
   })
+  const sendPasswordReset = () => void run(async () => {
+    if (!email.trim()) {
+      setMessage('Enter your account email first, then choose Forgot password.')
+      return
+    }
+    await requestPasswordReset(email.trim(), `${window.location.origin}/workspace?reset=password`)
+    setMessage('If that email has an account, a password reset link is on its way. Open it to choose a new password.')
+  })
   const importLegacy = () => void run(async () => {
     await importLegacyLocalData()
     if (userId) setLegacyState({ userId, data: null })
@@ -330,13 +356,42 @@ export function WorkspacePage() {
           ) : configured ? (
             <>
               <p className="mt-3 text-[12px] text-ink-muted">{t('Sign in to sync across your devices.')}</p>
-              <AuthForm mode={mode} allowSignUp={allowSignUp} email={email} password={password} onMode={setMode} onEmail={setEmail} onPassword={setPassword} onSubmit={authenticate} busy={busy} />
+              <AuthForm mode={mode} allowSignUp={allowSignUp} email={email} password={password} onMode={() => setMode('sign-in')} onEmail={setEmail} onPassword={setPassword} onSubmit={authenticate} onForgot={sendPasswordReset} busy={busy} />
             </>
           ) : (
             <p className="mt-3 text-[12px] leading-5 text-ink-muted">{t('Cloud sync is not configured. Work stays on this device.')}</p>
           )}
           {message ? <p role="status" aria-live="polite" className="mt-3 rounded-lg border border-line bg-canvas/50 p-3 text-[11px] leading-5 text-ink-muted">{t(message)}</p> : null}
         </Card>
+
+        {recoveryMode && session ? (
+          <Card className="p-5 sm:p-6" data-password-recovery="">
+            <h2 className="text-[15px] font-semibold text-ink">{t('Choose a new password')}</h2>
+            <label className="mt-3 block text-[12px] font-semibold text-ink-muted">
+              {t('New password')}
+              <input
+                className="mt-1.5 h-10 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.currentTarget.value)}
+              />
+            </label>
+            <Button
+              className="mt-3"
+              disabled={busy || newPassword.length < 8}
+              onClick={() => void run(async () => {
+                await updatePassword(newPassword)
+                setNewPassword('')
+                setRecoveryMode(false)
+                setMessage('Password updated. You are signed in.')
+              })}
+            >
+              {t('Update password')}
+            </Button>
+          </Card>
+        ) : null}
 
         <Card className="p-5 sm:p-6">
           <h2 className="text-lg font-semibold tracking-[-0.02em] text-ink">{t('Workspaces')}</h2>
@@ -572,7 +627,7 @@ export function WorkspacePage() {
   )
 }
 
-function AuthForm({ mode, email, password, onMode, onEmail, onPassword, onSubmit, busy, allowSignUp = true }: { mode: 'sign-in' | 'sign-up'; email: string; password: string; onMode: (mode: 'sign-in' | 'sign-up') => void; onEmail: (value: string) => void; onPassword: (value: string) => void; onSubmit: () => void; busy: boolean; allowSignUp?: boolean }) {
+function AuthForm({ mode, email, password, onMode, onEmail, onPassword, onSubmit, onForgot, busy, allowSignUp = true }: { mode: 'sign-in' | 'sign-up'; email: string; password: string; onMode: (mode: 'sign-in' | 'sign-up') => void; onEmail: (value: string) => void; onPassword: (value: string) => void; onSubmit: () => void; onForgot?: () => void; busy: boolean; allowSignUp?: boolean }) {
   return (
     <div className="mt-4 space-y-3">
       <label className="block text-[12px] font-semibold text-ink-muted">Email<input autoComplete="email" className="mt-1.5 h-10 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink" type="email" value={email} onChange={(event) => onEmail(event.target.value)} /></label>
@@ -580,6 +635,7 @@ function AuthForm({ mode, email, password, onMode, onEmail, onPassword, onSubmit
       <div className="flex flex-wrap gap-2">
         <Button onClick={onSubmit} disabled={busy || !email.trim() || password.length < 8}>{mode === 'sign-in' ? 'Sign in' : 'Create account'}</Button>
         {allowSignUp ? <Button variant="ghost" onClick={() => onMode(mode === 'sign-in' ? 'sign-up' : 'sign-in')}>{mode === 'sign-in' ? 'Create account' : 'Already have an account? Sign in'}</Button> : null}
+        {mode === 'sign-in' && onForgot ? <Button variant="ghost" onClick={onForgot} disabled={busy}>Forgot password</Button> : null}
       </div>
     </div>
   )

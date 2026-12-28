@@ -2,7 +2,7 @@
  * Central launch switches. Keep server-only secrets out of this file: every
  * value here is bundled into the client on purpose.
  */
-import { getPaddlePublicConfig } from './billing'
+import { getPaddlePublicConfig } from './billing.js'
 
 export type CloudSyncMode = 'off' | 'admin_only' | 'on'
 

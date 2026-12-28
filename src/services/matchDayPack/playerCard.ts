@@ -10,7 +10,7 @@ import type {
   TeamSide,
 } from '@/domain'
 import type { ClubBrandKit } from '@/domain'
-import { containFitRect } from '@/services/export/framing'
+import { coverFitRect } from '@/services/export/framing'
 import { initialsOf, resolvePackBranding } from './branding'
 import type { PackBranding } from './branding'
 import {
@@ -56,6 +56,8 @@ export interface PlayerCardCandidate {
   colors: TeamColors
   instructionNote: string
   instructionTags: PlayerInstructionTag[]
+  /** Optional player portrait data URL from the squad profile. */
+  photoUrl: string | null
 }
 
 function playerIndex(squads: readonly Squad[]): Map<string, Player> {
@@ -102,6 +104,7 @@ export function listPlayerCardCandidates(
         colors: { ...team.colors },
         instructionNote: slot.instruction.note,
         instructionTags: [...slot.instruction.tags],
+        photoUrl: player.photoUrl ?? null,
       })
     }
   }
@@ -169,6 +172,7 @@ export interface PlayerCardModel {
   captainLabel: string
   metaLine: string
   footer: string
+  photoUrl: string | null
 }
 
 export interface BuildPlayerCardInput {
@@ -216,6 +220,7 @@ export function buildPlayerCardModel(input: BuildPlayerCardInput): PlayerCardMod
     colors,
     pattern,
     patternLabel: kitPatternLabel(pattern, language),
+    photoUrl: candidate.photoUrl,
     note,
     branding,
     dateLabel: dateLabel(input.date ?? new Date(), language),
@@ -376,6 +381,7 @@ function drawJerseyNumberBadge(
 
 export interface PlayerCardRenderOptions {
   logo?: CanvasImageSource | null
+  photo?: CanvasImageSource | null
 }
 
 /**
@@ -439,7 +445,7 @@ export function renderPlayerCardCanvas(
   ctx.stroke()
   if (options.logo) {
     const size = imageSourceSize(options.logo)
-    const fit = containFitRect(size.width, size.height, 64, 64)
+    const fit = coverFitRect(size.width, size.height, 64, 64)
     ctx.save()
     ctx.beginPath()
     ctx.arc(logoCenterX, logoCenterY, 39, 0, Math.PI * 2)
@@ -479,6 +485,46 @@ export function renderPlayerCardCanvas(
   fillRoundedRect(ctx, ar ? W - M - 140 : M, 172, 140, 8, 4, brand.primaryColor)
 
   // ── Jersey hero panel ─────────────────────────────────────────────────────
+  // Player portrait: circular frame with a centre-cropped cover image. The
+  // same options.photo is supplied to the preview and the PNG export.
+  const portraitRadius = 78
+  const portraitCx = ar ? 56 + 112 : W - 56 - 112
+  const portraitCy = 376
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(portraitCx, portraitCy, portraitRadius, 0, Math.PI * 2)
+  ctx.fillStyle = withAlpha('#FFFFFF', 0.08)
+  ctx.fill()
+  if (options.photo) {
+    const size = imageSourceSize(options.photo)
+    const fit = coverFitRect(size.width, size.height, portraitRadius * 2, portraitRadius * 2)
+    ctx.beginPath()
+    ctx.arc(portraitCx, portraitCy, portraitRadius, 0, Math.PI * 2)
+    ctx.clip()
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(
+      options.photo,
+      portraitCx - portraitRadius + fit.left,
+      portraitCy - portraitRadius + fit.top,
+      fit.width,
+      fit.height,
+    )
+  } else {
+    ctx.fillStyle = '#EEF5F0'
+    ctx.font = fontString(800, 48, model.language)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(initialsOf(model.playerName), portraitCx, portraitCy + 3)
+    ctx.textBaseline = 'alphabetic'
+  }
+  ctx.restore()
+  ctx.beginPath()
+  ctx.arc(portraitCx, portraitCy, portraitRadius, 0, Math.PI * 2)
+  ctx.strokeStyle = withAlpha(brand.primaryColor, 0.9)
+  ctx.lineWidth = 6
+  ctx.stroke()
+
   const heroX = 56
   const heroY = 212
   const heroWidth = W - heroX * 2

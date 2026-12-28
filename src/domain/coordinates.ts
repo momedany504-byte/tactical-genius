@@ -1,5 +1,5 @@
-import type { NormalizedPoint, NumericRange, TeamSide } from './common'
-import type { PitchDimensions } from './pitch'
+import type { NormalizedPoint, NumericRange, TeamSide } from './common.js'
+import type { PitchDimensions } from './pitch.js'
 
 /** A point in physical pitch metres. `x` runs along the length, `y` across the width. */
 export interface PitchMeterPoint {

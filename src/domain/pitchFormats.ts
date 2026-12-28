@@ -1,4 +1,4 @@
-import type { PitchFormatDefinition, PitchMarkings } from './pitch'
+import type { PitchFormatDefinition, PitchMarkings } from './pitch.js'
 
 /**
  * Official pitch specifications and training limits per match format.

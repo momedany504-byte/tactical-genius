@@ -1,4 +1,4 @@
-import { containFitRect } from '@/services/export/framing'
+import { containFitRect, coverFitRect } from '@/services/export/framing'
 import type {
   Player,
   PlayerInstruction,
@@ -304,10 +304,15 @@ export function renderMatchDayReportCanvas(
   if (options.logo) {
     const size = imageSourceSize(options.logo)
     const inner = logoSize - 52
-    const fit = containFitRect(size.width, size.height, inner, inner)
+    const fit = coverFitRect(size.width, size.height, inner, inner)
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(logoX + 26, logoY + 26, inner, inner)
+    ctx.clip()
     ctx.drawImage(options.logo, logoX + 26 + fit.left, logoY + 26 + fit.top, fit.width, fit.height)
+    ctx.restore()
   } else {
     const monogramInk = contrastRatio(brand.primaryColor, PAGE_PAPER) >= 2.4 ? brand.primaryColor : PAGE_INK
     ctx.fillStyle = monogramInk

@@ -1,4 +1,4 @@
-import type { NormalizedPoint } from './common'
+import type { NormalizedPoint } from './common.js'
 
 export function pointDistance(a: NormalizedPoint, b: NormalizedPoint): number {
   return Math.hypot(a.x - b.x, a.y - b.y)

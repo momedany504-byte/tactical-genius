@@ -74,10 +74,72 @@ export async function signIn(email: string, password: string): Promise<CloudSess
   writeCloudSession(value); return value
 }
 
-export async function signUp(email: string, password: string): Promise<CloudSession | null> {
-  const value = await request('/auth/v1/signup', { method: 'POST', body: JSON.stringify({ email, password }) }) as Partial<CloudSession>
+export async function signUp(email: string, password: string, emailRedirectTo?: string): Promise<CloudSession | null> {
+  const value = await request('/auth/v1/signup', {
+    method: 'POST',
+    body: JSON.stringify({
+      email,
+      password,
+      ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
+    }),
+  }) as Partial<CloudSession>
   if (value.access_token && value.user?.id) { const session = value as CloudSession; writeCloudSession(session); return session }
   return null
+}
+
+/** Emails a passwordless sign-in / account-claim link for an existing or newly paying email. */
+export async function sendMagicLink(email: string, emailRedirectTo?: string): Promise<void> {
+  await request('/auth/v1/otp', {
+    method: 'POST',
+    body: JSON.stringify({
+      email,
+      create_user: true,
+      ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
+    }),
+  })
+}
+
+/** Sends a Supabase password-recovery email; the user returns with a recovery session. */
+export async function requestPasswordReset(email: string, redirectTo?: string): Promise<void> {
+  await request('/auth/v1/recover', {
+    method: 'POST',
+    body: JSON.stringify({ email, ...(redirectTo ? { redirect_to: redirectTo } : {}) }),
+  })
+}
+
+/** Updates the password of the currently signed-in (possibly recovery) session. */
+export async function updatePassword(password: string): Promise<void> {
+  const session = await activeSession()
+  await request('/auth/v1/user', { method: 'PUT', body: JSON.stringify({ password }) }, session.access_token)
+}
+
+export interface PendingEntitlementClaim {
+  claimed: boolean
+  reason?: string
+  plan?: 'pack' | 'pro'
+  packCredits?: number
+}
+
+/**
+ * Links a paid entitlement that was stored against the payer's normalized
+ * email before an auth account existed. The SQL function verifies the signed-in
+ * JWT email itself; the client cannot pass or choose an email.
+ */
+export async function claimPendingEntitlement(): Promise<PendingEntitlementClaim> {
+  const session = await activeSession()
+  const value = await request(
+    '/rest/v1/rpc/tg_claim_pending_entitlement',
+    { method: 'POST', body: JSON.stringify({}) },
+    session.access_token,
+  )
+  if (!value || typeof value !== 'object') return { claimed: false, reason: 'invalid_response' }
+  const record = value as Record<string, unknown>
+  return {
+    claimed: record.claimed === true,
+    ...(typeof record.reason === 'string' ? { reason: record.reason } : {}),
+    ...(record.plan === 'pack' || record.plan === 'pro' ? { plan: record.plan } : {}),
+    ...(typeof record.pack_credits === 'number' ? { packCredits: record.pack_credits } : {}),
+  }
 }
 
 export async function signOut(): Promise<void> {
@@ -168,7 +230,7 @@ export async function completeInvitationSignIn(): Promise<boolean> {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''))
   const accessToken = params.get('access_token')
   const refreshToken = params.get('refresh_token')
-  if (!accessToken || !refreshToken || !['invite', 'magiclink', 'signup'].includes(params.get('type') ?? '')) return false
+  if (!accessToken || !refreshToken || !['invite', 'magiclink', 'signup', 'recovery'].includes(params.get('type') ?? '')) return false
   const config = getCloudConfig()
   if (!config) return false
   const initialUserId = readCloudSession()?.user.id

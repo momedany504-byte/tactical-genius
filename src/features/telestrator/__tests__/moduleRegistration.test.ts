@@ -59,7 +59,9 @@ describe('Video Telestrator module registration', () => {
       expect(copy.annotationCount(3).length).toBeGreaterThan(0)
       expect(copy.snapshotDownloaded('frame.png')).toContain('frame.png')
       expect(copy.steps.length).toBe(4)
-      expect(Object.keys(copy.tools).sort()).toEqual(['arrow', 'circle', 'pass', 'zone'])
+      expect(Object.keys(copy.tools).sort()).toEqual([
+        'arrow', 'circle', 'curved-arrow', 'pass', 'pen', 'spotlight', 'text', 'zone',
+      ])
     }
     expect(TELESTRATOR_COPY.en.title).toBe('Video Telestrator')
     expect(TELESTRATOR_COPY.ar.title).toBe('الشرح المرئي التكتيكي')

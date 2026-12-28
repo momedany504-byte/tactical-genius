@@ -46,8 +46,28 @@ export interface TelestratorCopy {
   readonly timeReadout: string
   readonly toolsTitle: string
   readonly tools: Readonly<Record<TelestratorTool, string>>
+  readonly select: string
+  readonly selectHint: string
   readonly undo: string
+  readonly redo: string
+  readonly deleteSelected: string
   readonly clear: string
+  readonly styleTitle: string
+  readonly colorLabel: string
+  readonly customColor: string
+  readonly strokeWidthLabel: string
+  readonly widthThin: string
+  readonly widthMedium: string
+  readonly widthThick: string
+  readonly dashed: string
+  readonly solid: string
+  readonly opacityLabel: string
+  readonly textLabel: string
+  readonly textPlaceholder: string
+  readonly textHint: string
+  readonly speedLabel: string
+  readonly frameBack: string
+  readonly frameForward: string
   readonly exportSnapshot: string
   readonly exporting: string
   readonly exportHint: string
@@ -106,9 +126,38 @@ const en: TelestratorCopy = {
   seek: 'Seek through the video',
   timeReadout: 'Current time and duration',
   toolsTitle: 'Annotation tools',
-  tools: { arrow: 'Arrow', circle: 'Circle', pass: 'Passing line', zone: 'Zone' },
+  tools: {
+    arrow: 'Arrow',
+    circle: 'Circle',
+    pass: 'Passing line',
+    zone: 'Zone',
+    'curved-arrow': 'Curved arrow',
+    pen: 'Freehand pen',
+    text: 'Text / Callout',
+    spotlight: 'Player spotlight',
+  },
+  select: 'Select',
+  selectHint: 'Click an annotation to select it, drag to move it, or drag a corner handle to resize.',
   undo: 'Undo',
+  redo: 'Redo',
+  deleteSelected: 'Delete selected',
   clear: 'Clear',
+  styleTitle: 'Style',
+  colorLabel: 'Colour',
+  customColor: 'Custom colour',
+  strokeWidthLabel: 'Stroke width',
+  widthThin: 'Thin',
+  widthMedium: 'Medium',
+  widthThick: 'Thick',
+  dashed: 'Dashed',
+  solid: 'Solid',
+  opacityLabel: 'Zone / spotlight opacity',
+  textLabel: 'Callout text',
+  textPlaceholder: 'Short coaching note…',
+  textHint: 'Pick Text / Callout, click the frame, then type here.',
+  speedLabel: 'Playback speed',
+  frameBack: '−1 frame',
+  frameForward: '+1 frame',
   exportSnapshot: 'Export Snapshot (PNG)',
   exporting: 'Exporting…',
   exportHint:
@@ -119,7 +168,7 @@ const en: TelestratorCopy = {
   snapshotDownloaded: (filename) => `Snapshot downloaded: ${filename}`,
   shortcutsTitle: 'Keyboard shortcuts',
   shortcutsText:
-    'With the frame focused: Space plays or pauses, and the Left and Right arrow keys step one frame.',
+    'With the frame focused: Space plays or pauses, Left/Right step one frame, Ctrl+Z undoes, Ctrl+Y (or Ctrl+Shift+Z) redoes, and Delete/Backspace removes the selected annotation.',
   stepsTitle: 'How it works',
   steps: [
     'Choose a short clip or a still image from this device.',
@@ -175,9 +224,38 @@ const ar: TelestratorCopy = {
   seek: 'التنقل داخل الفيديو',
   timeReadout: 'الوقت الحالي ومدة المقطع',
   toolsTitle: 'أدوات الرسم',
-  tools: { arrow: 'سهم', circle: 'دائرة', pass: 'خط تمرير', zone: 'منطقة' },
+  tools: {
+    arrow: 'سهم',
+    circle: 'دائرة',
+    pass: 'خط تمرير',
+    zone: 'منطقة',
+    'curved-arrow': 'سهم منحني',
+    pen: 'قلم حر',
+    text: 'نص / تسمية',
+    spotlight: 'تسليط الضوء على لاعب',
+  },
+  select: 'تحديد',
+  selectHint: 'انقر على رسم لتحديده، واسحبه للتحريك، أو اسحب إحدى زواياه لتغيير حجمه.',
   undo: 'تراجع',
+  redo: 'إعادة',
+  deleteSelected: 'حذف المحدد',
   clear: 'مسح',
+  styleTitle: 'النمط',
+  colorLabel: 'اللون',
+  customColor: 'لون مخصص',
+  strokeWidthLabel: 'سماكة الخط',
+  widthThin: 'رفيع',
+  widthMedium: 'متوسط',
+  widthThick: 'سميك',
+  dashed: 'متقطع',
+  solid: 'متصل',
+  opacityLabel: 'شفافية المنطقة / تسليط الضوء',
+  textLabel: 'نص التسمية',
+  textPlaceholder: 'ملاحظة تدريبية قصيرة…',
+  textHint: 'اختر «نص / تسمية»، انقر على الإطار، ثم اكتب هنا.',
+  speedLabel: 'سرعة التشغيل',
+  frameBack: '−1 إطار',
+  frameForward: '+1 إطار',
   exportSnapshot: 'تصدير لقطة (PNG)',
   exporting: 'جارٍ التصدير…',
   exportHint: 'يدمج الإطار الحالي مع جميع الرسوم بدقّة الوسائط الأصلية ثم ينزّل ملف PNG.',
@@ -187,7 +265,7 @@ const ar: TelestratorCopy = {
   snapshotDownloaded: (filename) => `تم تنزيل اللقطة: ${filename}`,
   shortcutsTitle: 'اختصارات لوحة المفاتيح',
   shortcutsText:
-    'عند التركيز على الإطار: مفتاح المسافة للتشغيل أو الإيقاف المؤقت، وسهما اليسار واليمين للتنقل إطاراً واحداً.',
+    'عند التركيز على الإطار: مفتاح المسافة للتشغيل أو الإيقاف المؤقت، وسهما اليسار واليمين للتنقل إطاراً واحداً، وCtrl+Z للتراجع، وCtrl+Y (أو Ctrl+Shift+Z) للإعادة، وDelete/Backspace لحذف الرسم المحدد.',
   stepsTitle: 'طريقة الاستخدام',
   steps: [
     'اختر مقطعاً قصيراً أو صورة ثابتة من جهازك.',

@@ -1,6 +1,6 @@
-import type { ISODateString, NormalizedPoint } from './common'
-import { pointDistance, polygonArea } from './drawingGeometry'
-import type { DrawingStyle, TacticalDrawing } from './tactics'
+import type { ISODateString, NormalizedPoint } from './common.js'
+import { pointDistance, polygonArea } from './drawingGeometry.js'
+import type { DrawingStyle, TacticalDrawing } from './tactics.js'
 
 /**
  * Non-destructive smart coaching layers. They live alongside — never inside —

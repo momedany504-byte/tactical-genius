@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ImagePlus, LockKeyhole, Save, ShieldCheck, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { ImageCropperModal } from '@/components/media/ImageCropperModal'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { TextField } from '@/components/ui/TextField'
 import { canUseProFeature } from '@/config/entitlements'
@@ -57,7 +58,7 @@ function BrandKitPreview({ kit }: { kit: ClubBrandKit | null }) {
         </div>
         <div className="mt-4 flex items-center gap-3 rounded-xl border border-line bg-canvas/40 p-3">
           <span className="size-11 shrink-0 overflow-hidden rounded-full border border-line-strong" style={{ background: kit?.primaryColor ?? '#2FBF7A' }}>
-            {kit?.logoDataUrl ? <img src={kit.logoDataUrl} alt="" className="size-full object-contain" /> : null}
+            {kit?.logoDataUrl ? <img src={kit.logoDataUrl} alt="" className="size-full object-cover" /> : null}
           </span>
           <span>
             <span className="block text-[12.5px] font-semibold text-ink">{kit?.teamName || t('Your club identity')}</span>
@@ -82,6 +83,7 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
   const [draft, setDraft] = useState<ClubBrandKit>(() => initialDraft(saved))
   const [logoError, setLogoError] = useState<BrandLogoError | null>(null)
   const [logoBusy, setLogoBusy] = useState(false)
+  const [logoCropFile, setLogoCropFile] = useState<File | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const logoInput = useRef<HTMLInputElement>(null)
@@ -164,7 +166,7 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
         <p className="text-[11px] font-semibold text-ink-muted">{t('Team Logo')}</p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <span className="grid size-16 place-items-center overflow-hidden rounded-xl border border-line bg-surface/70">
-            {draft.logoDataUrl ? <img src={draft.logoDataUrl} alt={t('Team Logo preview')} className="size-full object-contain" /> : <ImagePlus className="size-5 text-ink-subtle" aria-hidden="true" />}
+            {draft.logoDataUrl ? <img src={draft.logoDataUrl} alt={t('Team Logo preview')} className="size-full object-cover" /> : <ImagePlus className="size-5 text-ink-subtle" aria-hidden="true" />}
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap gap-2">
@@ -178,7 +180,17 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
               ) : null}
             </div>
             <p className="mt-1.5 text-[10.5px] leading-4 text-ink-subtle">{t('PNG, JPG or WebP only. The crest is resized to 256×256 automatically.')}</p>
-            <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true" data-brand-logo-input="" onChange={(event) => { void uploadLogo(event.target.files?.[0] ?? null) }} />
+            <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true" data-brand-logo-input="" onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (!file || logoBusy) return
+              setMessage('')
+              setError('')
+              const problem = validateBrandLogoFile(file)
+              if (problem) { setLogoError(problem); return }
+              setLogoError(null)
+              setLogoCropFile(file)
+            }} />
           </div>
         </div>
         {logoError ? <p role="alert" className="mt-2 text-[11px] leading-5 text-gold-200">{t(LOGO_ERROR_KEYS[logoError])}</p> : null}
@@ -194,6 +206,20 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
           <Save className="size-4" aria-hidden="true" />{t('Save Club Brand Kit')}
         </Button>
       </div>
+      <ImageCropperModal
+        open={logoCropFile !== null}
+        file={logoCropFile}
+        initialPreset="circle"
+        maxDimension={512}
+        title="Crop team logo"
+        onCancel={() => setLogoCropFile(null)}
+        onConfirm={async (cropped) => {
+          const extension = cropped.blob.type === 'image/png' ? 'png' : 'webp'
+          await uploadLogo(new File([cropped.blob], `team-logo.${extension}`, { type: cropped.blob.type }))
+          setLogoCropFile(null)
+          if (logoInput.current) logoInput.current.value = ''
+        }}
+      />
     </Card>
   )
 }

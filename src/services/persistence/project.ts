@@ -1,4 +1,4 @@
-import type { ClubBrandKit, Formation, Squad, TacticalSession } from '@/domain'
+import type { ClubBrandKit, Formation, Squad, TacticalSession } from '../../domain/index.js'
 
 export const PROJECT_SCHEMA_VERSION = 1 as const
 export interface ProjectData {

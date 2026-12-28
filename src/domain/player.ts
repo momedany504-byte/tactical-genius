@@ -1,4 +1,4 @@
-import type { EntityId } from './common'
+import type { EntityId } from './common.js'
 
 /** Canonical position codes used by formation slots, lineups, and player profiles. */
 export const PLAYER_POSITIONS = [

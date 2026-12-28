@@ -1,7 +1,7 @@
-import { isWithinRange } from './coordinates'
-import type { MatchFormatId } from './format.types'
-import type { NumericRange } from './common'
-import { PITCH_FORMATS } from './pitchFormats'
+import { isWithinRange } from './coordinates.js'
+import type { MatchFormatId } from './format.types.js'
+import type { NumericRange } from './common.js'
+import { PITCH_FORMATS } from './pitchFormats.js'
 
 /**
  * Pitch measurement model.

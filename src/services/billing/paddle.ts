@@ -118,7 +118,8 @@ export function resetPaddleClientForTests(): void {
 
 export interface OpenPaddleCheckoutInput {
   plan: CheckoutPlanId
-  userId: string
+  /** Present for signed-in buyers; omitted for the pay-first guest flow. */
+  userId?: string
   email?: string | null
   language: 'en' | 'ar'
   onEvent?: (event: PaddleEvent) => void
@@ -134,7 +135,7 @@ export async function openPaddleCheckout(input: OpenPaddleCheckoutInput): Promis
   if (!config) throw new PaddleCheckoutError('not_configured', 'Checkout is not configured on this deployment.')
   const priceId = checkoutPriceId(config, input.plan)
   if (!priceId) throw new PaddleCheckoutError('price_not_configured', 'This plan is not available at checkout yet.')
-  if (!input.userId.trim()) throw new PaddleCheckoutError('open_failed', 'Sign in before continuing to checkout.')
+  const userId = input.userId?.trim() ?? ''
   let paddle: PaddleClient
   try {
     paddle = await loadPaddleClient()
@@ -148,15 +149,21 @@ export async function openPaddleCheckout(input: OpenPaddleCheckoutInput): Promis
   const cleanup = () => { eventListeners.delete(listener) }
   try {
     const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const successPath = userId
+      ? `/workspace?checkout=success&plan=${input.plan}`
+      : `/activate-account?plan=${input.plan}`
     paddle.Checkout.open({
       items: [{ priceId, quantity: 1 }],
-      customData: { user_id: input.userId, ...(input.email ? { email: input.email } : {}) },
+      customData: {
+        ...(userId ? { user_id: userId } : {}),
+        ...(input.email ? { email: input.email } : {}),
+      },
       ...(input.email ? { customer: { email: input.email } } : {}),
       settings: {
         displayMode: 'overlay',
         theme: 'dark',
         locale: input.language === 'ar' ? 'ar' : 'en',
-        ...(origin ? { successUrl: `${origin}/workspace?checkout=success&plan=${input.plan}` } : {}),
+        ...(origin ? { successUrl: `${origin}${successPath}` } : {}),
       },
     })
   } catch {

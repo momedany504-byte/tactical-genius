@@ -21,7 +21,14 @@ type JsonRecord = Record<string, unknown>
 export interface PaddleWebhookOutcome {
   handled: boolean
   duplicate?: boolean
-  kind: 'pack_credits' | 'pro_subscription' | 'transaction_logged' | 'ignored' | 'duplicate'
+  kind:
+    | 'pack_credits'
+    | 'pro_subscription'
+    | 'pending_pack_credits'
+    | 'pending_pro_subscription'
+    | 'transaction_logged'
+    | 'ignored'
+    | 'duplicate'
   user_id?: string | null
 }
 
@@ -62,7 +69,23 @@ export function paddleEventUserId(data: JsonRecord): string | null {
 
 export function paddleEventEmail(data: JsonRecord): string | null {
   const customer = isRecord(data.customer) ? data.customer : {}
-  return text(customer.email) ?? text(data.customer_email) ?? text(data.email)
+  const details = isRecord(data.details) ? data.details : {}
+  const billingDetails = isRecord(details.billing_details) ? details.billing_details : {}
+  const directBillingDetails = isRecord(data.billing_details) ? data.billing_details : {}
+  return (
+    text(customer.email) ??
+    text(data.customer_email) ??
+    text(data.email) ??
+    text(billingDetails.email) ??
+    text(directBillingDetails.email) ??
+    null
+  )
+}
+
+/** Buyer email normalized exactly like the SQL pending-entitlement key. */
+export function normalizePaddleEmail(value: unknown): string | null {
+  const email = text(value)?.toLowerCase().replace(/\s+/g, '')
+  return email && email.includes('@') && email.length <= 320 ? email : null
 }
 
 /** Every line-item price id in Paddle's transaction/subscription payload shapes. */
@@ -121,7 +144,7 @@ async function logTransaction(
   env: PaddleWebhookEnvironment,
   fetcher: typeof fetch,
   data: JsonRecord,
-  userId: string,
+  userId: string | null,
   priceId: string | null,
 ): Promise<void> {
   const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
@@ -192,7 +215,7 @@ export async function processPaddleEvent(
   if (!event) return { handled: false, kind: 'ignored' }
   const { eventType, data } = event
   const userId = paddleEventUserId(data)
-  const email = paddleEventEmail(data)
+  const email = normalizePaddleEmail(paddleEventEmail(data))
   const priceIds = paddleEventPriceIds(data)
   const packPrice = env.PADDLE_PACK_PRICE_ID?.trim() || ''
   const proPrice = env.PADDLE_PRO_PRICE_ID?.trim() || ''
@@ -200,20 +223,55 @@ export async function processPaddleEvent(
   const matchesPro = Boolean(proPrice) && priceIds.includes(proPrice)
 
   if (eventType === 'transaction.completed') {
-    if (!userId) return { handled: false, kind: 'ignored' }
+    // A verified purchase without an auth user is normal in the pay-first flow:
+    // the entitlement is keyed by the normalized email Paddle collected.
+    if (!userId && !email) {
+      console.warn(`[paddle-webhook] ${event.eventId} transaction.completed has no user id or customer email; cannot link entitlement.`)
+      return { handled: false, kind: 'ignored' }
+    }
     const priceId = matchesPack ? packPrice : matchesPro ? proPrice : priceIds[0] ?? null
     // Log first. Its primary key makes a retry harmless if a later RPC fails.
     await logTransaction(env, fetcher, data, userId, priceId)
     if (matchesPack) {
-      await postRpc(env, 'tg_grant_pack_credits', {
-        p_user_id: userId,
-        p_credits: PRICING.pack.analyses,
-        p_email: email,
-      }, fetcher)
+      if (userId) {
+        await postRpc(env, 'tg_grant_pack_credits', {
+          p_user_id: userId,
+          p_credits: PRICING.pack.analyses,
+          p_email: email,
+        }, fetcher)
+      } else {
+        await postRpc(env, 'tg_grant_pending_pack_credits', {
+          p_email: email,
+          p_credits: PRICING.pack.analyses,
+        }, fetcher)
+      }
       markMutated?.()
-      return { handled: true, kind: 'pack_credits', user_id: userId }
+      return {
+        handled: true,
+        kind: userId ? 'pack_credits' : 'pending_pack_credits',
+        user_id: userId,
+      }
     }
     if (matchesPro || text(data.subscription_id)) {
+      // Guests have no account to attach to yet. Apply the Pro state to the
+      // pending row now (the subscription.activated event that follows will
+      // refresh its billing period), so even an out-of-order webhook links it.
+      if (!userId && matchesPro && email) {
+        const subscriptionId = text(data.subscription_id)
+        if (subscriptionId) {
+          await postRpc(env, 'tg_apply_pending_pro_subscription', {
+            p_email: email,
+            p_subscription_id: subscriptionId,
+            p_customer_id: text(data.customer_id),
+            p_status: subscriptionStatusFor(eventType, data),
+            p_period_start: null,
+            p_period_end: null,
+            p_monthly_limit: PRICING.pro.analyses,
+          }, fetcher)
+          markMutated?.()
+          return { handled: true, kind: 'pending_pro_subscription', user_id: null }
+        }
+      }
       return { handled: true, kind: 'transaction_logged', user_id: userId }
     }
     return { handled: true, kind: 'transaction_logged', user_id: userId }
@@ -221,7 +279,10 @@ export async function processPaddleEvent(
 
   if (eventType === 'subscription.activated' || eventType === 'subscription.updated'
     || eventType === 'subscription.canceled' || eventType === 'subscription.past_due') {
-    if (!userId) return { handled: false, kind: 'ignored' }
+    if (!userId && !email) {
+      console.warn(`[paddle-webhook] ${event.eventId} ${eventType} has no user id or customer email; cannot link entitlement.`)
+      return { handled: false, kind: 'ignored' }
+    }
     // If line items are present they must be the server-configured Pro price.
     // Cancellation/status events may omit line items; Paddle's signature and
     // event type still authenticate the state change.
@@ -231,18 +292,34 @@ export async function processPaddleEvent(
     const status = subscriptionStatusFor(eventType, data)
     const period = subscriptionPeriod(data)
     const subscriptionCustomerId = text(data.customer_id)
-    await postRpc(env, 'tg_apply_pro_subscription', {
-      p_user_id: userId,
-      p_subscription_id: subscriptionId,
-      p_customer_id: subscriptionCustomerId,
-      p_status: status,
-      p_period_start: period.start,
-      p_period_end: period.end,
-      p_monthly_limit: PRICING.pro.analyses,
-      p_email: email,
-    }, fetcher)
+    if (userId) {
+      await postRpc(env, 'tg_apply_pro_subscription', {
+        p_user_id: userId,
+        p_subscription_id: subscriptionId,
+        p_customer_id: subscriptionCustomerId,
+        p_status: status,
+        p_period_start: period.start,
+        p_period_end: period.end,
+        p_monthly_limit: PRICING.pro.analyses,
+        p_email: email,
+      }, fetcher)
+    } else {
+      await postRpc(env, 'tg_apply_pending_pro_subscription', {
+        p_email: email,
+        p_subscription_id: subscriptionId,
+        p_customer_id: subscriptionCustomerId,
+        p_status: status,
+        p_period_start: period.start,
+        p_period_end: period.end,
+        p_monthly_limit: PRICING.pro.analyses,
+      }, fetcher)
+    }
     markMutated?.()
-    return { handled: true, kind: 'pro_subscription', user_id: userId }
+    return {
+      handled: true,
+      kind: userId ? 'pro_subscription' : 'pending_pro_subscription',
+      user_id: userId,
+    }
   }
 
   return { handled: false, kind: 'ignored' }

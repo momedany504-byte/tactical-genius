@@ -9,7 +9,7 @@ import { validateTacticalAnalysisOutput } from '../src/domain/analysisQueue.js'
 import type { AnalystMode } from '../src/domain/analysis.js'
 import type { TacticalAnalysisOutput } from '../src/domain/analysisQueue.js'
 
-export const PROVIDER_NAMES = ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'github', 'cloudflare'] as const
+export const PROVIDER_NAMES = ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'nvidia', 'github', 'cloudflare'] as const
 export type ProviderName = (typeof PROVIDER_NAMES)[number]
 
 export interface ProviderEnvironment {
@@ -23,11 +23,15 @@ export interface ProviderEnvironment {
   MISTRAL_MODEL?: string
   OPENROUTER_API_KEY?: string
   OPENROUTER_MODEL?: string
+  NVIDIA_API_KEY?: string
+  NVIDIA_MODEL?: string
   GITHUB_MODELS_TOKEN?: string
   GITHUB_MODELS_MODEL?: string
   CLOUDFLARE_ACCOUNT_ID?: string
   CLOUDFLARE_API_TOKEN?: string
   CLOUDFLARE_MODEL?: string
+  /** Public site origin used for OpenRouter app-attribution headers. */
+  APP_ORIGIN?: string
 }
 
 export interface AnalysisMessage {
@@ -42,6 +46,8 @@ export interface ProviderDefinition {
   model: string
   /** OpenAI-compatible JSON-object response mode; Cloudflare Workers AI may not support it on every model. */
   supportsJsonObject: boolean
+  /** Extra request headers (for example OpenRouter attribution). Never put secrets here. */
+  extraHeaders?: Record<string, string>
 }
 
 export const ANALYSIS_TEMPERATURE = 0.2
@@ -52,8 +58,14 @@ export const PROVIDER_RETRY_DELAY_MS = 500
 /** Cloudflare defaults max_tokens to 256, far too small for the full analysis JSON. */
 export const CLOUDFLARE_MAX_TOKENS = 4096
 /** The quality-consistent primary pool. Cloudflare is always reserved for the final fallback. */
-export const PRIMARY_PROVIDER_ORDER = ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter'] as const
+export const PRIMARY_PROVIDER_ORDER = ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'nvidia'] as const
 export const FINAL_FALLBACK_PROVIDER = 'cloudflare' as const
+/** Current supported Cerebras shared-inference model (llama-3.3-70b was retired). */
+export const CEREBRAS_DEFAULT_MODEL = 'gpt-oss-120b'
+/** NVIDIA NIM OpenAI-compatible hosted default; override with NVIDIA_MODEL. */
+export const NVIDIA_DEFAULT_MODEL = 'qwen/qwen4-35b-a3b'
+export const OPENROUTER_APP_TITLE = 'Tactical Genius'
+export const OPENROUTER_DEFAULT_REFERER = 'https://tacticalgenius.app'
 
 let providerRotationCounter = 0
 
@@ -169,7 +181,7 @@ export function buildProviderRegistry(env: ProviderEnvironment): ProviderDefinit
       name: 'cerebras',
       endpoint: 'https://api.cerebras.ai/v1/chat/completions',
       apiKey: cerebrasKey,
-      model: read(env.CEREBRAS_MODEL) || 'llama-3.3-70b',
+      model: read(env.CEREBRAS_MODEL) || CEREBRAS_DEFAULT_MODEL,
       supportsJsonObject: true,
     })
   }
@@ -192,6 +204,24 @@ export function buildProviderRegistry(env: ProviderEnvironment): ProviderDefinit
       endpoint: 'https://openrouter.ai/api/v1/chat/completions',
       apiKey: openrouterKey,
       model: read(env.OPENROUTER_MODEL) || 'openrouter/free',
+      supportsJsonObject: true,
+      extraHeaders: {
+        // OpenRouter uses these for app attribution/rate-limit accounting.
+        // Both the legacy X-Title and the current X-OpenRouter-Title are sent.
+        'HTTP-Referer': read(env.APP_ORIGIN) || OPENROUTER_DEFAULT_REFERER,
+        'X-Title': OPENROUTER_APP_TITLE,
+        'X-OpenRouter-Title': OPENROUTER_APP_TITLE,
+      },
+    })
+  }
+
+  const nvidiaKey = read(env.NVIDIA_API_KEY)
+  if (nvidiaKey) {
+    registry.push({
+      name: 'nvidia',
+      endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions',
+      apiKey: nvidiaKey,
+      model: read(env.NVIDIA_MODEL) || NVIDIA_DEFAULT_MODEL,
       supportsJsonObject: true,
     })
   }
@@ -1051,6 +1081,30 @@ function logInvalidProviderOutput(provider: ProviderDefinition, stage: string, t
   )
 }
 
+/**
+ * Structured provider failure log. Never includes credentials and truncates
+ * upstream error bodies so a 5xx HTML page or verbose JSON error cannot spam
+ * Vercel runtime logs. Status is logged separately from the detail.
+ */
+function logProviderFailure(provider: ProviderDefinition, status: number | null, detail: unknown): void {
+  const raw = errorDetail(detail)
+  const message = sanitizeProviderError(raw, [provider.apiKey]).slice(0, 300)
+  const statusPart = status === null ? '' : ` with HTTP ${status}`
+  console.error(`[analysis-providers] ${provider.name} failed${statusPart}: ${message || 'no error detail'}`)
+}
+
+function errorDetail(error: unknown): string {
+  if (typeof error === 'string') return error
+  if (error instanceof Error) return error.message || error.name
+  try { return JSON.stringify(error) ?? String(error) } catch { return String(error) }
+}
+
+/** True for the standard AbortController signal and legacy timeout signal names. */
+function isTimeoutError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  return error.name === 'TimeoutError' || error.name === 'AbortError'
+}
+
 /** Reason the model stopped, e.g. `length` when output was cut off at max_tokens. */
 function finishReason(payload: unknown): string {
   if (!isRecordValue(payload) || !Array.isArray(payload.choices)) return ''
@@ -1117,22 +1171,29 @@ export async function requestProviderAnalysis(
   const totalAttempts = provider.name === 'gemini' ? 2 : 1
   let response: Response | undefined
   for (let attempt = 1; ; attempt += 1) {
+    // A per-provider AbortController bounds this attempt so one hung gateway
+    // cannot consume the whole Vercel function budget. Cleared in `finally`.
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS)
     try {
       response = await fetcher(provider.endpoint, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${provider.apiKey}`,
+          ...(provider.extraHeaders ?? {}),
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+        signal: controller.signal,
       })
     } catch (error) {
-      const name = error instanceof Error ? error.name : ''
-      const message = name === 'TimeoutError' || name === 'AbortError'
+      const message = isTimeoutError(error) || controller.signal.aborted
         ? 'Provider request timed out.'
         : 'Provider request failed before a response was received.'
+      logProviderFailure(provider, null, message)
       throw new ProviderRequestError(provider.name, message)
+    } finally {
+      clearTimeout(timeout)
     }
     if (response.ok) break
     if (attempt < totalAttempts && (response.status === 429 || response.status === 503)) {
@@ -1147,8 +1208,10 @@ export async function requestProviderAnalysis(
     } catch {
       /* The status code alone is enough to report the failure. */
     }
-    const suffix = detail.trim() ? `: ${detail.trim()}` : ''
-    throw new ProviderRequestError(provider.name, `HTTP ${response.status}${suffix}`, {
+    const sanitizedDetail = sanitizeProviderError(detail, [provider.apiKey])
+    const sanitizedSuffix = sanitizedDetail.trim() ? `: ${sanitizedDetail.trim()}` : ''
+    logProviderFailure(provider, response.status, sanitizedDetail)
+    throw new ProviderRequestError(provider.name, `HTTP ${response.status}${sanitizedSuffix}`, {
       status: response.status,
       rateLimited: response.status === 429,
     })

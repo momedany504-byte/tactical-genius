@@ -1,5 +1,5 @@
-import type { EntityId } from './common'
-import type { MatchFormatId } from './format.types'
+import type { EntityId } from './common.js'
+import type { MatchFormatId } from './format.types.js'
 /**
  * Training equipment placed on the pitch.
  *

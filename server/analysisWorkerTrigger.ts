@@ -49,6 +49,7 @@ function workerSecrets(env: AnalysisWorkerEnvironment): string[] {
     env.CEREBRAS_API_KEY,
     env.MISTRAL_API_KEY,
     env.OPENROUTER_API_KEY,
+    env.NVIDIA_API_KEY,
     env.GITHUB_MODELS_TOKEN,
     env.CLOUDFLARE_API_TOKEN,
   ].filter((value): value is string => typeof value === 'string' && value.trim().length >= 4)

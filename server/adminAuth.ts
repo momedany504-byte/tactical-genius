@@ -20,14 +20,18 @@ export type IdentityCheck =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
-/** Comma-separated, case-insensitive allowlist. Missing/empty fails closed. */
+/** Verified product owner fallback so the owner keeps admin + Pro sync without an env var. */
+export const OWNER_ADMIN_EMAIL = 'momedany504@gmail.com'
+
+/** Owner email plus the comma-separated, case-insensitive env allowlist. */
 export function adminPriorityEmails(env: Pick<AdminAuthEnvironment, 'ADMIN_PRIORITY_EMAILS'>): Set<string> {
-  return new Set(
-    (env.ADMIN_PRIORITY_EMAILS ?? '')
+  return new Set([
+    OWNER_ADMIN_EMAIL,
+    ...(env.ADMIN_PRIORITY_EMAILS ?? '')
       .split(',')
       .map((email) => email.trim().toLowerCase())
       .filter(Boolean),
-  )
+  ])
 }
 
 /** Verifies a bearer token against Supabase's own `/auth/v1/user` endpoint. */

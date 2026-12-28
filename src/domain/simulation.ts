@@ -1,6 +1,6 @@
-import type { NormalizedPoint, TeamSide } from './common'
-import type { PlayerInstruction } from './tactics'
-import type { SessionWorkspace } from './session'
+import type { NormalizedPoint, TeamSide } from './common.js'
+import type { PlayerInstruction } from './tactics.js'
+import type { SessionWorkspace } from './session.js'
 
 export const SIMULATION_ENGINE_VERSION = 'rules-1' as const
 export const DEFAULT_BALL_SCALE = 1

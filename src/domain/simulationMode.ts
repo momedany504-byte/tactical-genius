@@ -1,10 +1,10 @@
-import { formationPointToGlobal, globalPointToFormation } from './coordinates'
-import { attachedBallPoint, resolveBallPosition } from './ball'
-import type { BallSnapCandidate, BallState } from './ball'
-import type { NormalizedPoint, TeamSide } from './common'
-import type { MatchFormatId } from './format.types'
-import type { PitchDimensions } from './pitch'
-import type { TrainingEquipmentItem } from './equipment'
+import { formationPointToGlobal, globalPointToFormation } from './coordinates.js'
+import { attachedBallPoint, resolveBallPosition } from './ball.js'
+import type { BallSnapCandidate, BallState } from './ball.js'
+import type { NormalizedPoint, TeamSide } from './common.js'
+import type { MatchFormatId } from './format.types.js'
+import type { PitchDimensions } from './pitch.js'
+import type { TrainingEquipmentItem } from './equipment.js'
 
 export const SIMULATION_DEFAULT_FRAME_DURATION = 1.5
 export const SIMULATION_MIN_FRAME_DURATION = 0.5

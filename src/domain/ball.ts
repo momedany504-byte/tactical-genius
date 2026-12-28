@@ -1,5 +1,5 @@
-import type { NormalizedPoint, TeamSide } from './common'
-import type { PitchDimensions } from './pitch'
+import type { NormalizedPoint, TeamSide } from './common.js'
+import type { PitchDimensions } from './pitch.js'
 
 /** Global normalized ball position (x: 0 left goal line → 1 right goal line, y: top → bottom touchline). */
 export interface BallState {

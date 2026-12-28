@@ -1,8 +1,8 @@
-import type { MatchFormatId } from './format.types'
-import type { TeamSide } from './common'
-import type { NormalizedPoint } from './common'
-import type { PlayerDuty } from './tactics'
-import type { EquipmentType } from './equipment'
+import type { MatchFormatId } from './format.types.js'
+import type { TeamSide } from './common.js'
+import type { NormalizedPoint } from './common.js'
+import type { PlayerDuty } from './tactics.js'
+import type { EquipmentType } from './equipment.js'
 
 export const ANALYSIS_SCHEMA_VERSION = 1 as const
 

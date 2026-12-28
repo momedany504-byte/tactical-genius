@@ -3,6 +3,8 @@ import type { ChangeEvent } from 'react'
 import { ImagePlus, Trash2, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
+import { ImageCropperModal } from '@/components/media/ImageCropperModal'
+import type { ImageCropResult } from '@/components/media/ImageCropperModal'
 import { Select } from '@/components/ui/Select'
 import { TextField } from '@/components/ui/TextField'
 import { PLAYER_ATTRIBUTE_KEYS, validatePlayerDraft } from '@/domain'
@@ -46,6 +48,7 @@ export function PlayerFormDialog({ squad, player, onSubmit, onClose }: PlayerFor
   const [attributeInputs, setAttributeInputs] = useState(() => attributesToInputs(player?.attributes ?? {}))
   const [photoUrl, setPhotoUrl] = useState<string | null>(player?.photoUrl ?? null)
   const [photoError, setPhotoError] = useState<string | null>(null)
+  const [photoCropFile, setPhotoCropFile] = useState<File | null>(null)
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [submitted, setSubmitted] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -64,24 +67,33 @@ export function PlayerFormDialog({ squad, player, onSubmit, onClose }: PlayerFor
   const show = (field: string) => submitted || touched[field] === true
   const mark = (field: string) => setTouched((current) => ({ ...current, [field]: true }))
 
-  const handlePhotoChange = async (event: ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
+    event.target.value = ''
     if (!file) return
     mark('photoUrl')
+    setPhotoError(null)
+    setPhotoCropFile(file)
+  }
+
+  const handlePhotoCropped = async (cropped: ImageCropResult) => {
+    const extension = cropped.blob.type === 'image/png' ? 'png' : 'webp'
+    const file = new File([cropped.blob], `player-photo.${extension}`, { type: cropped.blob.type })
     const result = await readPhotoFile(file)
     if (!result.ok) {
       setPhotoError(result.error)
-      event.target.value = ''
       return
     }
     setPhotoError(null)
     setPhotoUrl(result.dataUrl)
+    setPhotoCropFile(null)
   }
 
   const handleRemovePhoto = () => {
     mark('photoUrl')
     setPhotoError(null)
     setPhotoUrl(null)
+    setPhotoCropFile(null)
     if (fileRef.current) fileRef.current.value = ''
   }
 
@@ -273,6 +285,18 @@ export function PlayerFormDialog({ squad, player, onSubmit, onClose }: PlayerFor
           ) : null}
         </fieldset>
       </div>
+      <ImageCropperModal
+        open={photoCropFile !== null}
+        file={photoCropFile}
+        initialPreset="circle"
+        maxDimension={384}
+        title={editing ? `Crop ${player.fullName}'s photo` : 'Crop player photo'}
+        onCancel={() => {
+          setPhotoCropFile(null)
+          if (fileRef.current) fileRef.current.value = ''
+        }}
+        onConfirm={handlePhotoCropped}
+      />
     </Dialog>
   )
 }

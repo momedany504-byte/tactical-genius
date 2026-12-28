@@ -2,10 +2,10 @@
  * Structured tactical analysis output returned by queue workers and validated
  * on both the server and the browser before rendering.
  */
-import type { NormalizedPoint, TeamSide } from './common'
-import { PLAYER_INSTRUCTION_TAGS } from './tactics'
-import type { PlayerDuty, PlayerInstructionTag } from './tactics'
-import type { AnalystMode } from './analysis'
+import type { NormalizedPoint, TeamSide } from './common.js'
+import { PLAYER_INSTRUCTION_TAGS } from './tactics.js'
+import type { PlayerDuty, PlayerInstructionTag } from './tactics.js'
+import type { AnalystMode } from './analysis.js'
 
 export const TACTICAL_ANALYSIS_SCHEMA_VERSION = 2 as const
 
