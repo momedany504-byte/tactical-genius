@@ -66,6 +66,10 @@ export interface AnalysisCounterTactic {
   reason: string
   execution: string
   risk: string
+  pressing_trap_trigger?: string
+  target_half_space?: string
+  opponent_kill_sequence?: string
+  trade_off?: string
 }
 
 export interface AnalysisTransitionAudit {
@@ -74,6 +78,9 @@ export interface AnalysisTransitionAudit {
   pressing_risk: string
   cover_shadow: string
   fix: string
+  recovery_distance_meters?: string
+  most_exposed_channel?: string
+  counter_press_rule?: string
 }
 
 export interface AnalysisDrill {
@@ -85,7 +92,43 @@ export interface AnalysisDrill {
   progression: string
   regression: string
   duration: string
+  pitch_dimensions_meters?: string
+  player_split?: string
+  sets?: string
+  ball_start_restart_trigger?: string
+  scoring_condition?: string
 }
+
+/**
+ * Non-destructive overlay suggestion. Coordinates are global normalized
+ * pitch space (0–1); malformed items are dropped before this type is built.
+ */
+export type SuggestedDrawing =
+  | {
+      id: string
+      type: 'arrow'
+      label: string
+      color: string
+      from: NormalizedPoint
+      to: NormalizedPoint
+    }
+  | {
+      id: string
+      type: 'zone'
+      label: string
+      color: string
+      center: NormalizedPoint
+      radius: number
+    }
+  | {
+      id: string
+      type: 'highlight'
+      label: string
+      color: string
+      center?: NormalizedPoint
+      radius?: number
+      playerId?: string
+    }
 
 /** A safe, structured action the coach can apply to the live board with Undo. */
 export type AnalysisBoardAction =
@@ -131,6 +174,15 @@ export interface TacticalAnalysisOutput {
   drill?: AnalysisDrill
   /** Optional Apply-to-Board payload; validated again before mutating a board. */
   board_actions?: AnalysisBoardAction[]
+  /** Full Analysis structural decision layer. */
+  blind_spot?: string
+  opponent_kill_sequence?: string
+  overload_and_halfspace_verdict?: string
+  tactical_fix?: string
+  trade_off?: string
+  training_drill?: string
+  /** Non-destructive AI Overlay suggestions for every workflow. */
+  suggested_drawings?: SuggestedDrawing[]
 }
 
 /** Queue row shape as returned by Supabase and consumed by the Operations Room. */
@@ -259,6 +311,7 @@ function readCounterTactics(value: unknown): AnalysisCounterTactic[] | undefined
       reason: readText(item, 'reason', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
       execution: readText(item, 'execution', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
       risk: readText(item, 'risk', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+      ...optionalTexts(item, ['pressing_trap_trigger', 'target_half_space', 'opponent_kill_sequence', 'trade_off']),
     }
   })
 }
@@ -275,6 +328,7 @@ function readTransitionAudit(value: unknown): AnalysisTransitionAudit[] | undefi
       pressing_risk: readText(item, 'pressing_risk', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
       cover_shadow: readText(item, 'cover_shadow', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
       fix: readText(item, 'fix', path, MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+      ...optionalTexts(item, ['recovery_distance_meters', 'most_exposed_channel', 'counter_press_rule']),
     }
   })
 }
@@ -296,7 +350,17 @@ function readDrill(value: unknown): AnalysisDrill | undefined {
     progression: readText(value, 'progression', 'drill', MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
     regression: readText(value, 'regression', 'drill', MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
     duration: readText(value, 'duration', 'drill', MAX_FIELD, DEFAULT_ANALYSIS_TEXT),
+    ...optionalTexts(value, ['pitch_dimensions_meters', 'player_split', 'sets', 'ball_start_restart_trigger', 'scoring_condition']),
   }
+}
+
+function optionalTexts<K extends string>(record: Record<string, unknown>, keys: readonly K[]): Partial<Record<K, string>> {
+  const result: Partial<Record<K, string>> = {}
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim() && value.length <= MAX_FIELD) result[key] = value.trim()
+  }
+  return result
 }
 
 function unitPoint(value: unknown, path: string): NormalizedPoint | null {
@@ -380,6 +444,67 @@ export function parseAnalysisBoardActions(value: unknown): AnalysisBoardAction[]
   })
 }
 
+function clampUnit(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  return Math.max(0, Math.min(1, value))
+}
+
+function parsePoint(value: unknown): NormalizedPoint | null {
+  if (!isRecord(value)) return null
+  const x = clampUnit(value.x)
+  const y = clampUnit(value.y)
+  return x === null || y === null ? null : { x, y }
+}
+
+function validOverlayColor(value: unknown): string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : '#2FBF7A'
+}
+
+/** Parses AI overlay suggestions defensively; malformed entries disappear. */
+export function parseSuggestedDrawings(value: unknown): SuggestedDrawing[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) return []
+  const parsed: SuggestedDrawing[] = []
+  for (const [index, item] of value.slice(0, 24).entries()) {
+    if (!isRecord(item) || typeof item.type !== 'string') continue
+    const id = typeof item.id === 'string' && item.id.trim() && item.id.length <= 120
+      ? item.id.trim() : `ai-overlay-${index + 1}`
+    const labelValue = typeof item.label === 'string' ? item.label.trim().slice(0, 120) : ''
+    const label = labelValue || 'AI suggestion'
+    const color = validOverlayColor(item.color)
+    if (item.type === 'arrow') {
+      const from = parsePoint(item.from)
+      const to = parsePoint(item.to)
+      if (!from || !to || Math.hypot(to.x - from.x, to.y - from.y) < 0.008) continue
+      parsed.push({ id, type: 'arrow', label, color, from, to })
+      continue
+    }
+    if (item.type === 'zone') {
+      const center = parsePoint(item.center)
+      const radius = typeof item.radius === 'number' && Number.isFinite(item.radius)
+        ? Math.max(0.02, Math.min(0.45, item.radius)) : null
+      if (!center || radius === null) continue
+      parsed.push({ id, type: 'zone', label, color, center, radius })
+      continue
+    }
+    if (item.type === 'highlight') {
+      const center = parsePoint(item.center) ?? undefined
+      const playerId = typeof item.playerId === 'string' && item.playerId.trim()
+        ? item.playerId.trim().slice(0, 200) : undefined
+      if (!center && !playerId) continue
+      const radius = typeof item.radius === 'number' && Number.isFinite(item.radius)
+        ? Math.max(0.015, Math.min(0.25, item.radius)) : undefined
+      parsed.push({
+        id, type: 'highlight', label, color,
+        ...(center ? { center } : {}),
+        ...(radius !== undefined ? { radius } : {}),
+        ...(playerId ? { playerId } : {}),
+      })
+    }
+  }
+  return parsed
+}
+
 /**
  * Validates the provider's structured JSON, keeping only the fields defined by
  * the analysis contract. The top-level sections, summary and list containers
@@ -419,6 +544,11 @@ export function validateTacticalAnalysisOutput(
   const transition_audit = readTransitionAudit(value.transition_audit)
   const drill = readDrill(value.drill)
   const board_actions = parseAnalysisBoardActions(value.board_actions)
+  const suggested_drawings = parseSuggestedDrawings(value.suggested_drawings)
+  const structural = optionalTexts(value, [
+    'blind_spot', 'opponent_kill_sequence', 'overload_and_halfspace_verdict',
+    'tactical_fix', 'trade_off', 'training_drill',
+  ])
   const mode = options.analystMode ?? 'standard'
   if (mode === 'counter-tactic' && !counter_tactic?.length) throw new Error('counter_tactic must contain at least one counter-adjustment.')
   if (mode === 'transition-audit' && !transition_audit?.length) throw new Error('transition_audit must contain at least one transition finding.')
@@ -434,6 +564,8 @@ export function validateTacticalAnalysisOutput(
     ...(transition_audit !== undefined ? { transition_audit } : {}),
     ...(drill !== undefined ? { drill } : {}),
     ...(board_actions !== undefined ? { board_actions } : {}),
+    ...(suggested_drawings !== undefined ? { suggested_drawings } : {}),
+    ...structural,
   }
 }
 

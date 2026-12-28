@@ -36,6 +36,8 @@ export interface SharedBoardPayload {
   squads: SharedBoardSquad[]
   /** Optional read-only Matchweek player brief shared through the same safe board snapshot route. */
   playerBrief?: SharedPlayerBrief
+  /** Public document branding: Free = default + watermark, Pro = club identity. */
+  branding?: SharedBoardBranding
 }
 
 export interface SharedPlayerBriefBranding {
@@ -45,6 +47,11 @@ export interface SharedPlayerBriefBranding {
   primaryColor: string
   secondaryColor: string
   logoDataUrl: string | null
+}
+
+export interface SharedBoardBranding extends SharedPlayerBriefBranding {
+  /** Free exports keep the subtle "Powered by Tactical Genius" loop. */
+  watermark: boolean
 }
 
 export interface SharedPlayerBrief extends MatchweekPlayerBrief {
@@ -58,6 +65,7 @@ export interface SharedBoardLinkInput {
   language: 'en' | 'ar'
   notes?: string
   playerBrief?: SharedPlayerBrief
+  branding?: SharedBoardBranding
 }
 
 function sanitizeSquad(squad: Squad): SharedBoardSquad {
@@ -102,6 +110,7 @@ export function buildSharedBoardPayload(input: SharedBoardLinkInput): SharedBoar
     workspace: structuredClone(input.workspace),
     squads,
     ...(input.playerBrief ? { playerBrief: structuredClone(input.playerBrief) } : {}),
+    ...(input.branding ? { branding: structuredClone(input.branding) } : {}),
   }
 }
 
@@ -158,6 +167,18 @@ function validSharedPlayerBrief(value: unknown): value is SharedPlayerBrief {
   return true
 }
 
+function validSharedBranding(value: unknown): value is SharedBoardBranding {
+  if (!isRecord(value)) return false
+  return (value.source === 'club' || value.source === 'default')
+    && sharedBriefText(value.teamName, 120) && Boolean(value.teamName)
+    && sharedBriefText(value.primaryColor, 7) && /^#[0-9a-f]{6}$/i.test(value.primaryColor)
+    && sharedBriefText(value.secondaryColor, 7) && /^#[0-9a-f]{6}$/i.test(value.secondaryColor)
+    && (value.coachName === null || sharedBriefText(value.coachName, 120))
+    && (value.logoDataUrl === null || (typeof value.logoDataUrl === 'string'
+      && (isBrandLogoDataUrl(value.logoDataUrl) || isBrandLogoUrl(value.logoDataUrl))))
+    && typeof value.watermark === 'boolean'
+}
+
 /** Convenience predicate for the API and tests; never throws. */
 export function isValidSharedBoardPayload(value: unknown): value is SharedBoardPayload {
   try {
@@ -189,6 +210,9 @@ export function validateSharedBoardPayload(value: unknown): SharedBoardPayload {
   }
   if (value.playerBrief !== undefined && !validSharedPlayerBrief(value.playerBrief)) {
     throw new Error('Invalid shared player brief.')
+  }
+  if (value.branding !== undefined && !validSharedBranding(value.branding)) {
+    throw new Error('Invalid shared board branding.')
   }
   const simulationValue = value.workspace.simulation
   if (isRecord(simulationValue) && Array.isArray(simulationValue.frames) && simulationValue.frames.length > 60) {

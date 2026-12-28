@@ -183,6 +183,8 @@ export interface BuildPlayerCardInput {
   note?: string | null
   language: PackLanguage
   brandKit?: ClubBrandKit | null
+  /** Server-verified Pro output access; Free output keeps the subtle watermark. */
+  isPro?: boolean
   date?: Date
 }
 
@@ -199,7 +201,7 @@ export function buildPlayerCardModel(input: BuildPlayerCardInput): PlayerCardMod
   const note = input.note === undefined
     ? defaultPlayerCardNote(candidate, language).trim() || null
     : input.note?.trim() || null
-  const branding = resolvePackBranding(input.brandKit)
+  const branding = resolvePackBranding(input.brandKit, { pro: input.isPro !== false })
   const teamName = teamDisplayName(candidate.teamName, candidate.side, language)
   const teamShortName = candidate.teamShortName || teamName
   return {
@@ -672,6 +674,16 @@ export function renderPlayerCardCanvas(
   ctx.fillText(ellipsizeLine(ctx, model.footer, contentWidth / 2 - 24), startX, 1826)
   ctx.textAlign = alignEnd
   ctx.fillText(model.dateLabel, endX, 1826)
+  if (brand.watermark) {
+    ctx.save()
+    ctx.globalAlpha = 0.44
+    ctx.direction = direction
+    ctx.textAlign = alignStart
+    ctx.fillStyle = '#D8E8DD'
+    ctx.font = fontString(600, 18, model.language, true)
+    ctx.fillText('TACTICAL GENIUS', startX, 1796)
+    ctx.restore()
+  }
   ctx.fillStyle = brand.secondaryColor
   ctx.fillRect(0, H - 52, W, 10)
   ctx.fillStyle = brand.primaryColor

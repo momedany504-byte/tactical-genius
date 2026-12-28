@@ -46,7 +46,7 @@ export function PlayerBriefDialog({ matchweek, onClose }: { matchweek: Matchweek
 
   if (!matchweek) return null
   const brief = matchweekToPlayerBrief(matchweek)
-  const branding = resolvePackBranding(brandKit)
+  const branding = resolvePackBranding(brandKit, { pro: allowed })
 
   const shareBrief = async () => {
     if (busy) return
@@ -68,7 +68,7 @@ export function PlayerBriefDialog({ matchweek, onClose }: { matchweek: Matchweek
     setError('')
     try {
       const workspace = resolveMatchweekWorkspace(matchweek, sessions) ?? createEmptyWorkspace(matchweek.format)
-      const payload = buildPlayerBriefSharePayload({ matchweek, workspace, squads, brandKit, language })
+      const payload = buildPlayerBriefSharePayload({ matchweek, workspace, squads, brandKit, language, isPro: allowed })
       const result = await createShareLink(payload)
       setLink(result.url)
     } catch (caught) {
@@ -103,6 +103,8 @@ export function PlayerBriefDialog({ matchweek, onClose }: { matchweek: Matchweek
     </>}
   >
     <div className="grid gap-3" dir={language === 'ar' ? 'rtl' : 'ltr'}>
+      <span data-player-brief-dialog-marker="" aria-hidden="true" className="hidden" />
+      <div className="print:hidden" data-brief-share-tools="">
       {link ? <div className="rounded-xl border border-turf-400/30 bg-turf-400/[0.06] p-3">
         <p className="text-[11.5px] leading-5 text-ink-muted">{t('Your read-only Player Brief link is ready. Anyone with it can view this brief until the link expires.')}</p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -119,6 +121,7 @@ export function PlayerBriefDialog({ matchweek, onClose }: { matchweek: Matchweek
       {offline ? <p role="status" className="flex items-center gap-2 rounded-lg border border-line bg-canvas/35 px-3 py-2 text-[11px] text-ink-muted">
         <Link2 className="size-3.5" aria-hidden="true" />{t('Local preview only — you are offline.')}
       </p> : null}
+      </div>
       <PlayerBriefView brief={brief} branding={branding} shareUrl={link || null} />
     </div>
   </Dialog>

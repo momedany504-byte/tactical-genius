@@ -23,6 +23,7 @@ import type { TabItem } from '@/components/ui/Tabs'
 import { TextField } from '@/components/ui/TextField'
 import { getButtonClassName } from '@/components/ui/buttonStyles'
 import type { ClubBrandKit, SessionWorkspace, Squad } from '@/domain'
+import { QrCode } from '@/features/matchweek/QrCode'
 import { copyText } from '@/lib/clipboard'
 import { cn } from '@/lib/cn'
 import { downloadBlob } from '@/services/export/download'
@@ -37,6 +38,7 @@ import {
   buildMatchDayBrief,
   buildMatchDayReportModel,
   buildPlayerCardModel,
+  buildPlayerRoleCardsModel,
   buildTacticalComparison,
   canvasToPngBlob,
   defaultPlayerCardNote,
@@ -47,9 +49,11 @@ import {
   matchDayPackFilename,
   packCopy,
   packFormat,
+  playerRoleQrUrl,
   renderComparisonCanvas,
   renderMatchDayReportCanvas,
   renderPlayerCardCanvas,
+  renderPlayerRoleCardsCanvas,
   resolvePackBranding,
   resolvePlayerCardCandidate,
   selectInitialPlayerCardKey,
@@ -67,6 +71,10 @@ import type {
 } from '@/services/matchDayPack'
 import { selectActiveWorkspace, useStudioStore } from '@/store'
 import { useProjectStore } from '@/store/projectStore'
+import { useCapabilities } from '@/services/auth/capabilities'
+import { canUseProFeature } from '@/config/entitlements'
+import { createShareLink, ShareLinkError } from '@/services/share/shareLinks'
+import { buildSharedBoardPayload } from '@/services/share/sharePayload'
 
 export interface MatchDayPackDialogProps {
   open: boolean
@@ -77,7 +85,7 @@ export interface MatchDayPackDialogProps {
   analysisSummary?: string | null
 }
 
-type PackTab = 'report' | 'comparison' | 'player-card' | 'brief'
+type PackTab = 'report' | 'comparison' | 'player-card' | 'roles' | 'brief'
 
 /**
  * Unified Match Day Pack (Pro). Mount once from Studio with `open` / `onClose`.
@@ -122,6 +130,9 @@ function MatchDayPackPanel({
   const customFormations = useStudioStore((state) => state.customFormations)
   const selectedSlot = useStudioStore((state) => state.selectedSlot)
   const brandKit = useProjectStore((state) => state.brandKit)
+  const entitlement = useCapabilities()
+  const proOutputAccess = canUseProFeature('brand_kit', entitlement)
+  const shareLinkAccess = canUseProFeature('share_link', entitlement)
   const [now] = useState(() => new Date())
   const copy = packCopy(language)
   const [tab, setTab] = useState<PackTab>('report')
@@ -179,9 +190,10 @@ function MatchDayPackPanel({
       note: playerCardNote === null ? undefined : playerCardNote,
       language,
       brandKit,
+      isPro: proOutputAccess,
       date: now,
     }),
-    [workspace, squads, playerCardCandidate, playerCardNote, language, brandKit, now],
+    [workspace, squads, playerCardCandidate, playerCardNote, language, brandKit, now, proOutputAccess],
   )
   const selectPlayer = (key: string) => {
     setPlayerCardKey(key)
@@ -189,14 +201,15 @@ function MatchDayPackPanel({
   }
 
   const comparisonModel = useMemo(
-    () => buildTacticalComparison({ workspace, customFormations, squads, language }),
-    [workspace, customFormations, squads, language],
+    () => buildTacticalComparison({ workspace, customFormations, squads, language, brandKit, isPro: proOutputAccess }),
+    [workspace, customFormations, squads, language, brandKit, proOutputAccess],
   )
 
   const tabItems: readonly TabItem<PackTab>[] = [
     { value: 'report', label: copy.tabReport, icon: FileText },
     { value: 'comparison', label: copy.tabComparison, icon: GitCompareArrows },
     { value: 'player-card', label: copy.tabPlayerCard, icon: IdCard },
+    { value: 'roles', label: copy.tabPlayerRoles, icon: IdCard },
     { value: 'brief', label: copy.tabBrief, icon: MessageCircle },
   ]
 
@@ -234,6 +247,7 @@ function MatchDayPackPanel({
               squads={squads}
               sessionName={sessionName}
               brandKit={brandKit}
+              isPro={proOutputAccess}
               fields={reportFields}
               onFieldChange={updateReportField}
             />
@@ -244,6 +258,8 @@ function MatchDayPackPanel({
               copy={copy}
               model={comparisonModel}
               sessionName={sessionName}
+              brandKit={brandKit}
+              isPro={proOutputAccess}
             />
           ) : null}
           {tab === 'player-card' ? (
@@ -257,6 +273,18 @@ function MatchDayPackPanel({
               onSelectPlayer={selectPlayer}
               onNoteChange={setPlayerCardNote}
               onResetNote={() => setPlayerCardNote(null)}
+            />
+          ) : null}
+          {tab === 'roles' ? (
+            <PlayerRolesTab
+              language={language}
+              copy={copy}
+              workspace={workspace}
+              squads={squads}
+              sessionName={sessionName}
+              brandKit={brandKit}
+              isPro={proOutputAccess}
+              shareLinkAccess={shareLinkAccess}
             />
           ) : null}
           {tab === 'brief' ? (
@@ -281,6 +309,139 @@ function MatchDayPackPanel({
   )
 }
 
+function PlayerRolesTab({
+  language,
+  copy,
+  workspace,
+  squads,
+  sessionName,
+  brandKit,
+  isPro,
+  shareLinkAccess,
+}: {
+  language: PackLanguage
+  copy: PackCopy
+  workspace: SessionWorkspace
+  squads: readonly Squad[]
+  sessionName: string
+  brandKit: ClubBrandKit | null
+  isPro: boolean
+  shareLinkAccess: boolean
+}) {
+  const [shareUrl, setShareUrl] = useState<string | null>(null)
+  const [linking, setLinking] = useState(false)
+  const [printing, setPrinting] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const model = useMemo(() => buildPlayerRoleCardsModel({
+    workspace, squads, language, title: sessionName || copy.playerRoleCardsTitle,
+    shareUrl, isPro, brandKit,
+  }), [workspace, squads, language, sessionName, copy.playerRoleCardsTitle, shareUrl, isPro, brandKit])
+  const teamQr = playerRoleQrUrl(shareUrl, null, isPro)
+
+  const createQrLinks = async () => {
+    if (linking) return
+    setLinking(true)
+    setMessage('')
+    setError('')
+    try {
+      const payload = buildSharedBoardPayload({
+        session: {
+          name: sessionName.trim() || copy.playerRoleCardsTitle,
+          description: copy.playerRolesIntro,
+        },
+        workspace,
+        squads,
+        language,
+        notes: '',
+        branding: resolvePackBranding(brandKit, { pro: isPro }),
+      })
+      const result = await createShareLink(payload)
+      setShareUrl(result.url)
+      setMessage(copy.playerRolesLinkReady)
+    } catch (caught) {
+      if (caught instanceof ShareLinkError && caught.code === 'pro_required') {
+        setError(shareLinkAccess ? copy.playerRolesLinkError : copy.playerRoleCardsFooter)
+      } else {
+        setError(copy.playerRolesLinkError)
+      }
+    } finally {
+      setLinking(false)
+    }
+  }
+
+  const exportRoleCards = async () => {
+    if (printing) return
+    setPrinting(true)
+    setMessage('')
+    setError('')
+    try {
+      const canvas = renderPlayerRoleCardsCanvas(model)
+      const pdf = buildCanvasPdf(canvas)
+      const filename = matchDayPackFilename('player-card', `${sessionName || copy.playerRoleCardsTitle}-roles`, language, 'pdf')
+      downloadBlob(pdf, filename)
+      setMessage(`${copy.playerRolesDownloaded} ${filename}`)
+    } catch {
+      setError(copy.playerRolesError)
+    } finally {
+      setPrinting(false)
+    }
+  }
+
+  return <div data-match-day-pack-section="player-roles" className="grid gap-3.5">
+    <p className="text-[12.5px] leading-5 text-ink-muted">{copy.playerRolesIntro}</p>
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-canvas/35 p-3">
+      <div className="min-w-0">
+        {teamQr ? (
+          <div className="flex items-center gap-3" data-player-roles-team-qr="">
+            <QrCode value={teamQr} label={copy.playerRolesTeamQr} className="size-16" />
+            <div>
+              <p className="text-[11.5px] font-semibold text-ink">{copy.playerRolesTeamQr}</p>
+              <p className="mt-0.5 text-[10.5px] leading-4 text-ink-subtle">{copy.playerRolesLinkReady}</p>
+            </div>
+          </div>
+        ) : <p className="text-[11px] leading-5 text-ink-muted">{copy.playerRolesQrHint}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {!teamQr ? (
+          <Button type="button" variant="secondary" size="sm" onClick={() => { void createQrLinks() }} disabled={linking} data-player-roles-create-link="">
+            {linking ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
+            {linking ? copy.playerRolesCreatingLink : copy.playerRolesCreateLink}
+          </Button>
+        ) : null}
+        <Button type="button" size="sm" onClick={() => { void exportRoleCards() }} disabled={printing || !model.cards.length} data-player-roles-export="">
+          {printing ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Download className="size-3.5" aria-hidden="true" />}
+          {printing ? copy.playerRolesPrinting : copy.playerRolesPrint}
+        </Button>
+      </div>
+    </div>
+    {!shareUrl ? <p className="text-[10.5px] leading-4 text-ink-subtle">{copy.playerRolesNoLink}</p> : null}
+    {!model.cards.length ? <EmptyState icon={IdCard} title={copy.playerRoleCardsTitle} description={copy.playerRoleCardsEmpty} compact /> : (
+      <div className="grid gap-2 sm:grid-cols-2" data-player-role-card-grid="">
+        {model.cards.map((card) => {
+          const qrValue = playerRoleQrUrl(shareUrl, card, isPro)
+          return <article key={card.key} data-player-role-card={card.key} className="rounded-xl border border-line bg-canvas/40 p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11.5px] font-semibold text-ink"><span className="font-mono text-turf-300">#{card.shirtNumber}</span> <bdi>{card.playerName}</bdi></p>
+                <p className="mt-0.5 text-[10px] font-medium text-ink-muted"><bdi>{card.positionLabel} · {card.role}</bdi></p>
+              </div>
+              {isPro && qrValue ? <QrCode value={qrValue} label={`${copy.playerRolesPlayerQr} — ${card.playerName}`} className="size-14" /> : null}
+            </div>
+            <dl className="mt-2.5 grid gap-1.5 text-[10px] leading-4">
+              <div><dt className="font-semibold text-turf-200">{copy.roleAttackLabel}</dt><dd className="text-ink-muted"><bdi>{card.attack}</bdi></dd></div>
+              <div><dt className="font-semibold text-sky-100">{copy.roleDefenseLabel}</dt><dd className="text-ink-muted"><bdi>{card.defense}</bdi></dd></div>
+              <div><dt className="font-semibold text-gold-200">{copy.roleSetPiecesLabel}</dt><dd className="text-ink-muted"><bdi>{card.setPieces}</bdi></dd></div>
+            </dl>
+          </article>
+        })}
+      </div>
+    )}
+    {message ? <p role="status" className="text-[11px] text-turf-200">{message}</p> : null}
+    {error ? <p role="alert" className="rounded-lg border border-gold-300/25 bg-gold-300/[0.05] px-3 py-2 text-[11px] leading-5 text-gold-100">{error}</p> : null}
+  </div>
+}
+
 function ReportTab({
   language,
   copy,
@@ -288,6 +449,7 @@ function ReportTab({
   squads,
   sessionName,
   brandKit,
+  isPro,
   fields,
   onFieldChange,
 }: {
@@ -297,10 +459,11 @@ function ReportTab({
   squads: readonly Squad[]
   sessionName: string
   brandKit: ClubBrandKit | null
+  isPro: boolean
   fields: MatchDayReportFields
   onFieldChange: (key: keyof MatchDayReportFields, value: string) => void
 }) {
-  const branding = useMemo(() => resolvePackBranding(brandKit), [brandKit])
+  const branding = useMemo(() => resolvePackBranding(brandKit, { pro: isPro }), [brandKit, isPro])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -324,6 +487,7 @@ function ReportTab({
         sessionName,
         fields,
         brandKit,
+        isPro,
         language,
         date: new Date(),
       })
@@ -446,6 +610,8 @@ function ComparisonTab({
   copy: PackCopy
   model: TacticalComparisonModel | null
   sessionName: string
+  brandKit: ClubBrandKit | null
+  isPro: boolean
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [preview, setPreview] = useState<'loading' | 'ready' | 'error'>('loading')

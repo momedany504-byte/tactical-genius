@@ -44,39 +44,44 @@ function BrandKitPreview({ kit }: { kit: ClubBrandKit | null }) {
   const { t } = useLanguage()
   const logoSource = brandKitLogoSource(kit)
   return (
-    <Card className="overflow-hidden p-0" data-brand-kit-preview="">
-      <button
-        type="button"
-        onClick={() => openEarlyAccess('pro_feature')}
-        className="block w-full p-5 text-start transition-colors hover:bg-turf-400/[0.03] sm:p-6"
-        aria-label={`${t('Club Brand Kit')} — ${t('Pro Feature — In Final Release Prep')}`}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-turf-300">{t('Settings')}</p>
-            <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em] text-ink">{t('Club Brand Kit')}</h2>
+    <>
+      <Card className="overflow-hidden p-0" data-brand-kit-preview="">
+        <button
+          type="button"
+          onClick={() => openEarlyAccess('pro_feature')}
+          className="block w-full p-5 text-start transition-colors hover:bg-turf-400/[0.03] sm:p-6"
+          aria-label={`${t('Club Brand Kit')} — ${t('Pro Feature — In Final Release Prep')}`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-turf-300">{t('Club Identity')}</p>
+              <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em] text-ink">{t('Club Brand Kit')}</h2>
+            </div>
+            <ProBadge />
           </div>
-          <ProBadge />
-        </div>
-        <div className="mt-4 flex items-center gap-3 rounded-xl border border-line bg-canvas/40 p-3">
-          <span className="size-11 shrink-0 overflow-hidden rounded-full border border-line-strong" style={{ background: kit?.primaryColor ?? '#2FBF7A' }}>
-            {logoSource ? <img src={logoSource} alt="" className="size-full object-cover" /> : null}
-          </span>
-          <span>
-            <span className="block text-[12.5px] font-semibold text-ink">{kit?.teamName || t('Your club identity')}</span>
-            <span className="mt-1 flex items-center gap-1.5">
-              <span className="size-3 rounded-full border border-white/20" style={{ background: kit?.primaryColor ?? '#2FBF7A' }} />
-              <span className="size-3 rounded-full border border-white/20" style={{ background: kit?.secondaryColor ?? '#0B1F16' }} />
-              <span className="ms-1 text-[10.5px] text-ink-subtle">{t('Colors, crest and coach name in one place.')}</span>
+          <div className="mt-4 flex items-center gap-3 rounded-xl border border-line bg-canvas/40 p-3">
+            <span className="size-11 shrink-0 overflow-hidden rounded-full border border-line-strong" style={{ background: kit?.primaryColor ?? '#2FBF7A' }}>
+              {logoSource ? <img src={logoSource} alt="" className="size-full object-cover" /> : null}
             </span>
-          </span>
-        </div>
-        <p className="mt-3 flex items-center gap-1.5 text-[11px] leading-5 text-ink-muted">
-          <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
-          {t('Club Brand Kit is in final preparation. Choose your plan to reserve early access.')}
-        </p>
-      </button>
-    </Card>
+            <span>
+              <span className="block text-[12.5px] font-semibold text-ink">{kit?.teamName || t('Your club identity')}</span>
+              <span className="mt-1 flex items-center gap-1.5">
+                <span className="size-3 rounded-full border border-white/20" style={{ background: kit?.primaryColor ?? '#2FBF7A' }} />
+                <span className="size-3 rounded-full border border-white/20" style={{ background: kit?.secondaryColor ?? '#0B1F16' }} />
+                <span className="ms-1 text-[10.5px] text-ink-subtle">{t('Colors, crest and coach name in one place.')}</span>
+              </span>
+            </span>
+          </div>
+          <p className="mt-3 flex items-center gap-1.5 text-[11px] leading-5 text-ink-muted">
+            <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
+            {t('Club Brand Kit is in final preparation. Choose your plan to reserve early access.')}
+          </p>
+        </button>
+      </Card>
+      <Card className="p-5 sm:p-6" data-brand-live-preview-locked="">
+        <BrandLivePreview kit={kit ?? emptyBrandKit()} logoSource={logoSource} />
+      </Card>
+    </>
   )
 }
 
@@ -141,7 +146,7 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
     <Card className="p-5 sm:p-6" data-brand-kit-editor="">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-turf-300">{t('Settings')}</p>
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-turf-300">{t('Club Identity')}</p>
           <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em] text-ink">{t('Club Brand Kit')}</h2>
           <p className="mt-1 max-w-xl text-[12px] leading-5 text-ink-muted">{t('Team name, colors, optional coach name and crest for your printable coaching documents.')}</p>
         </div>
@@ -149,6 +154,8 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
           <ShieldCheck className="size-3.5" aria-hidden="true" />{t('Saved locally')}
         </span>
       </div>
+
+      <BrandLivePreview kit={draft} logoSource={logoSource} />
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <TextField label={t('Team Name')} value={draft.teamName} onChange={(value) => update({ teamName: value })} maxLength={120} data-brand-team-name="" />
@@ -218,7 +225,7 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
         file={logoCropFile}
         initialPreset="circle"
         maxDimension={512}
-        title="Crop team logo"
+        title={t('Crop team logo')}
         onCancel={() => setLogoCropFile(null)}
         onConfirm={async (cropped) => {
           const extension = cropped.blob.type === 'image/png' ? 'png' : 'webp'
@@ -229,4 +236,65 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
       />
     </Card>
   )
+}
+
+/**
+ * Live mini match-report masthead. Every value comes directly from the local
+ * form draft, so logo, names and colours update before anything is saved.
+ */
+function BrandLivePreview({ kit, logoSource }: { kit: ClubBrandKit; logoSource: string | null }) {
+  const { t } = useLanguage()
+  const teamName = kit.teamName.trim()
+  const coachName = kit.coachName?.trim()
+  return <section className="mt-5" data-brand-live-preview="" aria-label={t('Live Brand Preview')}>
+    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <div>
+        <h3 className="text-[12px] font-semibold text-ink">{t('Live Brand Preview')}</h3>
+        <p className="mt-0.5 text-[10.5px] leading-4 text-ink-subtle">{t('See how your Club Identity will look in exports before saving.')}</p>
+      </div>
+      <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-turf-300">{t('Match Report header')}</span>
+    </div>
+    <div className="overflow-hidden rounded-xl border border-line bg-[#f4f2ea] text-[#13251c] shadow-panel/40" data-brand-live-preview-card="">
+      <div
+        data-brand-live-preview-header=""
+        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+        style={{ background: `linear-gradient(120deg, ${kit.primaryColor} 0%, ${kit.secondaryColor} 100%)` }}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl border border-white/30 bg-white/95 text-[13px] font-extrabold text-[#0b2419]">
+            {logoSource
+              ? <img src={logoSource} alt={t('Team Logo preview')} className="size-full object-cover" />
+              : <ImagePlus className="size-5" aria-hidden="true" />}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-[14px] font-bold leading-tight text-white" data-brand-live-preview-team="">
+              {teamName || t('Your team name')}
+            </span>
+            {coachName
+              ? <span className="mt-1 block truncate text-[10px] font-medium text-white/80" data-brand-live-preview-coach="">{t('Coach')}: {coachName}</span>
+              : <span className="mt-1 block text-[10px] font-medium text-white/65">{t('Club identity header')}</span>}
+          </span>
+        </div>
+        <span className="rounded-md border border-white/25 bg-black/10 px-2 py-1 text-[8px] font-semibold uppercase tracking-[0.14em] text-white/85">
+          {t('Tactical Genius')}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        <div className="min-w-0">
+          <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[#1b5b3f]">{t('Tactical Studio')}</p>
+          <p className="mt-0.5 text-[8px] text-[#52675c]">{t('Brand colours, crest and coach name flow into reports and cards.')}</p>
+        </div>
+        <div className="flex items-center gap-2" role="img" aria-label={t('Brand colour palette')}>
+          <span className="flex items-center gap-1.5 rounded-full border border-[#c9d9cf] bg-white px-2 py-1 text-[8px] font-semibold text-[#31473e]">
+            <span className="size-2.5 rounded-full border border-black/10" style={{ backgroundColor: kit.primaryColor }} data-brand-preview-primary="" />
+            {t('Primary Color')}
+          </span>
+          <span className="flex items-center gap-1.5 rounded-full border border-[#c9d9cf] bg-white px-2 py-1 text-[8px] font-semibold text-[#31473e]">
+            <span className="size-2.5 rounded-full border border-black/10" style={{ backgroundColor: kit.secondaryColor }} data-brand-preview-secondary="" />
+            {t('Secondary Color')}
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
 }

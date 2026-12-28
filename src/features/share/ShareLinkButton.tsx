@@ -10,7 +10,9 @@ import { checkCapabilities, getCapabilitiesSnapshot, useCapabilities } from '@/s
 import { ShareLinkError, createShareLink } from '@/services/share/shareLinks'
 import { buildSharedBoardPayload } from '@/services/share/sharePayload'
 import { useLanguage } from '@/services/localization'
+import { resolvePackBranding } from '@/services/matchDayPack/branding'
 import { selectActiveWorkspace, useStudioStore } from '@/store'
+import { useProjectStore } from '@/store/projectStore'
 import type { SessionWorkspace, Squad } from '@/domain'
 
 const COPY = {
@@ -74,6 +76,7 @@ export function ShareLinkButton({ workspace, squads, sessionName, sessionDescrip
   const { language } = useLanguage()
   const copy = COPY[language]
   const entitlement = useCapabilities()
+  const brandKit = useProjectStore((state) => state.brandKit)
   const liveWorkspace = useStudioStore(selectActiveWorkspace)
   const liveSession = useStudioStore((state) => state.session)
   const liveSquads = useStudioStore((state) => state.squads)
@@ -115,6 +118,7 @@ export function ShareLinkButton({ workspace, squads, sessionName, sessionDescrip
         squads: squads ?? liveSquads,
         language,
         notes,
+        branding: resolvePackBranding(brandKit, { pro: allowed }),
       })
       const result = await createShareLink(payload)
       setLink(result.url)

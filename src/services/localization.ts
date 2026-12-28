@@ -1122,3 +1122,82 @@ Object.assign(messages, {
   "View individual player role cards": "عرض بطاقات أدوار اللاعبين الفردية",
   "Player Role Cards": "بطاقات أدوار اللاعبين",
 })
+
+Object.assign(messages, {
+  // Club Identity and live brand preview (Settings).
+  'Club Identity': 'هوية النادي',
+  'Live Brand Preview': 'معاينة الهوية المباشرة',
+  'See how your Club Identity will look in exports before saving.': 'شاهد كيف ستبدو هوية ناديك في الصادرات قبل الحفظ.',
+  'Match Report header': 'ترويسة تقرير المباراة',
+  'Club identity header': 'ترويسة هوية النادي',
+  'Your team name': 'اسم فريقك',
+  'Brand colours, crest and coach name flow into reports and cards.': 'تظهر ألوان الهوية والشعار واسم المدرب في التقارير والبطاقات.',
+  'Brand colour palette': 'لوحة ألوان الهوية',
+  'Crop team logo': 'قص شعار الفريق',
+
+  // Mobile Match Day Brief and Player Role QR cards.
+  'Formation snapshot': 'لقطة التشكيل',
+  'Tap a player name in the lineup to see their role card.': 'انقر على اسم لاعب في التشكيلة لعرض بطاقة دوره.',
+  'Keyframe preview': 'معاينة الإطارات المفتاحية',
+  'keyframes': 'إطارات مفتاحية',
+  'Powered by Tactical Genius': 'مدعوم بواسطة Tactical Genius',
+
+  // Tactical Operations Room, analysis workflows and structural decision layer.
+  'Ask the analyst to read your current setup, counter the opponent, audit transitions between keyframes or build a matching training drill.': 'اطلب من المحلل قراءة تشكيلتك الحالية، والرد على الخصم، وتدقيق الانتقالات بين الإطارات المفتاحية، أو بناء تمرين تدريبي مطابق.',
+  'Your lineup, roles, opponent setup, placed equipment and geometric facts are sent securely for analysis.': 'تُرسل تشكيلتك وأدوارك وتشكيلة الخصم والمعدات الموضوعة والحقائق الهندسية بأمان للتحليل.',
+  'Analyst workflow': 'سير عمل المحلل',
+  'Pro analyses remaining this month': 'تحليلات Pro المتبقية هذا الشهر',
+  'Pack analysis credits remaining': 'أرصدة تحليل Pack المتبقية',
+  'Add at least two Studio keyframes to run the Transition Audit.': 'أضف إطارين مفتاحيين على الأقل في الاستوديو لتشغيل تدقيق الانتقالات.',
+  'Add at least two Studio keyframes before running the Transition Audit.': 'أضف إطارين مفتاحيين على الأقل في الاستوديو قبل تشغيل تدقيق الانتقالات.',
+  'Pro AI upgrade': 'ترقية Pro بالذكاء الاصطناعي',
+  'Apply the validated player movements, drawings and instructions to the active Studio board. Undo restores the previous setup.': 'طبّق تحركات اللاعبين والرسومات والتعليمات التي تم التحقق منها على لوحة الاستوديو النشطة. يستعيد التراجع التشكيل السابق.',
+  'Full Analysis': 'تحليل شامل',
+  'Structural Decision Layer': 'طبقة القرار البنيوي',
+  'The structural consequence, the exact fix and its trade-off grounded in the computed geometry.': 'النتيجة البنيوية والإصلاح الدقيق ومقايضته، مستندة إلى الهندسة المحسوبة.',
+  'Blind spot': 'نقطة العمى',
+  'Opponent kill sequence': 'تسلسل اختراق الخصم',
+  'Overload and half-space verdict': 'حكم التفوق ونصف المساحة',
+  'Tactical fix': 'الإصلاح التكتيكي',
+  'Trade-off': 'المقايضة',
+  'Training drill': 'تمرين تدريبي',
+  'Pressing trap trigger': 'محفز مصيدة الضغط',
+  'Target half-space': 'نصف المساحة المستهدف',
+  'Recovery distance (m)': 'مسافة الاستعادة (م)',
+  'Most exposed channel': 'القناة الأكثر انكشافاً',
+  'Counter-press rule': 'قاعدة الضغط المضاد',
+  'Pitch dimensions (m)': 'أبعاد الملعب (م)',
+  'Player split': 'توزيع اللاعبين',
+  'Sets': 'المجموعات',
+  'Ball start / restart trigger': 'بدء الكرة / محفز إعادة البدء',
+  'Scoring condition': 'شرط التسجيل',
+
+  // Non-destructive AI Overlay and Apply to Board feedback.
+  'Non-destructive preview': 'معاينة غير مدمّرة',
+  'AI Overlay': 'طبقة الذكاء الاصطناعي',
+  "Preview the analyst's suggested arrows, zones and highlights on the board without changing your saved setup. Only Keep as Drawing adds them to the board.": 'عاين الأسهم والمناطق والإبرازات المقترحة من المحلل على اللوحة دون تغيير تشكيلتك المحفوظة. خيار «الاحتفاظ كرسم» وحده يضيفها إلى اللوحة.',
+  'Arrow': 'سهم',
+  'Zone': 'منطقة',
+  'Highlight': 'إبراز',
+  'Show on Board': 'إظهار على اللوحة',
+  'Clear AI Overlay': 'مسح طبقة الذكاء الاصطناعي',
+  'Keep as Drawing': 'الاحتفاظ كرسم',
+  'AI overlay is shown on the board.': 'طبقة الذكاء الاصطناعي ظاهرة على اللوحة.',
+  'AI suggestion': 'اقتراح الذكاء الاصطناعي',
+  'AI overlay cleared from the board. Your saved drawings are unchanged.': 'تم مسح طبقة الذكاء الاصطناعي من اللوحة. رسوماتك المحفوظة لم تتغير.',
+  'Could not keep the overlay as drawings — the board may have reached its drawing limit.': 'تعذّر الاحتفاظ بالطبقة كرسومات — ربما وصلت اللوحة إلى الحد الأقصى للرسومات.',
+  'The deep analysis could not be completed. Please try again when you are ready.': 'تعذّر إكمال التحليل العميق. حاول مرة أخرى عندما تكون جاهزاً.',
+  'Your session has expired. Sign in again.': 'انتهت صلاحية جلستك. سجّل الدخول مرة أخرى.',
+  "You've used all analyses in your current plan.": 'لقد استخدمت جميع التحليلات المتاحة في خطتك الحالية.',
+  'Tactical Genius': 'Tactical Genius',
+})
+
+Object.assign(messages, {
+  // Module and document-title labels that can also be rendered outside the
+  // shared DOM translator (browser tab title, standalone route copy).
+  'Video Telestrator': 'الشرح المرئي التكتيكي',
+  'Pricing': 'الأسعار',
+  'Player Card': 'بطاقة لاعب',
+  'Activate account': 'تفعيل الحساب',
+  'Activate Account': 'تفعيل الحساب',
+})

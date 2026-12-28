@@ -43,6 +43,7 @@ export function AppRoutes() {
       <Route path="pricing" element={<PricingPageRoute />} />
       <Route path="activate-account" element={<ActivateAccountPage />} />
       <Route path="share/:id" element={<SharedBoardPage />} />
+      <Route path="brief/:shareId" element={<SharedBoardPage />} />
       <Route path="welcome" element={<LandingPage />} />
 
       <Route element={<RootGate />}>

@@ -32,6 +32,9 @@ import {
 } from './canvas'
 import { formatLabel, packCopy, packFormat, teamDisplayName } from './copy'
 import type { PackLanguage } from './copy'
+import { resolvePackBranding } from './branding'
+import type { PackBranding } from './branding'
+import { drawExportWatermark } from '@/services/export/watermark'
 
 export const COMPARISON_WIDTH = 2400
 export const COMPARISON_HEIGHT = 1360
@@ -257,6 +260,7 @@ export interface TacticalComparisonModel {
   dimensions: PitchDimensions
   formatLine: string
   footer: string
+  branding: PackBranding
   legend: {
     homeName: string
     awayName: string
@@ -271,6 +275,9 @@ export interface TacticalComparisonInput {
   customFormations?: readonly Formation[]
   squads?: readonly Squad[]
   language: PackLanguage
+  brandKit?: unknown
+  /** Server-verified Pro output access; Free output keeps the subtle watermark. */
+  isPro?: boolean
 }
 
 function playerIndex(squads: readonly Squad[]): Map<string, Player> {
@@ -416,6 +423,7 @@ function baseComparisonModel(
   const { workspace, language } = input
   const copy = packCopy(language)
   const keyframes = mode === 'keyframes'
+  const branding = resolvePackBranding(input.brandKit, { pro: input.isPro !== false })
   return {
     language,
     mode,
@@ -431,7 +439,8 @@ function baseComparisonModel(
     ...withStats(players, language),
     dimensions: { ...workspace.pitch.dimensions },
     formatLine: formatLabel(workspace.format, language),
-    footer: `Tactical Genius · ${copy.comparisonFooter}`,
+    footer: `${branding.source === 'club' ? branding.teamName : 'Tactical Genius'} · ${copy.comparisonFooter}`,
+    branding,
     legend: {
       homeName: teamDisplayName(workspace.home.name, 'home', language),
       awayName: teamDisplayName(workspace.away.name, 'away', language),
@@ -778,6 +787,11 @@ export function renderComparisonCanvas(
   ctx.direction = direction
   ctx.textAlign = alignStart
   ctx.fillText(model.footer, startX, layout.footerBaselineY)
+  if (model.branding.watermark) {
+    drawExportWatermark(ctx, endX, layout.footerBaselineY, model.language, {
+      color: '#A9C1B3', alpha: 0.66, align: alignEnd, size: 22,
+    })
+  }
   ctx.textAlign = alignEnd
   ctx.fillText(model.formatLine, endX, layout.footerBaselineY)
 

@@ -15,6 +15,7 @@ import type { SharedBoardPayload } from '@/services/share/sharePayload'
 import { ShareLinkError } from '@/services/share/shareLinks'
 import { setLanguage, useLanguage } from '@/services/localization'
 import { PlayerBriefView } from '@/features/matchweek/PlayerBriefView'
+import { MobileMatchDayBrief } from './MobileMatchDayBrief'
 
 type LoadState =
   | { status: 'loading' }
@@ -68,7 +69,8 @@ function pitchOnlyFormatName(payload: SharedBoardPayload, language: 'en' | 'ar')
 }
 
 export function SharedBoardPage() {
-  const { id } = useParams<{ id: string }>()
+  const params = useParams<{ id?: string; shareId?: string }>()
+  const id = params.id ?? params.shareId
   const { language } = useLanguage()
   const copy = COPY[language]
   const [state, setState] = useState<LoadState>({ status: 'loading' })
@@ -103,8 +105,8 @@ export function SharedBoardPage() {
   const dir = language === 'ar' ? 'rtl' : 'ltr'
 
   return (
-    <div dir={dir} className="min-h-dvh bg-[radial-gradient(ellipse_at_top,#10271c_0%,#07100c_48%,#050a08_100%)] text-ink">
-      <header className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6 lg:px-8">
+    <div dir={dir} data-shared-board-page="" className="min-h-dvh bg-[radial-gradient(ellipse_at_top,#10271c_0%,#07100c_48%,#050a08_100%)] text-ink print:min-h-0 print:bg-white">
+      <header className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6 lg:px-8 print:hidden">
         <Link to="/" className="inline-flex items-center gap-2.5 rounded-lg" aria-label={copy.back}>
           <BrandMark className="h-8 w-8" />
           <span className="text-[12px] font-bold tracking-[0.2em] text-ink">TACTICAL <span className="text-turf-300">GENIUS</span></span>
@@ -117,7 +119,7 @@ export function SharedBoardPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1180px] px-4 pb-8 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-[1180px] px-4 pb-8 sm:px-6 lg:px-8 print:max-w-none print:p-0">
         {state.status === 'loading' ? (
           <div role="status" className="grid min-h-[52vh] place-items-center rounded-3xl border border-line/70 bg-surface/40">
             <span className="flex flex-col items-center gap-3 text-[12px] text-ink-muted">
@@ -140,7 +142,7 @@ export function SharedBoardPage() {
         )}
       </main>
 
-      <footer className="border-t border-line/60 px-4 py-5 text-center text-[11px] text-ink-subtle">
+      <footer className="border-t border-line/60 px-4 py-5 text-center text-[11px] text-ink-subtle print:hidden">
         <span>{copy.sharedBy}</span>
         <span className="mx-2 text-ink-subtle/50" aria-hidden="true">·</span>
         <Link to="/" className="font-semibold text-turf-200 hover:text-turf-100">{copy.create}</Link>
@@ -153,8 +155,17 @@ function ReadyShare({ payload }: { payload: SharedBoardPayload }) {
   if (payload.playerBrief) {
     const shareUrl = typeof window !== 'undefined' ? window.location.href.split('#')[0] : null
     return <div className="mx-auto max-w-3xl py-2">
+      <MobileMatchDayBrief payload={payload} />
       <PlayerBriefView brief={payload.playerBrief} branding={payload.playerBrief.branding} shareUrl={shareUrl} />
     </div>
+  }
+  const mobileBrief = typeof window === 'undefined'
+    ? false
+    : window.location.pathname.startsWith('/brief/')
+      || window.matchMedia('(max-width: 767px)').matches
+      || new URLSearchParams(window.location.search).has('player')
+  if (mobileBrief) {
+    return <div className="py-2"><MobileMatchDayBrief payload={payload} /></div>
   }
   return <ReadyBoardShare payload={payload} />
 }

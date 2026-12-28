@@ -10,6 +10,7 @@ export interface PlayerBriefShareInput {
   workspace: SessionWorkspace
   squads: readonly Squad[]
   brandKit?: ClubBrandKit | null
+  isPro?: boolean
   language: 'en' | 'ar'
 }
 
@@ -22,7 +23,7 @@ export function buildPlayerBriefSharePayload(input: PlayerBriefShareInput): Shar
     throw new Error('The linked board format must match the Matchweek format.')
   }
   const brief = matchweekToPlayerBrief(input.matchweek)
-  const branding = resolvePackBranding(input.brandKit)
+  const branding = resolvePackBranding(input.brandKit, { pro: input.isPro !== false })
   const title = input.language === 'ar'
     ? `موجز اللاعبين · ${brief.title}`
     : `Player Brief · ${brief.title}`
@@ -32,6 +33,15 @@ export function buildPlayerBriefSharePayload(input: PlayerBriefShareInput): Shar
     squads: input.squads,
     language: input.language,
     notes: '',
+    branding: {
+      source: branding.source,
+      teamName: branding.teamName,
+      coachName: branding.coachName,
+      primaryColor: branding.primaryColor,
+      secondaryColor: branding.secondaryColor,
+      logoDataUrl: branding.logoDataUrl,
+      watermark: branding.watermark,
+    },
     playerBrief: {
       ...brief,
       branding: {

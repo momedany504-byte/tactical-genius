@@ -258,6 +258,138 @@
   animation: tg-toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* ------------------------------------------------------------------ */
+/* Interactive Match Day Brief — clean A4 handout                      */
+/* ------------------------------------------------------------------ */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #122019 !important;
+    color-scheme: light !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body:has([data-player-brief-dialog-marker]) #root,
+  body:has([data-player-brief-dialog-marker]) [data-app-chrome],
+  body:has([data-player-brief-dialog-marker]) [data-dialog-overlay] {
+    display: none !important;
+  }
+
+  body:has([data-player-brief-dialog-marker]) [data-dialog-root] {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+
+  [data-dialog-root] [data-dialog-header],
+  [data-dialog-root] [data-dialog-footer],
+  [data-player-brief] [data-brief-tabs],
+  [data-player-brief] [data-brief-share-tools],
+  [data-player-brief] [data-brief-print-hidden] {
+    display: none !important;
+  }
+
+  [data-dialog-root] [data-dialog-panel] {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    animation: none !important;
+  }
+
+  [data-dialog-root] [data-dialog-body] {
+    display: block !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  [data-player-brief] {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    color: #122019 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Keep the dark tactical green only in the top identity bar. */
+  [data-player-brief] > [data-brief-print-header] {
+    background: #0b2419 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  [data-player-brief] > [data-brief-print-header] * {
+    color: #f4faf6 !important;
+  }
+
+  [data-player-brief] > [data-brief-print-header] [class*='text-white/'] {
+    color: rgba(244, 250, 246, 0.72) !important;
+  }
+
+  [data-player-brief] * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  [data-player-brief] [data-brief-print-content] {
+    display: block !important;
+    color: #14231b !important;
+  }
+
+  [data-player-brief] [data-brief-print-role-grid] {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 2mm !important;
+    align-items: start !important;
+  }
+
+  [data-player-brief] [data-print-role-card],
+  [data-player-brief] [data-brief-print-focus] > section {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  [data-player-brief] [data-role-card-qr] svg,
+  [data-player-brief] [data-brief-role-qr] svg {
+    width: 54px !important;
+    height: 54px !important;
+  }
+
+  [data-player-brief] [data-brief-print-content] * {
+    border-color: #c9dcd1 !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

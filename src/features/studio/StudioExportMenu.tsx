@@ -39,6 +39,8 @@ export function StudioExportMenu() {
   const [drillOpen, setDrillOpen] = useState(false)
   const [matchDayOpen, setMatchDayOpen] = useState(false)
   const entitlement = useCapabilities()
+  const brandKit = useProjectStore((state) => state.brandKit)
+  const proOutputAccess = canUseProFeature('brand_kit', entitlement)
   const matchDayUnlocked = canUseProFeature('match_pack_pdf', entitlement)
   const projectFile = useProjectFileTransfer()
 
@@ -48,7 +50,9 @@ export function StudioExportMenu() {
     setError('')
     try {
       const state = useStudioStore.getState()
-      await exportStudioPng(state.session.name, state.session.activeFormat)
+      await exportStudioPng(state.session.name, state.session.activeFormat, {
+        brandKit, isPro: proOutputAccess, language,
+      })
     } catch {
       setError(t('The pitch image could not be exported. Please try again.'))
     } finally {
@@ -118,12 +122,12 @@ export function StudioExportMenu() {
     </PopoverMenu>
     {error ? <p role="alert" className="fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel">{error}</p> : null}
     {projectFile.message ? <p role={projectFile.message.tone === 'error' ? 'alert' : 'status'} className={projectFile.message.tone === 'error' ? 'fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel' : 'fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-turf-400/30 bg-[#0c2118] px-3 py-2 text-[11px] text-turf-200 shadow-panel'}>{projectFile.message.text}</p> : null}
-    {drillOpen ? <DrillCardDialog language={language} onClose={() => setDrillOpen(false)} /> : null}
+    {drillOpen ? <DrillCardDialog language={language} onClose={() => setDrillOpen(false)} isPro={proOutputAccess} /> : null}
     {matchDayOpen ? <MatchDayPackDialog open onClose={() => setMatchDayOpen(false)} /> : null}
   </div>
 }
 
-function DrillCardDialog({ language, onClose }: { language: 'en' | 'ar'; onClose: () => void }) {
+function DrillCardDialog({ language, onClose, isPro }: { language: 'en' | 'ar'; onClose: () => void; isPro: boolean }) {
   const { t } = useLanguage()
   const workspace = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!)
   const sessionName = useStudioStore((state) => state.session.name)
@@ -151,8 +155,8 @@ function DrillCardDialog({ language, onClose }: { language: 'en' | 'ar'; onClose
         ? workspace.simulation?.frames[Math.min(simulationFrameIndex, Math.max(0, (workspace.simulation?.frames.length ?? 1) - 1))]
         : undefined
       const activePlayerKeys = currentFrame ? Object.keys(currentFrame.players) : null
-      const model = buildDrillCardModel(workspace, fields, { activePlayerKeys, brandKit })
-      model.logoImage = await loadDrillCardBrandLogo(brandKit)
+      const model = buildDrillCardModel(workspace, fields, { activePlayerKeys, brandKit, isPro })
+      model.logoImage = await loadDrillCardBrandLogo(model.brandKit)
       const card = renderDrillCardCanvas(model, snapshot.canvas, snapshot.width, snapshot.height)
       const blob = format === 'pdf' ? buildDrillCardPdf(card) : await buildDrillCardPng(card)
       const filename = drillCardFilename(fields.title || sessionName, language, format)

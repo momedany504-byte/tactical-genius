@@ -1,5 +1,7 @@
 import { downloadBlob } from './download'
 import { snapshotDimensions } from './framing'
+import { loadBrandLogoImage, resolvePackBranding } from '@/services/matchDayPack/branding'
+import { drawPngBrandingStrip } from './watermark'
 import {
   collectPlayerLabelSnapshots,
   drawPlayerLabelSnapshots,
@@ -95,8 +97,15 @@ export function safeExportFilename(title: string, fallback = 'tactical-session')
 }
 
 /** Clean pitch snapshot only — the Drill Card adds a page layout around this image. */
-export async function exportStudioPng(title: string, format: string): Promise<void> {
+export async function exportStudioPng(
+  title: string,
+  format: string,
+  options: { brandKit?: unknown; isPro?: boolean; language?: 'en' | 'ar' } = {},
+): Promise<void> {
   const snapshot = await captureStudioSnapshot()
-  const blob = await canvasToPngBlob(snapshot.canvas)
+  const branding = resolvePackBranding(options.brandKit, { pro: options.isPro === true })
+  const logo = await loadBrandLogoImage(branding.logoDataUrl)
+  const branded = drawPngBrandingStrip(snapshot.canvas, branding, { logo, language: options.language })
+  const blob = await canvasToPngBlob(branded)
   downloadBlob(blob, `${safeExportFilename(title)}-${format}-${Date.now()}.png`)
 }

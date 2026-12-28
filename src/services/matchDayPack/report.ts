@@ -34,6 +34,7 @@ import type { PackLanguage } from './copy'
 import { resolvePackBranding } from './branding'
 import type { PackBranding } from './branding'
 import { initialsOf } from './branding'
+import { drawExportWatermark } from '@/services/export/watermark'
 
 export const MATCH_DAY_REPORT_WIDTH = 2480
 export const MATCH_DAY_REPORT_HEIGHT = 3508
@@ -91,6 +92,8 @@ export interface MatchDayReportInput {
   sessionName: string
   fields: MatchDayReportFields
   brandKit?: unknown
+  /** Server-verified Pro output access; Free output keeps the subtle watermark. */
+  isPro?: boolean
   language: PackLanguage
   date?: Date
 }
@@ -190,7 +193,7 @@ function buildGroup(
 export function buildMatchDayReportModel(input: MatchDayReportInput): MatchDayReportModel {
   const { workspace, squads, language } = input
   const copy = packCopy(language)
-  const branding = resolvePackBranding(input.brandKit)
+  const branding = resolvePackBranding(input.brandKit, { pro: input.isPro !== false })
   const players = playerIndex(squads)
   const homeName = teamDisplayName(workspace.home.name, 'home', language)
   const awayName = teamDisplayName(workspace.away.name, 'away', language)
@@ -482,7 +485,15 @@ export function renderMatchDayReportCanvas(
     3427,
   )
   ctx.textAlign = alignEnd
-  ctx.fillText(ellipsizeLine(ctx, model.footerGeneratedBy, contentWidth / 2 - 20), endX, 3427)
+  if (brand.watermark) {
+    drawExportWatermark(ctx, endX, 3427, model.language, {
+      color: PAGE_MUTED, alpha: 0.8, align: alignEnd, size: 24,
+    })
+  } else if (brand.coachName) {
+    ctx.fillStyle = '#5C7265'
+    ctx.font = fontString(600, 24, model.language, true)
+    ctx.fillText(ellipsizeLine(ctx, brand.coachName, contentWidth / 2 - 20), endX, 3427)
+  }
   ctx.fillStyle = brand.secondaryColor
   ctx.fillRect(0, H - 46, W, 10)
   ctx.fillStyle = brand.primaryColor

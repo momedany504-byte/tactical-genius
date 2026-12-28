@@ -10,6 +10,8 @@ export interface PackBranding {
   secondaryColor: string
   /** Inline Data URL (local fallback) or the R2 public URL. */
   logoDataUrl: string | null
+  /** Free exports carry a small product watermark; Pro exports never do. */
+  watermark: boolean
 }
 
 export const DEFAULT_PACK_BRANDING: PackBranding = {
@@ -19,6 +21,7 @@ export const DEFAULT_PACK_BRANDING: PackBranding = {
   primaryColor: '#0B2419',
   secondaryColor: '#E8C468',
   logoDataUrl: null,
+  watermark: false,
 }
 
 /**
@@ -26,8 +29,15 @@ export const DEFAULT_PACK_BRANDING: PackBranding = {
  * invalid or missing kit always falls back to the Tactical Genius document
  * chrome, including when older data or a partial import is encountered.
  */
-export function resolvePackBranding(brandKit: unknown): PackBranding {
-  if (!isValidBrandKit(brandKit)) return { ...DEFAULT_PACK_BRANDING }
+export function resolvePackBranding(
+  brandKit: unknown,
+  options: { pro?: boolean } = {},
+): PackBranding {
+  // UI/export callers pass the server-verified entitlement. The permissive
+  // default preserves the original document-model API for older callers.
+  const pro = options.pro !== false
+  if (!pro) return { ...DEFAULT_PACK_BRANDING, watermark: true }
+  if (!isValidBrandKit(brandKit)) return { ...DEFAULT_PACK_BRANDING, watermark: false }
   const kit: ClubBrandKit = brandKit
   return {
     source: 'club',
@@ -36,6 +46,7 @@ export function resolvePackBranding(brandKit: unknown): PackBranding {
     primaryColor: kit.primaryColor,
     secondaryColor: kit.secondaryColor,
     logoDataUrl: brandKitLogoSource(kit),
+    watermark: false,
   }
 }
 

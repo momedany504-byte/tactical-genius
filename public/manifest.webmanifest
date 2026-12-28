@@ -1,6 +1,6 @@
 {
   "id": "/",
-  "name": "Tactical Genius — Football Intelligence Platform",
+  "name": "Tactical Genius",
   "short_name": "Tactical Genius",
   "description": "AI-powered football coaching workspace with a live 3D tactical studio, keyframe simulation, video export, a video telestrator and an AI Tactical Analyst.",
   "start_url": "/",
@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "any",
-  "theme_color": "#070a09",
-  "background_color": "#070a09",
+  "theme_color": "#0B1411",
+  "background_color": "#0B1411",
   "lang": "en",
   "dir": "auto",
   "categories": ["sports", "productivity"],

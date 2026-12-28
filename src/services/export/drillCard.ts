@@ -14,6 +14,7 @@ import type {
 } from '@/domain'
 import { translate } from '@/services/localization'
 import { imageSourceSize } from '@/services/matchDayPack/canvas'
+import { drawExportWatermark } from './watermark'
 import { DRILL_CARD_HEIGHT, DRILL_CARD_WIDTH, containFitRect, coverFitRect } from './framing'
 
 /** Editable fields stored with a Drill Card export. */
@@ -50,6 +51,8 @@ export interface DrillCardModel {
   dateLabel: string
   /** Saved Club Brand Kit; when present it styles document chrome only. */
   brandKit?: ClubBrandKit | null
+  /** True for Free exports: a quiet corner watermark, never over the pitch. */
+  watermark?: boolean
   /** Preloaded logo bitmap passed only to the canvas renderer. */
   logoImage?: CanvasImageSource | null
 }
@@ -110,9 +113,16 @@ export function countPlacedPlayers(
 export function buildDrillCardModel(
   workspace: Pick<SessionWorkspace, 'home' | 'away' | 'equipment' | 'format'>,
   fields: DrillCardFields,
-  options: { activePlayerKeys?: ReadonlySet<string> | readonly string[] | null; date?: Date; brandKit?: ClubBrandKit | null } = {},
+  options: {
+    activePlayerKeys?: ReadonlySet<string> | readonly string[] | null
+    date?: Date
+    brandKit?: ClubBrandKit | null
+    /** Server-verified Pro output access. Free exports keep the watermark. */
+    isPro?: boolean
+  } = {},
 ): DrillCardModel {
   const date = options.date ?? new Date()
+  const pro = options.isPro !== false
   return {
     fields,
     inventory: countDrillInventory(workspace.equipment),
@@ -121,7 +131,8 @@ export function buildDrillCardModel(
     dateLabel: date.toLocaleDateString(fields.language === 'ar' ? 'ar-EG' : 'en-GB', {
       year: 'numeric', month: 'short', day: 'numeric',
     }),
-    brandKit: options.brandKit && isValidBrandKit(options.brandKit) ? structuredClone(options.brandKit) : null,
+    brandKit: pro && options.brandKit && isValidBrandKit(options.brandKit) ? structuredClone(options.brandKit) : null,
+    watermark: !pro,
   }
 }
 
@@ -431,6 +442,11 @@ export function renderDrillCardCanvas(
   ctx.fillStyle = '#91A095'
   ctx.font = font(500, 21, ar, true)
   drawLabel(ctx, translate('Drill Card', model.fields.language), ar ? margin : width - margin, height - 92, model.fields.language)
+  if (model.watermark) {
+    drawExportWatermark(ctx, ar ? margin : width - margin, height - 126, model.fields.language, {
+      color: '#6B7C70', alpha: 0.66, align: ar ? 'right' : 'left', size: 22,
+    })
+  }
   return target
 }
 

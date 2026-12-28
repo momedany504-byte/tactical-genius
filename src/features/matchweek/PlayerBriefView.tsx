@@ -111,10 +111,13 @@ export function PlayerBriefView({
 
   return <article
     data-player-brief=""
-    className="overflow-hidden rounded-3xl border border-line bg-surface/75 text-ink [print-color-adjust:exact]"
+    dir={language === 'ar' ? 'rtl' : 'ltr'}
+    lang={language}
+    className="overflow-hidden rounded-3xl border border-line bg-surface/75 text-ink [print-color-adjust:exact] [-webkit-print-color-adjust:exact] print:overflow-visible print:rounded-none print:border-0 print:bg-white print:shadow-none"
   >
     <header
-      className="relative overflow-hidden px-4 py-5 sm:px-6 sm:py-6"
+      data-brief-print-header=""
+      className="relative overflow-hidden px-4 py-5 sm:px-6 sm:py-6 print:break-inside-avoid print:px-0 print:py-4"
       style={{
         background: clubMode
           ? `linear-gradient(120deg, ${branding.primaryColor} 0%, ${branding.secondaryColor} 100%)`
@@ -142,7 +145,7 @@ export function PlayerBriefView({
       </div>
     </header>
 
-    <div className="space-y-4 p-4 sm:p-6">
+    <div className="space-y-4 p-4 sm:p-6 print:space-y-3 print:p-0">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden" data-brief-tabs="">
         <div role="tablist" aria-label={t('Match day brief sections')} className="inline-flex items-center rounded-lg border border-line bg-canvas/35 p-0.5">
           <button
@@ -177,6 +180,7 @@ export function PlayerBriefView({
         </button>
       </div>
 
+      <div className="print:hidden">
       {tab === 'overview' ? (
         <div role="tabpanel" aria-label={t('Overview')} className="space-y-4" data-brief-panel="overview">
           <section className="rounded-2xl border border-line/80 bg-canvas/30 p-3.5 sm:p-4" data-brief-lineup-summary="">
@@ -278,8 +282,76 @@ export function PlayerBriefView({
             : <p className="rounded-xl border border-dashed border-line px-3 py-4 text-center text-[11.5px] text-ink-subtle">{t('Add player role notes in Matchweek Hub, then generate the brief.')}</p>}
         </section>
       )}
+      </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-3">
+      {/* A4 print handout: always contains the overview and every role card,
+          independent of the tab/search state on screen. */}
+      <div className="hidden space-y-3 text-[#14231b] print:block" data-brief-print-content="">
+        <section className="break-inside-avoid border-b border-[#cadcd1] pb-3" data-brief-print-lineup="">
+          <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#1b5b3f]">
+            {t('Starting lineup summary')}
+          </h3>
+          {starters.length ? <div className="mt-2 flex flex-wrap gap-1.5">
+            {starters.map((player, index) => <span key={`print-${player.id}`} className="inline-flex items-baseline gap-1.5 rounded border border-[#cadcd1] bg-white px-1.5 py-0.5 text-[9px] text-[#31473e]">
+              <span className="font-mono text-[8px] text-[#15704a]">{index + 1}</span>
+              <bdi className="font-semibold text-[#122019]">{player.playerName || t('Unnamed player')}</bdi>
+              {player.position ? <span className="text-[8px] text-[#52675c]">{player.position}</span> : null}
+            </span>)}
+          </div> : <p className="mt-1 text-[9px] text-[#52675c]">{t('Add starters in the Matchweek role notes to build this lineup.')}</p>}
+        </section>
+
+        <div className="grid grid-cols-3 gap-2.5" data-brief-print-focus="">
+          {[
+            [t('Attack'), brief.focus.attack, t('No attacking focus added yet.')],
+            [t('Defense'), brief.focus.defense, t('No defensive focus added yet.')],
+            [t('Set Pieces'), brief.focus.setPieces, t('No set-piece focus added yet.')],
+          ].map(([title, lines, empty]) => <section key={String(title)} className="break-inside-avoid rounded border border-[#cadcd1] bg-white p-2.5">
+            <h3 className="text-[9px] font-bold uppercase tracking-[0.1em] text-[#1b5b3f]">{title}</h3>
+            {(lines as string[]).length ? <ul className="mt-1 space-y-0.5 ps-3 text-[8.5px] leading-[1.35] text-[#263c32]">
+              {(lines as string[]).map((line, index) => <li key={`${index}-${line}`} className="list-disc">{line}</li>)}
+            </ul> : <p className="mt-1 text-[8px] leading-4 text-[#52675c]">{empty as string}</p>}
+          </section>)}
+        </div>
+
+        {roleCards.length ? <section className="break-before-auto pt-1" data-brief-print-role-cards="">
+          <div className="mb-2 flex items-baseline justify-between gap-2">
+            <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#1b5b3f]">{t('Player Role Cards')}</h3>
+            <span className="font-mono text-[8px] text-[#52675c]">{roleCards.length} {t('players')}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2" data-brief-print-role-grid="">
+            {roleCards.map((player) => <article
+              key={`print-${player.id}`}
+              data-print-role-card={player.id}
+              className="break-inside-avoid rounded border border-[#cadcd1] bg-white p-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-1">
+                    <p className="break-words text-[10px] font-bold leading-tight text-[#122019]"><bdi>{player.playerName || t('Unnamed player')}</bdi></p>
+                    {player.position ? <span className="shrink-0 rounded border border-[#b9d4c4] px-1 font-mono text-[7.5px] font-semibold uppercase text-[#156341]">{player.position}</span> : null}
+                  </div>
+                  {player.starter ? <span className="mt-0.5 inline-block text-[7.5px] font-semibold uppercase tracking-[0.1em] text-[#1b6c49]">{t('Starter')}</span> : null}
+                  <p className="mt-1 whitespace-pre-line text-[8.5px] leading-[1.35] text-[#31473e]"><bdi>{player.task || t('No task note added.')}</bdi></p>
+                </div>
+                {shareUrl ? <div className="shrink-0 text-center" data-brief-role-qr={player.id}>
+                  <QrCode
+                    value={`${shareUrl}#player-${encodeURIComponent(player.id)}`}
+                    label={`${t('Role card QR code')} — ${player.playerName || t('Unnamed player')}`}
+                    className="size-[54px] rounded border border-[#cadcd1] bg-white"
+                  />
+                  <span className="mt-0.5 block text-[6px] font-semibold uppercase tracking-[0.04em] text-[#52675c]">{t('Scan for role')}</span>
+                </div> : null}
+              </div>
+            </article>)}
+          </div>
+        </section> : null}
+        <p className="border-t border-[#cadcd1] pt-2 text-[8px] leading-4 text-[#52675c]">
+          {t('Read-only player brief. Contact the coach for changes.')}
+          <span className="float-end font-semibold uppercase tracking-[0.16em]">Tactical Genius</span>
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-3 print:hidden">
         <p className="text-[10px] leading-4 text-ink-subtle">{t('Read-only player brief. Contact the coach for changes.')}</p>
         <p data-brief-watermark="" className="text-[9px] font-semibold uppercase tracking-[0.2em] text-ink-subtle/75">Tactical Genius</p>
       </div>

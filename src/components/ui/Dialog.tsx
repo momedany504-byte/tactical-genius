@@ -30,14 +30,16 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   if (!open) return null
 
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-end justify-center p-3 sm:items-center sm:p-6">
+    <div data-dialog-root="" className="fixed inset-0 z-[70] flex items-end justify-center p-3 sm:items-center sm:p-6">
       <div
+        data-dialog-overlay=""
         className="tg-fade-in absolute inset-0 bg-black/70 backdrop-blur-sm"
         aria-hidden="true"
         onClick={onClose}
       />
       <div
         ref={panelRef}
+        data-dialog-panel=""
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -48,7 +50,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
           SIZE_CLASSES[size],
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
+        <div data-dialog-header="" className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold tracking-[-0.02em] text-ink sm:text-lg">
               {title}
@@ -69,10 +71,10 @@ export function Dialog({ open, onClose, title, description, children, footer, si
           />
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">{children}</div>
+        <div data-dialog-body="" className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">{children}</div>
 
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-4 sm:px-6">
+          <div data-dialog-footer="" className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-4 sm:px-6">
             {footer}
           </div>
         ) : null}

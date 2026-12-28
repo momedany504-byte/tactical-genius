@@ -19,11 +19,14 @@ import type {
   PlayerLabelMode,
   SessionWorkspace,
   Squad,
+  SuggestedDrawing,
   TacticalSession,
   TeamSetup,
   TeamSide,
   WorkspaceComparison,
 } from '@/domain'
+import { MAX_DRAWINGS } from '@/domain/drawing'
+import { suggestedDrawingsToTactical } from '@/services/analysis/overlay'
 import { createId, nowIso } from '@/lib/id'
 import { createWorkspaceWithLinkedSquads } from './studioTeamSetup'
 import { emptyHistory } from './editorHistory'
@@ -50,6 +53,13 @@ export { createDefaultTeamSetup, createEmptyWorkspace } from './studioTeamSetup'
 export interface SelectedSlotRef {
   side: TeamSide
   slotId: EntityId
+}
+
+/** Transient non-destructive AI overlay; never persisted inside the session. */
+export interface AiOverlayState {
+  analysisId: string
+  format: MatchFormatId
+  suggestions: SuggestedDrawing[]
 }
 
 export type CompareSide = 'a' | 'b'
@@ -106,6 +116,8 @@ export interface StudioState {
   compareMode: boolean
   /** Which split-view plan receives canvas and inspector edits. */
   compareSide: CompareSide
+  /** Non-destructive AI suggestion preview rendered above the current board. */
+  aiOverlay: AiOverlayState | null
 }
 
 export interface InitialStudioOptions {
@@ -206,7 +218,48 @@ export function createInitialStudioState(options: InitialStudioOptions = {}): St
     simulationLoop: false,
     compareMode: false,
     compareSide: 'a',
+    aiOverlay: null,
   }
+}
+
+/** Shows or replaces the transient AI suggestion overlay without touching the board. */
+export function setAnalysisOverlay(state: StudioState, overlay: AiOverlayState | null): StudioState {
+  if (!overlay || !overlay.suggestions.length) {
+    return state.aiOverlay === null ? state : { ...state, aiOverlay: null }
+  }
+  if (
+    state.aiOverlay
+    && state.aiOverlay.analysisId === overlay.analysisId
+    && state.aiOverlay.format === overlay.format
+    && state.aiOverlay.suggestions === overlay.suggestions
+  ) return state
+  return { ...state, aiOverlay: overlay }
+}
+
+/** Drops the transient AI overlay; saved and user drawings stay untouched. */
+export function clearAnalysisOverlay(state: StudioState): StudioState {
+  return state.aiOverlay === null ? state : { ...state, aiOverlay: null }
+}
+
+/**
+ * Commits the overlay as real, undoable drawings on the active board and clears
+ * the overlay. Returns how many drawings were added (zero when none fit).
+ */
+export function keepAnalysisOverlayAsDrawings(
+  state: StudioState,
+  now: ISODateString = nowIso(),
+): { state: StudioState; added: number } {
+  const overlay = state.aiOverlay
+  if (!overlay || overlay.format !== state.session.activeFormat) return { state, added: 0 }
+  const workspace = getActiveWorkspace(state.session)
+  const available = Math.max(0, MAX_DRAWINGS - workspace.drawings.length)
+  if (available === 0) return { state, added: 0 }
+  const drawings = suggestedDrawingsToTactical(overlay.suggestions, workspace, { createdAt: now, idPrefix: 'ai' })
+    .slice(0, available)
+    .map((drawing) => ({ ...drawing, id: createId('drawing'), createdAt: now }))
+  if (!drawings.length) return { state, added: 0 }
+  const next = replaceActiveWorkspace(state, { ...workspace, drawings: [...workspace.drawings, ...drawings] }, now)
+  return { state: { ...next, aiOverlay: null }, added: drawings.length }
 }
 
 /** Replaces the active workspace and bumps the session timestamp. */

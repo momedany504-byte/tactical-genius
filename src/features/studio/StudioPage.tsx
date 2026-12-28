@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { MATCH_FORMAT_IDS } from '@/domain'
 import type { MatchFormatId } from '@/domain'
+import { suggestedDrawingsToTactical } from '@/services/analysis/overlay'
 import {
   selectActiveCameraPreset,
   selectActiveFormat,
@@ -70,6 +71,14 @@ export function StudioPage() {
   const clearSlotSelection = useStudioStore((state) => state.clearSlotSelection)
   const simulation = useStudioSimulation(workspace)
   const displayWorkspace = simulation.displayWorkspace
+  const aiOverlay = useStudioStore((state) => state.aiOverlay)
+  // The AI overlay is preview-only: it is merged for rendering here and never
+  // stored in the workspace until the coach explicitly keeps it as a drawing.
+  const drawingsOverride = useMemo(() => {
+    if (!aiOverlay || aiOverlay.format !== format) return undefined
+    const overlayDrawings = suggestedDrawingsToTactical(aiOverlay.suggestions, workspace)
+    return overlayDrawings.length ? [...workspace.drawings, ...overlayDrawings] : undefined
+  }, [aiOverlay, format, workspace])
 
   const homeSquad = workspace.home.squadId
     ? (squads.find((squad) => squad.id === workspace.home.squadId) ?? null)
@@ -118,6 +127,7 @@ export function StudioPage() {
                 onResetCamera={resetActiveCamera}
                 ball={displayWorkspace.ball}
                 equipmentOverride={displayWorkspace.equipment}
+                drawingsOverride={drawingsOverride}
                 hiddenDrawingIds={simulation.hiddenDrawingIds}
                 locked={simulation.locked}
                 drawingsInteractive={!simulation.simulationMode}

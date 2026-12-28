@@ -22,3 +22,14 @@ createRoot(rootElement).render(
     <App />
   </StrictMode>,
 )
+
+// Remove the inline boot screen as soon as React has taken over. The short
+// cross-fade is purely cosmetic; it never delays or gates application render.
+requestAnimationFrame(() => {
+  const splash = document.getElementById('app-splash')
+  if (!splash) return
+  const removeSplash = () => splash.remove()
+  splash.classList.add('is-leaving')
+  splash.addEventListener('transitionend', removeSplash, { once: true })
+  window.setTimeout(removeSplash, 400)
+})

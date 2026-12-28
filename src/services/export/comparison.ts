@@ -16,6 +16,8 @@ export interface ComparisonExportInput {
   title: string
   formatLabel: string
   brandKit?: ClubBrandKit | null
+  /** Server-verified Pro output access; Free exports carry the watermark. */
+  isPro?: boolean
   language?: 'en' | 'ar'
 }
 
@@ -81,7 +83,7 @@ export async function renderComparisonCanvas(
   if (!context) throw new Error('This browser cannot create the comparison image.')
   const rtl = input.language === 'ar'
   const kit = isValidBrandKit(input.brandKit) ? input.brandKit : null
-  const branding: PackBranding = resolvePackBranding(kit)
+  const branding: PackBranding = resolvePackBranding(kit, { pro: input.isPro !== false })
   const logoSource = kit ? brandKitLogoSource(kit) : null
   const logo = logoSource ? await loadBrandLogoImage(logoSource) : null
 
@@ -153,14 +155,16 @@ export async function renderComparisonCanvas(
   context.fillStyle = '#83978b'
   context.font = '500 19px Manrope, Arial, sans-serif'
   context.fillText(branding.source === 'club' ? branding.teamName : 'Tactical Genius', layout.margin, layout.panelTop + layout.panelHeight + 32)
-  // Subtle product watermark remains even when Club Identity branding is set.
-  context.save()
-  context.globalAlpha = 0.42
-  context.textAlign = rtl ? 'left' : 'right'
-  context.fillStyle = '#d6e8dc'
-  context.font = '700 17px Manrope, Arial, sans-serif'
-  context.fillText('Tactical Genius', rtl ? layout.margin : layout.width - layout.margin, layout.panelTop + layout.panelHeight + 32)
-  context.restore()
+  if (branding.watermark) {
+    // Free exports only: subtle corner mark, never over the pitch panels.
+    context.save()
+    context.globalAlpha = 0.42
+    context.textAlign = rtl ? 'left' : 'right'
+    context.fillStyle = '#d6e8dc'
+    context.font = '700 17px Manrope, Arial, sans-serif'
+    context.fillText('Tactical Genius', rtl ? layout.margin : layout.width - layout.margin, layout.panelTop + layout.panelHeight + 32)
+    context.restore()
+  }
   return canvas
 }
 

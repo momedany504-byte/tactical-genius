@@ -14,7 +14,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -42,6 +42,7 @@ import { buildAnalysisPayload, DEFAULT_ANALYSIS_MODE, linkedTeamPrinciples } fro
 import { watchAnalysisJob } from '@/services/analysis/realtime'
 import { guestQuotaUsed, readGuestQuotaMirror, syncGuestQuotaFromServer, writeGuestQuotaMirror } from '@/services/analysis/quota'
 import { buildQueuedAnalysisResult } from '@/services/analysis/validation'
+import type { ApplyBoardActionSkipReasons } from '@/services/analysis/applyBoardActions'
 import { readSimulationRunDraft } from '@/services/simulation/draftRun'
 import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
 import { useLanguage } from '@/services/localization'
@@ -127,6 +128,7 @@ interface DisplayedResult {
 
 export function AnalystPage() {
   const { language, t } = useLanguage()
+  const navigate = useNavigate()
   useDocumentTitle(t('Tactical Operations Room'))
   const scopeKey = useSyncExternalStore(subscribeLocalScope, getLocalScopeKey, getLocalScopeKey)
   // History reads and writes stay pinned to the rendered account/guest scope, even after an async response.
@@ -244,9 +246,7 @@ export function AnalystPage() {
   const runAnalysis = async () => {
     if (busy || !hasInput) return
     if (transitionModeNeedsKeyframes) {
-      setMessage({ text: language === 'ar'
-        ? 'أضف إطارين مفتاحيين على الأقل في الاستوديو قبل تدقيق الانتقالات.'
-        : 'Add at least two Studio keyframes before running the Transition Audit.' })
+      setMessage({ key: 'Add at least two Studio keyframes before running the Transition Audit.' })
       return
     }
     if (!hasPaidAnalysisAccess && quotaMirror.remaining === 0) {
@@ -336,24 +336,24 @@ export function AnalystPage() {
     <div className="mx-auto w-full max-w-[1240px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
       <div className="space-y-5 sm:space-y-6">
         <PageHeader
-          eyebrow="Intelligence · grounded analysis"
-          title="Tactical Operations Room"
+          eyebrow={t('Intelligence · grounded analysis')}
+          title={t('Tactical Operations Room')}
           icon={BrainCircuit}
-          description="Ask the analyst to read your current setup, counter the opponent, audit transitions between keyframes or build a matching training drill."
+          description={t('Ask the analyst to read your current setup, counter the opponent, audit transitions between keyframes or build a matching training drill.')}
           meta={<Badge tone="gold" icon={Sparkles}>{t('Principles of Play')}</Badge>}
         />
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
           <div className="min-w-0 space-y-4">
             {busy ? <OperationsProgress stage={activeJob ? stage : 1} /> : null}
-            {displayed ? <ResultView key={displayed.record.analysisId} record={displayed.record} language={displayed.language} /> : null}
+            {displayed ? <ResultView key={displayed.record.analysisId} record={displayed.record} language={displayed.language} onShowOnBoard={() => navigate('/studio')} /> : null}
           </div>
           <div className="min-w-0 space-y-4">
             <Card className="p-5 sm:p-6">
               <SectionHeader
-                eyebrow="Analysis request"
-                title="Review your setup"
+                eyebrow={t('Analysis request')}
+                title={t('Review your setup')}
                 headingLevel="h2"
-                description="Your lineup, roles, opponent setup, placed equipment and geometric facts are sent securely for analysis."
+                description={t('Your lineup, roles, opponent setup, placed equipment and geometric facts are sent securely for analysis.')}
               />
               <div className="mt-4 space-y-3">
                 <div className="rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted">
@@ -366,7 +366,7 @@ export function AnalystPage() {
                   </ul>
                 </div>
                 <div className="rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted" data-analysis-mode="analyst-workflow">
-                  <p className="font-semibold text-ink">{language === 'ar' ? 'سير عمل المحلل' : 'Analyst workflow'}</p>
+                  <p className="font-semibold text-ink">{t('Analyst workflow')}</p>
                   <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
                     {ANALYST_MODES.map((mode) => {
                       const option = ANALYST_MODE_COPY[mode]
@@ -424,12 +424,12 @@ export function AnalystPage() {
                 </Link>
                 {entitlement.pro ? (
                   <p data-analysis-quota-mirror="" className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11px] text-ink-muted">
-                    <span>{language === 'ar' ? 'تحليلات Pro المتبقية هذا الشهر' : 'Pro analyses remaining this month'}</span>
+                    <span>{t('Pro analyses remaining this month')}</span>
                     <span className="font-mono font-semibold text-ink">{entitlement.remainingAnalyses ?? 0} / {entitlement.monthlyLimit || PRICING.pro.analyses}</span>
                   </p>
                 ) : entitlement.packCredits > 0 ? (
                   <p data-analysis-quota-mirror="" className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11px] text-ink-muted">
-                    <span>{language === 'ar' ? 'أرصدة تحليل Pack المتبقية' : 'Pack analysis credits remaining'}</span>
+                    <span>{t('Pack analysis credits remaining')}</span>
                     <span className="font-mono font-semibold text-ink">{entitlement.packCredits}</span>
                   </p>
                 ) : !isAdmin && quotaUsed !== null ? (
@@ -440,7 +440,7 @@ export function AnalystPage() {
                 ) : null}
                 {transitionModeNeedsKeyframes ? (
                   <p className="text-[11px] leading-4 text-gold-200">
-                    {language === 'ar' ? 'أضف إطارين مفتاحيين على الأقل في الاستوديو لتشغيل تدقيق الانتقالات.' : 'Add at least two Studio keyframes to run the Transition Audit.'}
+                    {t('Add at least two Studio keyframes to run the Transition Audit.')}
                   </p>
                 ) : null}
                 <Button className="w-full" onClick={() => void runAnalysis()} disabled={busy || !hasInput || transitionModeNeedsKeyframes}>
@@ -483,10 +483,10 @@ function OperationsProgress({ stage }: { stage: number }) {
   return (
     <Card className="p-5 sm:p-6" data-operations-progress="">
       <SectionHeader
-        eyebrow="Tactical Operations Room"
-        title="Analysis in progress"
+        eyebrow={t('Tactical Operations Room')}
+        title={t('Analysis in progress')}
         headingLevel="h2"
-        description="Live updates are active; the result opens here as soon as the analyst finishes."
+        description={t('Live updates are active; the result opens here as soon as the analyst finishes.')}
       />
       <div className="mt-4" role="status" aria-live="polite">
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas/80">
@@ -529,10 +529,10 @@ function HistoryCard({
   return (
     <Card className="p-5 sm:p-6">
       <SectionHeader
-        eyebrow="Your history"
-        title="Saved analyses"
+        eyebrow={t('Your history')}
+        title={t('Saved analyses')}
         headingLevel="h2"
-        description="Your analyses are kept in this browser so you can return to them."
+        description={t('Your analyses are kept in this browser so you can return to them.')}
       />
       {history.length ? (
         <>
@@ -615,14 +615,72 @@ function ResultListCard({
   )
 }
 
-export function ResultView({ record, language }: { record: QueuedAnalysisResult; language: 'en' | 'ar' }) {
+interface ApplyOutcomeState {
+  applied: number
+  skipped: number
+  total: number
+  skipReasons: ApplyBoardActionSkipReasons
+}
+
+type OverlayStatus =
+  | { kind: 'cleared' }
+  | { kind: 'kept'; added: number }
+  | { kind: 'blocked' }
+  | null
+
+const EMPTY_SKIP_REASONS: ApplyBoardActionSkipReasons = { invalid: 0, stale: 0, noop: 0, limit: 0 }
+
+/** Human-readable, localized explanation of what Apply to Board actually did. */
+function describeApplyOutcome(outcome: ApplyOutcomeState, language: 'en' | 'ar'): string {
+  const { applied, skipped } = outcome
+  const reasons = outcome.skipReasons ?? EMPTY_SKIP_REASONS
+  const reasonParts: string[] = []
+  if (reasons.stale > 0) reasonParts.push(language === 'ar' ? `${reasons.stale} غير موجود على اللوحة` : `${reasons.stale} not on this board`)
+  if (reasons.noop > 0) reasonParts.push(language === 'ar' ? `${reasons.noop} مطابق مسبقاً` : `${reasons.noop} already matches`)
+  if (reasons.invalid > 0) reasonParts.push(language === 'ar' ? `${reasons.invalid} غير صالح` : `${reasons.invalid} invalid`)
+  if (reasons.limit > 0) reasonParts.push(language === 'ar' ? `${reasons.limit} حد الرسومات` : `${reasons.limit} drawing limit`)
+  const suffix = skipped > 0
+    ? language === 'ar'
+      ? ` تم تخطي ${skipped}${reasonParts.length ? ` (${reasonParts.join('، ')})` : ''}.`
+      : ` ${skipped} skipped${reasonParts.length ? ` (${reasonParts.join(', ')})` : ''}.`
+    : ''
+  if (applied > 0) {
+    return language === 'ar'
+      ? `تم تطبيق ${applied} ${applied === 1 ? 'تعديل' : 'تعديلات'} على اللوحة. يمكنك التراجع فوراً.${suffix}`
+      : `Applied ${applied} board adjustment${applied === 1 ? '' : 's'}. Undo restores the previous setup.${suffix}`
+  }
+  if (reasons.noop > 0 && reasons.stale === 0 && reasons.invalid === 0 && reasons.limit === 0) {
+    return language === 'ar'
+      ? 'اللوحة تطابق هذه الاقتراحات بالفعل — لا حاجة إلى أي تغيير.'
+      : 'The board already matches these suggestions — no changes are needed.'
+  }
+  if (reasons.stale > 0) {
+    return language === 'ar'
+      ? `لم يتم تطبيق أي تغيير على اللوحة: ${reasons.stale} ${reasons.stale === 1 ? 'إجراء يشير' : 'إجراءات تشير'} إلى لاعبين غير موجودين على هذه اللوحة.`
+      : `No board changes were applied: ${reasons.stale} suggested action${reasons.stale === 1 ? '' : 's'} target${reasons.stale === 1 ? 's' : ''} a player who is not on this board.`
+  }
+  if (reasons.limit > 0) {
+    return language === 'ar'
+      ? 'لم يتم تطبيق أي تغيير على اللوحة لأن اللوحة وصلت إلى الحد الأقصى للرسومات.'
+      : 'No board changes were applied because this board has reached its drawing limit.'
+  }
+  return language === 'ar'
+    ? 'لم يتم تطبيق أي تغيير على اللوحة؛ تعذّر التحقق من الإجراءات المقترحة.'
+    : 'No board changes were applied. The suggested actions could not be validated for this board.'
+}
+
+export function ResultView({ record, language, onShowOnBoard }: { record: QueuedAnalysisResult; language: 'en' | 'ar'; onShowOnBoard?: () => void }) {
   const { t } = useLanguage()
   const entitlement = useCapabilities()
   const result = record.result
   const boardActions: readonly AnalysisBoardAction[] = result.board_actions ?? []
+  const suggestions = result.suggested_drawings ?? []
   const canApply = canUseProFeature('apply_to_board', entitlement)
-  const [applyOutcome, setApplyOutcome] = useState<{ applied: number; skipped: number } | null>(null)
+  const [applyOutcome, setApplyOutcome] = useState<ApplyOutcomeState | null>(null)
   const [canUndo, setCanUndo] = useState(false)
+  const [overlayStatus, setOverlayStatus] = useState<OverlayStatus>(null)
+  const overlayAnalysisId = useStudioStore((state) => state.aiOverlay?.analysisId ?? null)
+  const overlayShown = overlayAnalysisId === record.analysisId
   const formattedDate = (() => {
     const time = Date.parse(record.createdAt)
     return Number.isFinite(time) ? new Date(time).toLocaleString(language === 'ar' ? 'ar' : 'en') : ''
@@ -632,10 +690,23 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
   const transitions = TRANSITION_ITEMS.map(({ key, label }) => ({ label, value: result.principles_of_play.transitions[key] }))
   const strengths = result.strengths.map((item) => ({ title: item.title, detail: item.detail, zone: item.exploitable_zone }))
   const gaps = result.weaknesses_and_gaps.map((item) => ({ title: item.title, detail: item.detail, zone: item.vulnerability_zone }))
+  const structuralLayer: { label: string; value: string }[] = [
+    { label: 'Blind spot', value: result.blind_spot ?? '' },
+    { label: 'Opponent kill sequence', value: result.opponent_kill_sequence ?? '' },
+    { label: 'Overload and half-space verdict', value: result.overload_and_halfspace_verdict ?? '' },
+    { label: 'Tactical fix', value: result.tactical_fix ?? '' },
+    { label: 'Trade-off', value: result.trade_off ?? '' },
+    { label: 'Training drill', value: result.training_drill ?? '' },
+  ].filter((item) => item.value.trim().length > 0)
   const applyBoardActions = () => {
     if (!canApply) { openEarlyAccess('pro_feature'); return }
     const outcome = useStudioStore.getState().applyAnalysisBoardActions(boardActions)
-    setApplyOutcome({ applied: outcome.applied, skipped: outcome.skipped })
+    setApplyOutcome({
+      applied: outcome.applied,
+      skipped: outcome.skipped,
+      total: outcome.total,
+      skipReasons: outcome.skipReasons ?? EMPTY_SKIP_REASONS,
+    })
     setCanUndo(outcome.applied > 0)
   }
   const undoBoardActions = () => {
@@ -643,13 +714,41 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
     setApplyOutcome(null)
     setCanUndo(false)
   }
+  const showOverlayOnBoard = () => {
+    if (!suggestions.length) return
+    const store = useStudioStore.getState()
+    store.setAnalysisOverlay({
+      analysisId: record.analysisId,
+      format: store.session.activeFormat,
+      suggestions: [...suggestions],
+    })
+    setOverlayStatus(null)
+    if (onShowOnBoard) onShowOnBoard()
+    else if (typeof window !== 'undefined') window.location.assign('/studio')
+  }
+  const clearOverlay = () => {
+    useStudioStore.getState().clearAnalysisOverlay()
+    setOverlayStatus({ kind: 'cleared' })
+  }
+  const keepOverlayAsDrawing = () => {
+    if (!canApply) { openEarlyAccess('pro_feature'); return }
+    if (!suggestions.length) return
+    const store = useStudioStore.getState()
+    store.setAnalysisOverlay({
+      analysisId: record.analysisId,
+      format: store.session.activeFormat,
+      suggestions: [...suggestions],
+    })
+    const added = store.keepAnalysisOverlayAsDrawings()
+    setOverlayStatus(added > 0 ? { kind: 'kept', added } : { kind: 'blocked' })
+  }
 
   return (
     <div className="space-y-4" data-analysis-result="" data-user-content="" dir={language === 'ar' ? 'rtl' : 'ltr'}>
       <Card className="p-5 sm:p-6">
         <SectionHeader
-          eyebrow="Analysis result"
-          title="Executive Summary"
+          eyebrow={t('Analysis result')}
+          title={t('Executive Summary')}
           headingLevel="h2"
           actions={
             <div className="flex flex-wrap items-center gap-2">
@@ -661,8 +760,27 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
         <p className="mt-4 whitespace-pre-line text-[13px] leading-6 text-ink"><bdi>{result.executive_summary}</bdi></p>
       </Card>
 
+      {structuralLayer.length ? (
+        <Card className="p-5 sm:p-6" data-analysis-structural-layer="">
+          <SectionHeader
+            eyebrow={t('Full Analysis')}
+            title={t('Structural Decision Layer')}
+            headingLevel="h2"
+            description={t('The structural consequence, the exact fix and its trade-off grounded in the computed geometry.')}
+          />
+          <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+            {structuralLayer.map((item) => (
+              <div key={item.label} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t(item.label)}</dt>
+                <dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.value}</bdi></dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+      ) : null}
+
       <Card className="p-5 sm:p-6">
-        <SectionHeader eyebrow="Game model" title="Principles of Play" headingLevel="h2" />
+        <SectionHeader eyebrow={t('Game model')} title={t('Principles of Play')} headingLevel="h2" />
         <div className="mt-4 grid gap-3 lg:grid-cols-3">
           <PrinciplesCard title="In Possession" icon={<Target className="size-4" />} items={inPossession} />
           <PrinciplesCard title="Out of Possession" icon={<Radar className="size-4" />} items={outOfPossession} />
@@ -671,7 +789,7 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
       </Card>
 
       <Card className="p-5 sm:p-6">
-        <SectionHeader eyebrow="Setup diagnosis" title="Strengths and Gaps" headingLevel="h2" />
+        <SectionHeader eyebrow={t('Setup diagnosis')} title={t('Strengths and Gaps')} headingLevel="h2" />
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           <ResultListCard title="Strengths" items={strengths} tone="turf" zoneLabel="Exploitable zone" />
           <ResultListCard title="Weaknesses and Gaps" items={gaps} tone="danger" zoneLabel="Vulnerability zone" />
@@ -679,7 +797,7 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
       </Card>
 
       <Card className="p-5 sm:p-6">
-        <SectionHeader eyebrow="Individual instructions" title="Player-by-Player Movements" headingLevel="h2" />
+        <SectionHeader eyebrow={t('Individual instructions')} title={t('Player-by-Player Movements')} headingLevel="h2" />
         {result.player_by_player_movements.length ? (
           <div className="mt-4 space-y-3">
             {result.player_by_player_movements.map((item, index) => (
@@ -713,7 +831,7 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
       </Card>
 
       <Card className="p-5 sm:p-6">
-        <SectionHeader eyebrow="Match plan" title="Actionable Tactical Solutions" headingLevel="h2" />
+        <SectionHeader eyebrow={t('Match plan')} title={t('Actionable Tactical Solutions')} headingLevel="h2" />
         {result.actionable_tactical_solutions.length ? (
           <div className="mt-4 space-y-3">
             {result.actionable_tactical_solutions.map((item, index) => (
@@ -743,8 +861,8 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
       {result.counter_tactic?.length ? (
         <Card className="p-5 sm:p-6" data-analysis-counter-tactic="">
           <SectionHeader
-            eyebrow="Pro AI upgrade"
-            title="Counter-Tactic"
+            eyebrow={t('Pro AI upgrade')}
+            title={t('Counter-Tactic')}
             headingLevel="h2"
             actions={<Badge size="sm" tone="turf">{t('Counter-Tactic')}</Badge>}
           />
@@ -756,6 +874,10 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
                   <div><dt className="font-semibold text-turf-200">{t('Reason')}</dt><dd className="text-ink-muted"><bdi>{item.reason}</bdi></dd></div>
                   <div><dt className="font-semibold text-sky-100">{t('Execution')}</dt><dd className="text-ink-muted"><bdi>{item.execution}</bdi></dd></div>
                   <div><dt className="font-semibold text-gold-200">{t('Risk')}</dt><dd className="text-ink-muted"><bdi>{item.risk}</bdi></dd></div>
+                  {item.pressing_trap_trigger ? <div><dt className="font-semibold text-turf-200">{t('Pressing trap trigger')}</dt><dd className="text-ink-muted"><bdi>{item.pressing_trap_trigger}</bdi></dd></div> : null}
+                  {item.target_half_space ? <div><dt className="font-semibold text-sky-100">{t('Target half-space')}</dt><dd className="text-ink-muted"><bdi>{item.target_half_space}</bdi></dd></div> : null}
+                  {item.opponent_kill_sequence ? <div><dt className="font-semibold text-gold-200">{t('Opponent kill sequence')}</dt><dd className="text-ink-muted"><bdi>{item.opponent_kill_sequence}</bdi></dd></div> : null}
+                  {item.trade_off ? <div><dt className="font-semibold text-ink-muted">{t('Trade-off')}</dt><dd className="text-ink-muted"><bdi>{item.trade_off}</bdi></dd></div> : null}
                 </dl>
               </article>
             ))}
@@ -766,8 +888,8 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
       {result.transition_audit?.length ? (
         <Card className="p-5 sm:p-6" data-analysis-transition-audit="">
           <SectionHeader
-            eyebrow="Pro AI upgrade"
-            title="Keyframe Transition Audit"
+            eyebrow={t('Pro AI upgrade')}
+            title={t('Keyframe Transition Audit')}
             headingLevel="h2"
             actions={<Badge size="sm" tone="info">{t('Transition Audit')}</Badge>}
           />
@@ -780,6 +902,9 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
                   <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Pressing risk')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.pressing_risk}</bdi></dd></div>
                   <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Cover shadow')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.cover_shadow}</bdi></dd></div>
                   <div className="rounded-lg border border-turf-400/25 bg-turf-400/[0.06] p-2.5"><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Fix')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.fix}</bdi></dd></div>
+                  {item.recovery_distance_meters ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Recovery distance (m)')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.recovery_distance_meters}</bdi></dd></div> : null}
+                  {item.most_exposed_channel ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Most exposed channel')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.most_exposed_channel}</bdi></dd></div> : null}
+                  {item.counter_press_rule ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Counter-press rule')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.counter_press_rule}</bdi></dd></div> : null}
                 </dl>
               </article>
             ))}
@@ -790,8 +915,8 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
       {result.drill ? (
         <Card className="p-5 sm:p-6" data-analysis-drill="">
           <SectionHeader
-            eyebrow="Pro AI upgrade"
-            title="Drill Generator"
+            eyebrow={t('Pro AI upgrade')}
+            title={t('Drill Generator')}
             headingLevel="h2"
             actions={<Badge size="sm" tone="gold">{t('Drill Generator')}</Badge>}
           />
@@ -801,6 +926,11 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
             <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Setup')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.setup}</bdi></dd></div>
             <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Dimensions')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.dimensions}</bdi></dd></div>
             <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Duration')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.duration}</bdi></dd></div>
+            {result.drill.pitch_dimensions_meters ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Pitch dimensions (m)')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.pitch_dimensions_meters}</bdi></dd></div> : null}
+            {result.drill.player_split ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Player split')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.player_split}</bdi></dd></div> : null}
+            {result.drill.sets ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Sets')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.sets}</bdi></dd></div> : null}
+            {result.drill.ball_start_restart_trigger ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Ball start / restart trigger')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.ball_start_restart_trigger}</bdi></dd></div> : null}
+            {result.drill.scoring_condition ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Scoring condition')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.scoring_condition}</bdi></dd></div> : null}
           </dl>
           <div className="mt-4 rounded-xl border border-turf-400/25 bg-turf-400/[0.05] p-4">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Coaching points')}</p>
@@ -812,6 +942,57 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
             <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Progression')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.progression}</bdi></dd></div>
             <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Regression')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.regression}</bdi></dd></div>
           </dl>
+        </Card>
+      ) : null}
+
+      {suggestions.length ? (
+        <Card className="p-5 sm:p-6" data-analysis-ai-overlay="">
+          <SectionHeader
+            eyebrow={t('Non-destructive preview')}
+            title={t('AI Overlay')}
+            headingLevel="h2"
+            actions={<Badge size="sm" tone="turf">{suggestions.length}</Badge>}
+            description={t("Preview the analyst's suggested arrows, zones and highlights on the board without changing your saved setup. Only Keep as Drawing adds them to the board.")}
+          />
+          <ul className="mt-4 flex flex-wrap gap-2" data-ai-overlay-suggestions="">
+            {suggestions.map((suggestion) => (
+              <li
+                key={suggestion.id}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-canvas/40 px-2.5 py-1 text-[10.5px] font-medium text-ink-muted"
+              >
+                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: suggestion.color }} aria-hidden="true" />
+                <span className="text-ink-subtle">
+                  {t(suggestion.type === 'arrow' ? 'Arrow' : suggestion.type === 'zone' ? 'Zone' : 'Highlight')}
+                </span>
+                <bdi className="truncate">{suggestion.label}</bdi>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button type="button" onClick={showOverlayOnBoard} data-show-ai-overlay="">
+              {t('Show on Board')}
+            </Button>
+            <Button type="button" variant="secondary" onClick={clearOverlay} disabled={!overlayShown} data-clear-ai-overlay="">
+              {t('Clear AI Overlay')}
+            </Button>
+            <Button type="button" variant="secondary" onClick={keepOverlayAsDrawing} data-keep-ai-overlay="">
+              {t('Keep as Drawing')}
+              {!canApply ? <ProBadge /> : null}
+            </Button>
+          </div>
+          {overlayStatus ? (
+            <p role="status" className="mt-3 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11.5px] leading-5 text-ink-muted">
+              {overlayStatus.kind === 'cleared'
+                ? (language === 'ar' ? 'تم مسح طبقة الذكاء الاصطناعي من اللوحة. رسوماتك المحفوظة لم تتغير.' : 'AI overlay cleared from the board. Your saved drawings are unchanged.')
+                : overlayStatus.kind === 'kept'
+                  ? language === 'ar'
+                    ? `تمت إضافة ${overlayStatus.added} ${overlayStatus.added === 1 ? 'رسم' : 'رسومات'} إلى اللوحة. يمكنك التراجع فوراً.`
+                    : `Kept ${overlayStatus.added} AI overlay drawing${overlayStatus.added === 1 ? '' : 's'} on the board. Undo restores the previous setup.`
+                  : (language === 'ar' ? 'تعذّر الاحتفاظ بالطبقة كرسم — ربما وصلت اللوحة إلى الحد الأقصى للرسومات.' : 'Could not keep the overlay as drawings — the board may have reached its drawing limit.')}
+            </p>
+          ) : overlayShown ? (
+            <p className="mt-3 text-[11px] leading-5 text-turf-200">{t('AI overlay is shown on the board.')}</p>
+          ) : null}
         </Card>
       ) : null}
 
@@ -836,14 +1017,7 @@ export function ResultView({ record, language }: { record: QueuedAnalysisResult;
           </div>
           {applyOutcome ? (
             <p role="status" className="mt-3 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11.5px] leading-5 text-ink-muted">
-              {applyOutcome.applied > 0
-                ? language === 'ar'
-                  ? `تم تطبيق ${applyOutcome.applied} تعديل على اللوحة. يمكنك التراجع فوراً.`
-                  : `Applied ${applyOutcome.applied} board adjustment${applyOutcome.applied === 1 ? '' : 's'}. Undo restores the previous setup.`
-                : language === 'ar'
-                  ? 'لم تتغير اللوحة؛ الإجراءات المقترحة لم تعد صالحة لهذه الجلسة.'
-                  : 'No board changes were applied. The suggested actions no longer match this session.'}
-              {applyOutcome.skipped > 0 && applyOutcome.applied > 0 ? ` ${language === 'ar' ? `تم تخطي ${applyOutcome.skipped}.` : `${applyOutcome.skipped} skipped.`}` : ''}
+              {describeApplyOutcome(applyOutcome, language)}
             </p>
           ) : null}
         </Card>

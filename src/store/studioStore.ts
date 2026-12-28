@@ -28,21 +28,24 @@ import {
   applyCameraPreset,
   applyDisplayQuality,
   applyPitchStandard,
+  clearAnalysisOverlay,
   clearSelectedSlot,
   createInitialStudioState,
   copyPlanAToPlanB,
   disableComparison,
   enableComparison,
   ensureComparison,
+  keepAnalysisOverlayAsDrawings,
   replaceActiveWorkspace,
   resetActiveCamera,
   selectLineupSlot,
   setActiveTeamSide,
+  setAnalysisOverlay,
   setPlayerLabelMode,
   setComparisonLabel,
   swapComparisonPlans,
 } from './studioState'
-import type { CompareSide, StudioState } from './studioState'
+import type { AiOverlayState, CompareSide, StudioState } from './studioState'
 import { createEditorActions } from './editorActions'
 import type { EditorActions } from './editorActions'
 import { createSimulationActions, isSimulationEditing, moveSimulationPlayer } from './simulationState'
@@ -65,6 +68,12 @@ export interface StudioStore extends StudioState, EditorActions, SimulationActio
   setPlayerRepresentation: (representation: PlayerRepresentation) => void
   /** Atomically applies validated AI board actions as one Undo-able edit. */
   applyAnalysisBoardActions: (actions: readonly AnalysisBoardAction[]) => ApplyBoardActionsResult
+  /** Shows (or replaces) the transient non-destructive AI overlay; `null` clears it. */
+  setAnalysisOverlay: (overlay: AiOverlayState | null) => void
+  /** Removes the transient AI overlay without touching the board. */
+  clearAnalysisOverlay: () => void
+  /** Commits the overlay as undoable board drawings; returns the number added. */
+  keepAnalysisOverlayAsDrawings: () => number
   /** Opens/closes the optional side-by-side Plan A/B workspace. */
   setCompareMode: (enabled: boolean) => void
   /** Keeps comparison open while switching both plans to the same format. */
@@ -266,6 +275,18 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
       editorMessage: `Applied ${result.applied} AI board adjustment${result.applied === 1 ? '' : 's'}. Undo restores the previous setup.`,
     })
     return result
+  },
+  setAnalysisOverlay: (overlay) => rawSet((state) => setAnalysisOverlay(state, overlay)),
+  clearAnalysisOverlay: () => rawSet((state) => clearAnalysisOverlay(state)),
+  keepAnalysisOverlayAsDrawings: () => {
+    const state = get()
+    const next = keepAnalysisOverlayAsDrawings(state)
+    if (next.added === 0) return 0
+    set({
+      ...next.state,
+      editorMessage: `Kept ${next.added} AI overlay drawing${next.added === 1 ? '' : 's'} on the board. Undo restores the previous setup.`,
+    })
+    return next.added
   },
   // Opening/closing the comparison view is a transient UI choice, not an
   // undoable board edit. Initial Plan B data is still autosaved with the session.

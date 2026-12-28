@@ -147,12 +147,13 @@ export const MODULES: readonly ModuleDefinition[] = [
   },
   {
     id: 'settings',
-    label: 'Settings',
+    label: 'Club Identity',
+    labelAr: 'هوية النادي',
     path: '/settings',
     icon: Settings,
     group: 'workspace',
     status: 'live',
-    summary: 'Local club identity and workspace preferences, available without an account.',
+    summary: 'Your club logo, team name, coach name and brand colours, available without an account.',
   },
   {
     id: 'workspace',

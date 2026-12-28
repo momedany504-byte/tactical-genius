@@ -7,12 +7,12 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070a09" />
+    <meta name="theme-color" content="#0B1411" />
     <meta name="application-name" content="Tactical Genius" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Tactical Genius" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Tactical Genius — Football coaching workspace" />
     <meta property="og:description" content="Plan lineups, draw tactical ideas and rehearse match scenarios in one coaching workspace." />
@@ -24,9 +24,135 @@
       name="description"
       content="Tactical Genius — an AI-powered football intelligence platform for coaches, tactical analysts, and performance departments."
     />
-    <title>Tactical Genius — Football Intelligence Platform</title>
+    <title>Tactical Genius</title>
+    <style>
+      #app-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background:
+          radial-gradient(ellipse 70% 55% at 50% 36%, rgba(47, 191, 122, 0.18), transparent 68%),
+          radial-gradient(ellipse 80% 80% at 50% 0%, #143226 0%, #0b1411 48%, #050b08 100%);
+        color: #edf8f2;
+        font-family: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        text-align: center;
+        opacity: 1;
+        transition: opacity 220ms ease, visibility 220ms ease;
+      }
+      #app-splash.is-leaving {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .tg-splash-inner {
+        display: grid;
+        justify-items: center;
+        gap: 18px;
+        padding: 28px;
+      }
+      .tg-splash-mark {
+        position: relative;
+        display: grid;
+        width: 104px;
+        height: 104px;
+        place-items: center;
+        border: 1px solid rgba(47, 191, 122, 0.42);
+        border-radius: 28px;
+        background: linear-gradient(145deg, rgba(23, 62, 45, 0.96), rgba(8, 24, 17, 0.96));
+        box-shadow: 0 0 52px rgba(47, 191, 122, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      }
+      .tg-splash-mark::before {
+        content: "";
+        position: absolute;
+        inset: -13px;
+        border: 1px solid rgba(47, 191, 122, 0.38);
+        border-radius: 36px;
+        animation: tg-splash-pulse 1.9s ease-out infinite;
+      }
+      .tg-splash-mark::after {
+        content: "";
+        position: absolute;
+        inset: -13px;
+        border: 1px solid rgba(47, 191, 122, 0.24);
+        border-radius: 36px;
+        animation: tg-splash-pulse 1.9s 0.95s ease-out infinite;
+      }
+      .tg-splash-mark svg {
+        width: 62px;
+        height: 62px;
+        filter: drop-shadow(0 0 10px rgba(47, 191, 122, 0.25));
+      }
+      .tg-splash-wordmark {
+        margin: 4px 0 0;
+        font-size: 22px;
+        font-weight: 750;
+        letter-spacing: -0.035em;
+        line-height: 1;
+      }
+      .tg-splash-wordmark span {
+        color: #2fbf7a;
+      }
+      .tg-splash-tagline {
+        margin: -8px 0 0;
+        color: rgba(213, 234, 223, 0.58);
+        font-size: 10px;
+        font-weight: 650;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+      }
+      .tg-splash-bar {
+        width: 168px;
+        height: 3px;
+        overflow: hidden;
+        margin-top: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.09);
+      }
+      .tg-splash-bar span {
+        display: block;
+        width: 42%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #16794d, #2fbf7a 55%, #9df3c8);
+        box-shadow: 0 0 14px rgba(47, 191, 122, 0.55);
+        animation: tg-splash-load 1.25s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+      }
+      @keyframes tg-splash-load {
+        from { transform: translateX(-110%); }
+        to { transform: translateX(340%); }
+      }
+      @keyframes tg-splash-pulse {
+        0% { opacity: 0.7; transform: scale(0.96); }
+        75%, 100% { opacity: 0; transform: scale(1.18); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .tg-splash-mark::before,
+        .tg-splash-mark::after,
+        .tg-splash-bar span { animation: none; }
+        .tg-splash-bar span { width: 100%; }
+      }
+    </style>
   </head>
   <body>
+    <div id="app-splash" role="status" aria-label="Tactical Genius is loading">
+      <div class="tg-splash-inner">
+        <div class="tg-splash-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="7.5" y="14.5" width="49" height="35" rx="5" stroke="#F2F8F4" stroke-width="2.6"/>
+            <path d="M32 14.5v35" stroke="#F2F8F4" stroke-width="2.4" opacity="0.72"/>
+            <circle cx="32" cy="32" r="7.4" stroke="#2FBF7A" stroke-width="2.6"/>
+            <path d="M7.5 24h8v16h-8M56.5 24h-8v16h8" stroke="#2FBF7A" stroke-width="2.6" stroke-linejoin="round"/>
+            <circle cx="53" cy="11" r="4.2" fill="#2FBF7A"/>
+          </svg>
+        </div>
+        <p class="tg-splash-wordmark">Tactical <span>Genius</span></p>
+        <p class="tg-splash-tagline">Football Intelligence</p>
+        <div class="tg-splash-bar" aria-hidden="true"><span></span></div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
