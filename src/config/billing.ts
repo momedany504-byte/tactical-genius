@@ -21,6 +21,13 @@ export const PADDLE_CLIENT_ENV_KEYS = {
 
 type EnvRecord = Record<string, string | boolean | undefined>
 
+function readPaddleEnv(): EnvRecord {
+  const viteEnv = import.meta.env as unknown as EnvRecord | undefined
+  if (viteEnv) return viteEnv
+  if (typeof process !== 'undefined' && process.env) return process.env as unknown as EnvRecord
+  return {}
+}
+
 function clean(value: string | boolean | undefined): string {
   return typeof value === 'string' ? value.trim() : ''
 }
@@ -30,13 +37,14 @@ function clean(value: string | boolean | undefined): string {
  * any required public setting is missing; paid UI then falls back to the
  * existing Early Access reservation flow instead of pretending payment works.
  */
-export function paddlePublicConfigFrom(env: EnvRecord): PaddlePublicConfig | null {
-  const clientToken = clean(env[PADDLE_CLIENT_ENV_KEYS.clientToken])
-  const rawEnvironment = clean(env[PADDLE_CLIENT_ENV_KEYS.environment]).toLowerCase()
+export function paddlePublicConfigFrom(env?: EnvRecord): PaddlePublicConfig | null {
+  const values = env ?? readPaddleEnv()
+  const clientToken = clean(values[PADDLE_CLIENT_ENV_KEYS.clientToken])
+  const rawEnvironment = clean(values[PADDLE_CLIENT_ENV_KEYS.environment]).toLowerCase()
   const environment = rawEnvironment === 'production' ? 'production' : rawEnvironment === 'sandbox' ? 'sandbox' : null
   if (!clientToken || !environment) return null
-  const pack = clean(env[PADDLE_CLIENT_ENV_KEYS.packPriceId])
-  const pro = clean(env[PADDLE_CLIENT_ENV_KEYS.proPriceId])
+  const pack = clean(values[PADDLE_CLIENT_ENV_KEYS.packPriceId])
+  const pro = clean(values[PADDLE_CLIENT_ENV_KEYS.proPriceId])
   if (!pack && !pro) return null
   return {
     clientToken,
@@ -46,7 +54,7 @@ export function paddlePublicConfigFrom(env: EnvRecord): PaddlePublicConfig | nul
 }
 
 export function getPaddlePublicConfig(): PaddlePublicConfig | null {
-  return paddlePublicConfigFrom(import.meta.env as unknown as EnvRecord)
+  return paddlePublicConfigFrom()
 }
 
 /** True when live overlay checkout is configured (at least one purchasable plan). */
