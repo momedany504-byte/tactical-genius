@@ -3,8 +3,8 @@
  * and rendered by the standalone `/share/:id` route. It intentionally strips
  * player photos and free-form squad notes before anything leaves the device.
  */
-import { MATCH_FORMAT_IDS, isKitPatternId } from '../../domain/index.js'
-import type { KitPatternId, MatchFormatId, SessionWorkspace, Squad, TacticalSession } from '../../domain/index.js'
+import { MATCH_FORMAT_IDS, isBrandLogoDataUrl, isBrandLogoUrl, isKitPatternId } from '../../domain/index.js'
+import type { KitPatternId, MatchFormatId, MatchweekPlayerBrief, SessionWorkspace, Squad, TacticalSession } from '../../domain/index.js'
 import { validateWorkspaceSnapshot } from '../persistence/validation.js'
 
 export const SHARED_BOARD_SCHEMA_VERSION = 1 as const
@@ -34,6 +34,21 @@ export interface SharedBoardPayload {
   createdAt: string
   workspace: SessionWorkspace
   squads: SharedBoardSquad[]
+  /** Optional read-only Matchweek player brief shared through the same safe board snapshot route. */
+  playerBrief?: SharedPlayerBrief
+}
+
+export interface SharedPlayerBriefBranding {
+  source: 'club' | 'default'
+  teamName: string
+  coachName: string | null
+  primaryColor: string
+  secondaryColor: string
+  logoDataUrl: string | null
+}
+
+export interface SharedPlayerBrief extends MatchweekPlayerBrief {
+  branding: SharedPlayerBriefBranding
 }
 
 export interface SharedBoardLinkInput {
@@ -42,6 +57,7 @@ export interface SharedBoardLinkInput {
   squads: readonly Squad[]
   language: 'en' | 'ar'
   notes?: string
+  playerBrief?: SharedPlayerBrief
 }
 
 function sanitizeSquad(squad: Squad): SharedBoardSquad {
@@ -85,6 +101,7 @@ export function buildSharedBoardPayload(input: SharedBoardLinkInput): SharedBoar
     createdAt: new Date().toISOString(),
     workspace: structuredClone(input.workspace),
     squads,
+    ...(input.playerBrief ? { playerBrief: structuredClone(input.playerBrief) } : {}),
   }
 }
 
@@ -106,6 +123,38 @@ function validSharedSquad(value: unknown): value is SharedBoardSquad {
     if (player.photoUrl !== null && player.photoUrl !== undefined) return false
   }
   if (typeof value.createdAt !== 'string' || typeof value.updatedAt !== 'string') return false
+  return true
+}
+
+function sharedBriefText(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.length <= max
+}
+
+function validSharedPlayerBrief(value: unknown): value is SharedPlayerBrief {
+  if (!isRecord(value)) return false
+  if (!sharedBriefText(value.matchweekId, 200) || !value.matchweekId
+    || !sharedBriefText(value.title, 200) || !sharedBriefText(value.opponent, 120) || !value.title
+    || !sharedBriefText(value.matchDate, 10) || !MATCH_FORMAT_IDS.includes(value.format as MatchFormatId)) return false
+  if (!Array.isArray(value.players) || value.players.length > 40) return false
+  for (const player of value.players) {
+    if (!isRecord(player) || !sharedBriefText(player.id, 200) || !player.id
+      || !sharedBriefText(player.playerName, 120) || !sharedBriefText(player.position, 60)
+      || !sharedBriefText(player.task, 500) || typeof player.starter !== 'boolean') return false
+  }
+  if (!isRecord(value.focus)) return false
+  for (const key of ['attack', 'defense', 'setPieces'] as const) {
+    const lines = value.focus[key]
+    if (!Array.isArray(lines) || lines.length > 3 || lines.some((line) => !sharedBriefText(line, 500))) return false
+  }
+  if (!isRecord(value.branding)) return false
+  const branding = value.branding
+  if ((branding.source !== 'club' && branding.source !== 'default')
+    || !sharedBriefText(branding.teamName, 120) || !sharedBriefText(branding.primaryColor, 7)
+    || !/^#[0-9a-f]{6}$/i.test(branding.primaryColor) || !sharedBriefText(branding.secondaryColor, 7)
+    || !/^#[0-9a-f]{6}$/i.test(branding.secondaryColor)
+    || (branding.coachName !== null && !sharedBriefText(branding.coachName, 120))
+    || (branding.logoDataUrl !== null && (typeof branding.logoDataUrl !== 'string'
+      || (!isBrandLogoDataUrl(branding.logoDataUrl) && !isBrandLogoUrl(branding.logoDataUrl))))) return false
   return true
 }
 
@@ -137,6 +186,9 @@ export function validateSharedBoardPayload(value: unknown): SharedBoardPayload {
   if (value.workspace.format !== value.format) throw new Error('Workspace format does not match the snapshot.')
   if (!Array.isArray(value.squads) || value.squads.length > 2 || !value.squads.every(validSharedSquad)) {
     throw new Error('Invalid shared squads.')
+  }
+  if (value.playerBrief !== undefined && !validSharedPlayerBrief(value.playerBrief)) {
+    throw new Error('Invalid shared player brief.')
   }
   const simulationValue = value.workspace.simulation
   if (isRecord(simulationValue) && Array.isArray(simulationValue.frames) && simulationValue.frames.length > 60) {

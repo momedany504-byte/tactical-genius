@@ -21,6 +21,7 @@ import { PricingPageRoute } from '@/features/pricing/PricingPage'
 import { VideoTelestratorPage } from '@/features/telestrator/VideoTelestratorPage'
 import { SharedBoardPage } from '@/features/share/SharedBoardPage'
 import { ActivateAccountPage } from '@/features/account/ActivateAccountPage'
+import { MatchweekHubPage } from '@/features/matchweek/MatchweekHubPage'
 
 /**
  * Implemented product modules render inside the shared application shell;
@@ -48,6 +49,7 @@ export function AppRoutes() {
         <Route element={<AppShell />}>
           <Route index element={<DashboardPage />} />
           <Route path="studio" element={<StudioPage />} />
+          <Route path="matchweek" element={<MatchweekHubPage />} />
           <Route path="settings" element={<SettingsPage />} />
           {/* Retired address: clean redirect to the Dashboard; no live room can mount. */}
           <Route path="live-lecture" element={<Navigate to="/" replace />} />

@@ -3,7 +3,7 @@ import { Eye, EyeOff, Layers3, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { useLanguage } from '@/services/localization'
-import { useStudioStore } from '@/store'
+import { selectEditingWorkspace, useStudioStore } from '@/store'
 
 /**
  * Layer list plus cover-shadow controls (direction, spread angle and range).
@@ -12,7 +12,7 @@ import { useStudioStore } from '@/store'
  */
 export function TacticalLayerInspector() {
   const { t } = useLanguage()
-  const layers = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.tacticalLayers)
+  const layers = useStudioStore((state) => selectEditingWorkspace(state).tacticalLayers)
   const selectedId = useStudioStore((state) => state.selectedLayerId)
   const selectLayer = useStudioStore((state) => state.selectLayer)
   const deleteSelectedLayer = useStudioStore((state) => state.deleteSelectedLayer)
@@ -66,7 +66,7 @@ export function TacticalLayerInspector() {
 
 function LayerForm({ layerId }: { layerId: string }) {
   const { t } = useLanguage()
-  const layer = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.tacticalLayers?.find((item) => item.id === layerId))
+  const layer = useStudioStore((state) => selectEditingWorkspace(state).tacticalLayers?.find((item) => item.id === layerId))
   const update = useStudioStore((state) => state.updateTacticalLayer)
   const [label, setLabel] = useState(layer?.label ?? '')
   const [direction, setDirection] = useState(layer?.directionDeg ?? 0)

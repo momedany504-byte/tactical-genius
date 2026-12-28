@@ -123,7 +123,9 @@ function mapLinkedTeams(
   now: ISODateString,
 ): StudioState {
   let changed = false
+  let comparisonChanged = false
   const workspaces = { ...state.session.workspaces }
+  const comparisons = state.session.comparisons ? { ...state.session.comparisons } : undefined
   for (const format of MATCH_FORMAT_IDS) {
     const workspace = workspaces[format]
     if (!workspace) continue
@@ -136,8 +138,21 @@ function mapLinkedTeams(
       changed = true
     }
   }
-  if (!changed) return state
-  return { ...state, session: { ...state.session, workspaces, updatedAt: now } }
+  if (comparisons) {
+    for (const format of MATCH_FORMAT_IDS) {
+      const comparison = comparisons[format]
+      if (!comparison) continue
+      const workspace = comparison.planB
+      const home = workspace.home.squadId === squadId ? transform(workspace.home, 'home') : workspace.home
+      const away = workspace.away.squadId === squadId ? transform(workspace.away, 'away') : workspace.away
+      if (home !== workspace.home || away !== workspace.away) {
+        comparisons[format] = { ...comparison, planB: { ...workspace, home, away } }
+        comparisonChanged = true
+      }
+    }
+  }
+  if (!changed && !comparisonChanged) return state
+  return { ...state, session: { ...state.session, workspaces, ...(comparisonChanged ? { comparisons } : {}), updatedAt: now } }
 }
 
 export function addSquad(
@@ -214,7 +229,9 @@ export function deleteSquad(
   if (!state.squads.some((squad) => squad.id === squadId)) return state
   const squads = state.squads.filter((squad) => squad.id !== squadId)
   let changed = false
+  let comparisonChanged = false
   const workspaces = { ...state.session.workspaces }
+  const comparisons = state.session.comparisons ? { ...state.session.comparisons } : undefined
   for (const format of MATCH_FORMAT_IDS) {
     const workspace = workspaces[format]
     if (!workspace) continue
@@ -225,8 +242,22 @@ export function deleteSquad(
       changed = true
     }
   }
+  if (comparisons) {
+    for (const format of MATCH_FORMAT_IDS) {
+      const comparison = comparisons[format]
+      if (!comparison) continue
+      const workspace = comparison.planB
+      const home = workspace.home.squadId === squadId ? createDefaultTeamSetup('home') : workspace.home
+      const away = workspace.away.squadId === squadId ? createDefaultTeamSetup('away') : workspace.away
+      if (home !== workspace.home || away !== workspace.away) {
+        comparisons[format] = { ...comparison, planB: { ...workspace, home, away } }
+        comparisonChanged = true
+      }
+    }
+  }
   const session = changed
-    ? { ...state.session, workspaces, updatedAt: now }
+    ? { ...state.session, workspaces, ...(comparisonChanged ? { comparisons } : {}), updatedAt: now }
+    : comparisonChanged ? { ...state.session, comparisons, updatedAt: now }
     : state.session
   return normalizeSelectedSlot({ ...state, squads, session })
 }

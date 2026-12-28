@@ -14,8 +14,10 @@ export interface StudioSnapshot {
   viewport: HTMLElement
 }
 
-function studioViewport(): { viewport: HTMLElement; canvas: HTMLCanvasElement } {
-  const viewport = document.querySelector<HTMLElement>('[data-studio-viewport]')
+function studioViewport(root: ParentNode = document): { viewport: HTMLElement; canvas: HTMLCanvasElement } {
+  const viewport = root instanceof HTMLElement && root.matches('[data-studio-viewport]')
+    ? root
+    : root.querySelector<HTMLElement>('[data-studio-viewport]')
   const canvas = viewport?.querySelector<HTMLCanvasElement>('canvas')
   if (!viewport || !canvas) throw new Error('Open a working 3D viewport before exporting an image.')
   return { viewport, canvas }
@@ -29,8 +31,8 @@ function studioViewport(): { viewport: HTMLElement; canvas: HTMLCanvasElement } 
  * DOM chips are read at their projected locations and re-drawn with the shared
  * BiDi-safe label renderer; no black framing or decorative bokeh is added.
  */
-export async function captureStudioSnapshot(): Promise<StudioSnapshot> {
-  const { viewport, canvas: source } = studioViewport()
+export async function captureStudioSnapshot(root: ParentNode = document): Promise<StudioSnapshot> {
+  const { viewport, canvas: source } = studioViewport(root)
   if (typeof document !== 'undefined' && document.fonts?.ready) await document.fonts.ready
   if (!source.width || !source.height) throw new Error('The 3D viewport is still loading. Please try again in a moment.')
 

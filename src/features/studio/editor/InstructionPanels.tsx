@@ -5,7 +5,7 @@ import { Select } from '@/components/ui/Select'
 import { PLAYER_DUTY_OPTIONS, PLAYER_INSTRUCTION_TAG_GROUPS, PLAYER_INSTRUCTION_TAG_LABELS, TEAM_MENTALITY_OPTIONS, TEAM_BUILD_UP_OPTIONS, TEAM_PRESSING_OPTIONS, TEAM_WIDTH_OPTIONS, TEAM_DEFENSIVE_LINE_OPTIONS, TEAM_TRANSITION_OPTIONS, createDefaultPlayerInstruction } from '@/domain'
 import { togglePlayerInstructionTag } from '@/domain/tactics'
 import type { LineupSlot, PlayerInstruction, TeamSide, TeamTactics } from '@/domain'
-import { useStudioStore } from '@/store'
+import { selectEditingWorkspace, useStudioStore } from '@/store'
 import { InstructionHelp } from './instructionHelp'
 import { useLanguage } from '@/services/localization'
 
@@ -23,7 +23,7 @@ export function InstructionPanels() {
   const { t } = useLanguage()
   const side = useStudioStore((state) => state.activeTeamSide)
   const selected = useStudioStore((state) => state.selectedSlot)
-  const workspace = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!)
+  const workspace = useStudioStore((state) => selectEditingWorkspace(state))
   const slot = selected ? workspace[selected.side].lineup.find((item) => item.id === selected.slotId) : null
   return <>
     {slot?.playerId && selected ? <Card className="p-4"><PlayerInstructions key={`${slot.id}:${JSON.stringify(slot.instruction)}`} slot={slot} side={selected.side} /></Card> : null}

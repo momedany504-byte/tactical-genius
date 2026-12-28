@@ -35,8 +35,8 @@ export function sameBundle(a: WorkspaceBundle, b: WorkspaceBundle): boolean {
 }
 /** True only for a fresh, untouched starter project; any coach-authored content counts as work. */
 export function hasCoachingData(bundle: WorkspaceBundle): boolean {
-  const { sessions, squads, formations } = bundle.project.data
-  if (squads.length || formations.length || bundle.simulations.length || sessions.length !== 1) return true
+  const { sessions, squads, formations, matchweeks } = bundle.project.data
+  if ((matchweeks?.length ?? 0) || squads.length || formations.length || bundle.simulations.length || sessions.length !== 1) return true
   const [session] = sessions
   if (!session || session.name !== 'Studio session' || session.description !== 'Tactical workspace') return true
   return Object.values(session.workspaces).some((workspace) => {

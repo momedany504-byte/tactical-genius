@@ -128,4 +128,24 @@ describe('localization for Training Equipment and the Tactical Operations Room',
       'Pair poles as a passing gate', 'Standard mini goal', 'Target goal', 'Zone shape',
     ]) expectArabic(key)
   })
+
+  it('localizes the compact toolbar, comparison controls and Matchweek/Player Brief workflow in Arabic', () => {
+    for (const key of [
+      'Compare (A vs B)', 'Export', 'Plan A', 'Plan B', 'Plan A label', 'Plan B label',
+      'Copy A → B', 'Swap A ↔ B', 'Export Comparison (PNG)', 'Close side-by-side comparison',
+      'Up to 200 drawings; zones support 64 corners.', 'More', 'Board tools', 'Primary actions',
+      'Matchweek Hub', 'Workspace · Matchweek planning', 'Plan a new matchweek', 'Opponent name',
+      'Matchweek Plan', 'Training Day 1', 'Training Day 2', 'Set Pieces', 'Matchday',
+      'Matchday Checklist', 'Player Brief', 'Player brief content', 'Player roles', 'Starting lineup summary',
+      'Starting XI finalized', 'Set pieces assigned', 'Substitutes & Plan B ready', 'Equipment/drills ready',
+      'Share read-only link', 'No matchweeks yet', 'Tactical Studio boards', 'Telestrator clips',
+      'Defense', 'Attack', 'Pitch format', 'Remove link', '11-a-side', '7-a-side',
+      'Interactive Match Day Brief', 'Overview', 'Print brief', 'Search players', 'All players',
+      'Starters', 'Bench', 'Role card QR code', 'Scan for role', 'View individual player role cards',
+      'No player roles match this view.', 'Scan a role-card QR code to open that player’s section.',
+      'Player Role Cards',
+    ]) expectArabic(key)
+    expect(translate('Compare (A vs B)', 'ar')).toBe('مقارنة (أ ضد ب)')
+    expect(translate('Matchweek Hub', 'ar')).toBe('أسبوع المباراة')
+  })
 })

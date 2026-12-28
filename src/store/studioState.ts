@@ -22,6 +22,7 @@ import type {
   TacticalSession,
   TeamSetup,
   TeamSide,
+  WorkspaceComparison,
 } from '@/domain'
 import { createId, nowIso } from '@/lib/id'
 import { createWorkspaceWithLinkedSquads } from './studioTeamSetup'
@@ -50,6 +51,10 @@ export interface SelectedSlotRef {
   side: TeamSide
   slotId: EntityId
 }
+
+export type CompareSide = 'a' | 'b'
+export const DEFAULT_PLAN_A_LABEL = 'Plan A'
+export const DEFAULT_PLAN_B_LABEL = 'Plan B'
 
 export interface StudioState {
   editorTool: EditorTool
@@ -97,6 +102,10 @@ export interface StudioState {
   simulationFrameIndex: number
   simulationSpeed: PlaybackSpeed
   simulationLoop: boolean
+  /** Plan A/B comparison is an editing mode; the data itself lives on the session. */
+  compareMode: boolean
+  /** Which split-view plan receives canvas and inspector edits. */
+  compareSide: CompareSide
 }
 
 export interface InitialStudioOptions {
@@ -195,6 +204,8 @@ export function createInitialStudioState(options: InitialStudioOptions = {}): St
     simulationFrameIndex: 0,
     simulationSpeed: DEFAULT_PLAYBACK_SPEED,
     simulationLoop: false,
+    compareMode: false,
+    compareSide: 'a',
   }
 }
 
@@ -215,11 +226,153 @@ export function replaceActiveWorkspace(
   }
 }
 
+/** The workspace edited by canvas/toolbar/inspector controls, honouring Plan B in Compare mode. */
+export function selectEditingWorkspace(state: StudioState): SessionWorkspace {
+  const active = getActiveWorkspace(state.session)
+  if (!state.compareMode || state.compareSide !== 'b') return active
+  return state.session.comparisons?.[active.format]?.planB ?? active
+}
+
+/**
+ * Writes a domain transition to the currently edited plan. Plan A keeps the
+ * original replaceActiveWorkspace behaviour; Plan B changes only the optional
+ * comparison copy and never touches the base board.
+ */
+export function replaceEditingWorkspace(
+  state: StudioState,
+  workspace: SessionWorkspace,
+  now: ISODateString = nowIso(),
+): StudioState {
+  const syncedWorkspace = syncWorkspaceExtraBallAttachments(syncWorkspaceBallPosition(workspace))
+  if (!state.compareMode || state.compareSide !== 'b') {
+    return replaceActiveWorkspace(state, syncedWorkspace, now)
+  }
+  const activeFormat = state.session.activeFormat
+  const existing = state.session.comparisons?.[activeFormat]
+  if (!existing || syncedWorkspace.format !== activeFormat) return state
+  if (existing.planB === syncedWorkspace) return state
+  return {
+    ...state,
+    session: {
+      ...state.session,
+      comparisons: {
+        ...state.session.comparisons,
+        [activeFormat]: { ...existing, planB: syncedWorkspace },
+      },
+      updatedAt: now,
+    },
+  }
+}
+
+/** Creates Plan B from the current board once; existing comparisons are never overwritten here. */
+export function ensureComparison(state: StudioState): StudioState {
+  const format = state.session.activeFormat
+  if (state.session.comparisons?.[format]) return state
+  const workspace = getActiveWorkspace(state.session)
+  const comparison: WorkspaceComparison = {
+    aLabel: DEFAULT_PLAN_A_LABEL,
+    bLabel: DEFAULT_PLAN_B_LABEL,
+    planB: structuredClone(workspace),
+  }
+  return {
+    ...state,
+    session: {
+      ...state.session,
+      comparisons: { ...state.session.comparisons, [format]: comparison },
+      updatedAt: nowIso(),
+    },
+  }
+}
+
+export function enableComparison(state: StudioState): StudioState {
+  return {
+    ...ensureComparison(state),
+    compareMode: true,
+    compareSide: 'a',
+    simulationMode: false,
+    simulationPlaying: false,
+  }
+}
+
+export function disableComparison(state: StudioState): StudioState {
+  if (!state.compareMode) return state
+  return { ...state, compareMode: false, compareSide: 'a' }
+}
+
+export function setComparisonLabel(
+  state: StudioState,
+  side: CompareSide,
+  label: string,
+  now: ISODateString = nowIso(),
+): StudioState {
+  const format = state.session.activeFormat
+  const existing = state.session.comparisons?.[format]
+  if (!existing) return state
+  const clean = label.trim().slice(0, 80)
+  if (!clean) return state
+  const key = side === 'a' ? 'aLabel' : 'bLabel'
+  if (existing[key] === clean) return state
+  return {
+    ...state,
+    session: {
+      ...state.session,
+      comparisons: { ...state.session.comparisons, [format]: { ...existing, [key]: clean } },
+      updatedAt: now,
+    },
+  }
+}
+
+/** Deep-clones the current Plan A workspace into Plan B without changing any other format. */
+export function copyPlanAToPlanB(state: StudioState, now: ISODateString = nowIso()): StudioState {
+  const withComparison = ensureComparison(state)
+  const format = withComparison.session.activeFormat
+  const existing = withComparison.session.comparisons![format]!
+  const planB = structuredClone(getActiveWorkspace(withComparison.session))
+  return {
+    ...withComparison,
+    selectedSlot: null,
+    selectedDrawingId: null,
+    selectedEquipmentId: null,
+    selectedLayerId: null,
+    pendingNote: null,
+    session: {
+      ...withComparison.session,
+      comparisons: { ...withComparison.session.comparisons, [format]: { ...existing, planB } },
+      updatedAt: now,
+    },
+  }
+}
+
+/** Swaps the two plans and their editable labels; format, history and other formats stay intact. */
+export function swapComparisonPlans(state: StudioState, now: ISODateString = nowIso()): StudioState {
+  const withComparison = ensureComparison(state)
+  const format = withComparison.session.activeFormat
+  const existing = withComparison.session.comparisons![format]!
+  const planA = getActiveWorkspace(withComparison.session)
+  return {
+    ...withComparison,
+    selectedSlot: null,
+    selectedDrawingId: null,
+    selectedEquipmentId: null,
+    selectedLayerId: null,
+    pendingNote: null,
+    session: {
+      ...withComparison.session,
+      workspaces: { ...withComparison.session.workspaces, [format]: existing.planB },
+      comparisons: {
+        ...withComparison.session.comparisons,
+        [format]: { aLabel: existing.bLabel, bLabel: existing.aLabel, planB: planA },
+      },
+      updatedAt: now,
+    },
+  }
+}
+
 /** Drops a selection that no longer points at an existing slot in the active workspace. */
 export function normalizeSelectedSlot(state: StudioState): StudioState {
   const selection = state.selectedSlot
   if (!selection) return state
-  const workspace = state.session.workspaces[state.session.activeFormat]
+  const workspace = selectEditingWorkspace(state)
   const team = workspace?.[selection.side]
   if (team?.lineup.some((slot) => slot.id === selection.slotId)) return state
   return { ...state, selectedSlot: null }
@@ -251,6 +404,8 @@ export function activateFormat(
     selectedEquipmentId: null,
     pendingNote: null,
     editorTool: 'select',
+    compareMode: false,
+    compareSide: 'a',
     cameraPresetByFormat: {
       ...state.cameraPresetByFormat,
       [format]: state.cameraPresetByFormat[format] ?? DEFAULT_CAMERA_PRESET,
@@ -315,7 +470,7 @@ export function selectLineupSlot(
   side: TeamSide,
   slotId: EntityId,
 ): StudioState {
-  const workspace = getActiveWorkspace(state.session)
+  const workspace = selectEditingWorkspace(state)
   const team = side === 'home' ? workspace.home : workspace.away
   if (!team.lineup.some((slot) => slot.id === slotId)) return state
   if (state.activeTeamSide === side && state.selectedSlot?.slotId === slotId) return state
@@ -333,9 +488,9 @@ export function setPlayerLabelMode(
   now: ISODateString = nowIso(),
 ): StudioState {
   if (!PLAYER_LABEL_MODES.includes(mode)) return state
-  const workspace = getActiveWorkspace(state.session)
+  const workspace = selectEditingWorkspace(state)
   if (workspace.display.playerLabelMode === mode) return state
-  return replaceActiveWorkspace(
+  return replaceEditingWorkspace(
     state,
     { ...workspace, display: { ...workspace.display, playerLabelMode: mode } },
     now,
@@ -360,7 +515,7 @@ export function selectSelectedSlot(state: StudioState): SelectedSlotRef | null {
 }
 
 export function selectActiveTeam(state: StudioState): TeamSetup {
-  const workspace = getActiveWorkspace(state.session)
+  const workspace = selectEditingWorkspace(state)
   return state.activeTeamSide === 'home' ? workspace.home : workspace.away
 }
 

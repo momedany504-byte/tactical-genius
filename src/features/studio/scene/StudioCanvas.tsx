@@ -11,6 +11,8 @@ import type {
   PitchConfiguration,
   PlayerLabelMode,
   Squad,
+  TacticalDrawing,
+  TacticalLayer,
   TeamSetup,
   TeamSide,
   TrainingEquipmentItem,
@@ -49,6 +51,8 @@ export interface StudioCanvasProps {
   onMoveEquipment?: (equipmentId: string, point: NormalizedPoint) => void
   drawingsInteractive?: boolean
   liveSimulation?: LiveSimulationRef
+  drawingsOverride?: readonly TacticalDrawing[]
+  tacticalLayersOverride?: readonly TacticalLayer[]
 }
 
 function WebGLFallback({ reason }: { reason: string | null }) {
@@ -134,6 +138,8 @@ export default function StudioCanvas({
   onMoveEquipment,
   drawingsInteractive,
   liveSimulation,
+  drawingsOverride,
+  tacticalLayersOverride,
 }: StudioCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [support] = useState(detectWebGLSupport)
@@ -230,6 +236,8 @@ export default function StudioCanvas({
               onMoveEquipment={onMoveEquipment}
               drawingsInteractive={drawingsInteractive}
               liveSimulation={liveSimulation}
+              drawingsOverride={drawingsOverride}
+              tacticalLayersOverride={tacticalLayersOverride}
             />
           </Canvas>
         </SceneErrorBoundary>

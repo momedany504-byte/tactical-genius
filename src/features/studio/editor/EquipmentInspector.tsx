@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { EQUIPMENT_CONFIG_LIMITS, MAX_EQUIPMENT, resolveEquipmentConfig } from '@/domain'
 import type { TrainingEquipmentItem } from '@/domain'
-import { useStudioStore } from '@/store'
+import { selectEditingWorkspace, useStudioStore } from '@/store'
 import { useLanguage } from '@/services/localization'
 import { EQUIPMENT_COLOR_SWATCHES, EQUIPMENT_TYPE_ICONS } from './equipmentUi'
 
@@ -13,7 +13,7 @@ const EMPTY_EQUIPMENT: readonly TrainingEquipmentItem[] = []
 /** Inspector card for selecting, rotating, recolouring and deleting placed training equipment. */
 export function EquipmentInspector({ equipment: equipmentOverride }: { equipment?: readonly TrainingEquipmentItem[] } = {}) {
   const { t } = useLanguage()
-  const storedEquipment = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.equipment ?? EMPTY_EQUIPMENT)
+  const storedEquipment = useStudioStore((state) => selectEditingWorkspace(state).equipment ?? EMPTY_EQUIPMENT)
   const equipment = equipmentOverride ?? storedEquipment
   const selectedId = useStudioStore((state) => state.selectedEquipmentId)
   const selectEquipment = useStudioStore((state) => state.selectEquipment)

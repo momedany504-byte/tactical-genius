@@ -13,6 +13,11 @@ const ID_PREFIXES = {
   equipment: 'eqp',
   scenario: 'scn',
   frame: 'kf',
+  matchweek: 'mwk',
+  check: 'chk',
+  note: 'nte',
+  link: 'lnk',
+  clip: 'clp',
 } as const
 
 export type IdKind = keyof typeof ID_PREFIXES

@@ -1,12 +1,12 @@
 import type { ProjectData } from './project'
-import type { Formation, Squad, TacticalSession } from '@/domain'
+import type { Formation, Matchweek, Squad, TacticalSession } from '@/domain'
 import { createId } from '@/lib/id'
 
 interface MergeOptions {
   /** Appended to a renamed conflicting board title (e.g. " (Imported)"). */
   boardSuffix: string
   now?: () => string
-  makeId?: (prefix: 'squad' | 'player' | 'formation' | 'session') => string
+  makeId?: (prefix: 'squad' | 'player' | 'formation' | 'session' | 'matchweek') => string
 }
 
 const META_KEYS = new Set(['updatedAt', 'createdAt', 'savedAt'])
@@ -42,7 +42,7 @@ function trimmedWithSuffix(name: string, suffix: string): string {
  * replaced; the returned data is always a new object.
  */
 export function mergeProjectData(target: ProjectData, source: ProjectData, options: MergeOptions): ProjectData {
-  const makeId = options.makeId ?? ((prefix: 'squad' | 'player' | 'formation' | 'session') => createId(prefix))
+  const makeId = options.makeId ?? ((prefix: 'squad' | 'player' | 'formation' | 'session' | 'matchweek') => createId(prefix))
   const now = options.now ?? (() => new Date().toISOString())
 
   const squads: Squad[] = structuredClone(target.squads)
@@ -52,6 +52,7 @@ export function mergeProjectData(target: ProjectData, source: ProjectData, optio
   const squadIdMap = new Map<string, string>()
   const playerIdMap = new Map<string, string>()
   const formationIdMap = new Map<string, string>()
+  const sessionIdMap = new Map<string, string>()
   const squadNames = new Set(squads.map((squad) => squad.name.trim().toLowerCase()))
   const formationKeys = new Set(formations.map((formation) => `${formation.format}:${formation.name.trim().toLowerCase()}`))
 
@@ -134,9 +135,36 @@ export function mergeProjectData(target: ProjectData, source: ProjectData, optio
     }
     if (same(existing, session)) continue
     session.id = makeId('session')
+    sessionIdMap.set(imported.id, session.id)
     session.name = trimmedWithSuffix(session.name, options.boardSuffix)
     session.updatedAt = now()
     sessions.push(session)
+  }
+
+  const matchweeks: Matchweek[] = structuredClone(target.matchweeks ?? [])
+  for (const imported of source.matchweeks ?? []) {
+    const existing = matchweeks.find((candidate) => candidate.id === imported.id)
+    if (existing && same(existing, imported)) continue
+    const copy = structuredClone(imported)
+    // Remap references before collision handling so an imported linked session
+    // always points at the surviving local/imported board.
+    for (const links of Object.values(copy.links)) {
+      for (const link of links) {
+        const oldSessionId = link.sessionId
+        if (oldSessionId && sessionIdMap.has(oldSessionId)) {
+          const nextSessionId = sessionIdMap.get(oldSessionId)!
+          if (link.kind === 'board' && link.referenceId.startsWith(`${oldSessionId}:`)) {
+            link.referenceId = `${nextSessionId}:${link.referenceId.slice(oldSessionId.length + 1)}`
+          }
+          link.sessionId = nextSessionId
+        }
+      }
+    }
+    if (existing) {
+      copy.id = makeId('matchweek')
+      copy.updatedAt = now()
+    }
+    matchweeks.push(copy)
   }
 
   return {
@@ -145,5 +173,6 @@ export function mergeProjectData(target: ProjectData, source: ProjectData, optio
     squads,
     formations,
     ...(target.brandKit || source.brandKit ? { brandKit: structuredClone(target.brandKit ?? source.brandKit!) } : {}),
+    ...(matchweeks.length ? { matchweeks } : {}),
   }
 }

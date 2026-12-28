@@ -9,9 +9,10 @@ import {
   createPitchConfiguration,
   isValidBrandKit, isBrandLogoDataUrl, isBrandLogoUrl, validTacticalLayer,
   MAX_TACTICAL_LAYERS,
+  MATCHWEEK_STATUSES, MATCHWEEK_LINK_KINDS,
 } from '../../domain/index.js'
 import { resolvePlayerInstructionTags } from '../../domain/tactics.js'
-import type { ClubBrandKit, Formation, MatchFormatId, PitchConfiguration, TacticalDrawing, TacticalLayer, TeamSetup } from '../../domain/index.js'
+import type { ClubBrandKit, Formation, MatchFormatId, Matchweek, PitchConfiguration, TacticalDrawing, TacticalLayer, TeamSetup } from '../../domain/index.js'
 import { validDrawing } from '../../domain/drawing.js'
 import { BUILT_IN_FORMATIONS } from '../../domain/formationPresets.js'
 import type { ProjectEnvelope, ProjectData } from './project.js'
@@ -208,8 +209,46 @@ const workspaces: Validator = (value, path) => {
     if (object(item, path).format !== key) fail(path, 'workspace key and format differ')
   }
 }
-const session = shape({ schemaVersion: choice([1]), id, name: text(200, 1), description: text(10000), activeFormat: choice(MATCH_FORMAT_IDS), workspaces, createdAt: date, updatedAt: date })
-const envelope = shape({ schemaVersion: choice([1]), savedAt: date, data: shape({ activeSessionId: id, sessions: list(session, 500, 1), squads: list(squad, 200), formations: list(formation, 1000), brandKit: optional(brandKit) }) })
+const comparison = shape({ aLabel: text(80, 1), bLabel: text(80, 1), planB: workspace })
+const comparisons: Validator = (value, path) => {
+  const entries = Object.entries(object(value, path))
+  for (const [key, item] of entries) {
+    choice(MATCH_FORMAT_IDS)(key, path)
+    comparison(item, `${path}.${key}`)
+    if (object(object(item, `${path}.${key}`).planB, `${path}.${key}.planB`).format !== key) {
+      fail(`${path}.${key}`, 'comparison key and Plan B format differ')
+    }
+  }
+}
+const session = shape({ schemaVersion: choice([1]), id, name: text(200, 1), description: text(10000), activeFormat: choice(MATCH_FORMAT_IDS), workspaces, comparisons: optional(comparisons), createdAt: date, updatedAt: date })
+const matchweekLink = shape({
+  id, kind: choice(MATCHWEEK_LINK_KINDS), referenceId: text(300, 1), label: text(200, 1),
+  sessionId: optional(id), format: optional(choice(MATCH_FORMAT_IDS)),
+})
+const matchweek = shape({
+  schemaVersion: choice([1]), id, opponent: text(120, 1),
+  matchDate: (value, path) => { if (value !== '' && !(typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`)))) fail(path, 'expected an ISO calendar date or an empty date') },
+  format: choice(MATCH_FORMAT_IDS), status: choice(MATCHWEEK_STATUSES),
+  links: shape({
+    'training-1': list(matchweekLink, 50), 'training-2': list(matchweekLink, 50),
+    'set-pieces': list(matchweekLink, 50), matchday: list(matchweekLink, 50),
+  }),
+  checklist: list(shape({ id, label: text(200, 1), checked: choice([true, false]), builtIn: optional(choice([true, false])) }), 100),
+  focus: shape({ attack: text(1500), defense: text(1500), setPieces: text(1500) }),
+  playerNotes: list(shape({ id, playerName: text(120), position: text(60), task: text(500), starter: choice([true, false]) }), 40),
+  createdAt: date, updatedAt: date,
+})
+/** Strict boundary for a single Matchweek serialized for transfer or storage. */
+export function validateMatchweek(value: unknown): Matchweek {
+  matchweek(value, 'matchweek')
+  const week = value as Matchweek
+  unique(week.checklist.map((item) => item.id), 'matchweek.checklist')
+  unique(week.playerNotes.map((item) => item.id), 'matchweek.playerNotes')
+  const links = Object.values(week.links).flat()
+  unique(links.map((link) => link.id), 'matchweek.links')
+  return structuredClone(week)
+}
+const envelope = shape({ schemaVersion: choice([1]), savedAt: date, data: shape({ activeSessionId: id, sessions: list(session, 500, 1), squads: list(squad, 200), formations: list(formation, 1000), brandKit: optional(brandKit), matchweeks: optional(list(matchweek, 100)) }) })
 const count: Record<MatchFormatId, number> = { '11-a-side': 11, '7-a-side': 7, '5-a-side': 5 }
 function unique(values: readonly string[], path: string): void { if (new Set(values).size !== values.length) fail(path, 'duplicate identifiers or values') }
 
@@ -232,6 +271,14 @@ function validateTeam(teamData: TeamSetup, format: MatchFormatId, project: Proje
     if (!found || found.format !== format) fail(path, 'missing or incompatible formation')
   }
   for (const slot of teamData.lineup) unique(slot.instruction.tags, path)
+}
+
+function validateWorkspaceReferences(workspace: import('../../domain/index.js').SessionWorkspace, project: ProjectData, path: string): void {
+  unique(workspace.drawings.map((d) => d.id), `${path}.drawings`)
+  unique((workspace.equipment ?? []).map((item) => item.id), `${path}.equipment`)
+  unique((workspace.tacticalLayers ?? []).map((layer) => layer.id), `${path}.tacticalLayers`)
+  validateTeam(workspace.home, workspace.format, project, `${path}.home`)
+  validateTeam(workspace.away, workspace.format, project, `${path}.away`)
 }
 
 /** Rejects the entire input without altering it; callers can offer the raw file for recovery. */
@@ -265,6 +312,12 @@ export function validateProject(raw: unknown): ProjectEnvelope {
   unique(project.formations.map((f) => f.id), 'formations')
   unique(project.formations.map((f) => `${f.format}:${f.name.trim().toLowerCase()}`), 'formation names')
   if (!project.sessions.some((s) => s.id === project.activeSessionId)) fail('activeSessionId', 'session is missing')
+  unique((project.matchweeks ?? []).map((item) => item.id), 'matchweeks')
+  for (const week of project.matchweeks ?? []) {
+    for (const links of Object.values(week.links)) unique(links.map((link) => link.id), `matchweek ${week.id} link ids`)
+    unique(week.checklist.map((item) => item.id), `matchweek ${week.id} checklist ids`)
+    unique(week.playerNotes.map((item) => item.id), `matchweek ${week.id} player note ids`)
+  }
   for (const squad of project.squads) {
     const profile = validateSquadDraft(squad, project.squads, squad.id)
     if (!profile.valid) fail(`squad ${squad.id}`, Object.values(profile.errors).join('; '))
@@ -283,11 +336,10 @@ export function validateProject(raw: unknown): ProjectEnvelope {
   for (const session of project.sessions) {
     if (!session.workspaces[session.activeFormat]) fail(`session ${session.id}`, 'active workspace is missing')
     for (const workspace of Object.values(session.workspaces)) {
-      unique(workspace.drawings.map((d) => d.id), 'drawings')
-      unique((workspace.equipment ?? []).map((item) => item.id), 'equipment')
-      unique((workspace.tacticalLayers ?? []).map((layer) => layer.id), 'tactical layers')
-      validateTeam(workspace.home, workspace.format, project, `${session.id}.${workspace.format}.home`)
-      validateTeam(workspace.away, workspace.format, project, `${session.id}.${workspace.format}.away`)
+      validateWorkspaceReferences(workspace, project, `${session.id}.${workspace.format}`)
+    }
+    for (const [format, comparison] of Object.entries(session.comparisons ?? {})) {
+      if (comparison) validateWorkspaceReferences(comparison.planB, project, `${session.id}.comparisons.${format}`)
     }
   }
   return parsed
@@ -298,6 +350,11 @@ export function normalizeOfficialPitchMarkings(project: ProjectEnvelope): Projec
   const normalized = structuredClone(project)
   for (const session of normalized.data.sessions) {
     for (const workspace of Object.values(session.workspaces)) {
+      if (!workspace || workspace.pitch.standard !== 'official') continue
+      workspace.pitch.markings = createPitchConfiguration(workspace.format, { standard: 'official' }).markings
+    }
+    for (const comparison of Object.values(session.comparisons ?? {})) {
+      const workspace = comparison?.planB
       if (!workspace || workspace.pitch.standard !== 'official') continue
       workspace.pitch.markings = createPitchConfiguration(workspace.format, { standard: 'official' }).markings
     }
@@ -360,6 +417,13 @@ export function sanitizeLegacyInstructionTags<T>(project: T): T {
       const workspaces = (session as Record<string, unknown>).workspaces
       if (!workspaces || typeof workspaces !== 'object' || Array.isArray(workspaces)) continue
       for (const workspace of Object.values(workspaces as Record<string, unknown>)) sanitizeWorkspaceRecord(workspace)
+      const comparisons = (session as Record<string, unknown>).comparisons
+      if (comparisons && typeof comparisons === 'object' && !Array.isArray(comparisons)) {
+        for (const comparison of Object.values(comparisons as Record<string, unknown>)) {
+          if (!comparison || typeof comparison !== 'object' || Array.isArray(comparison)) continue
+          sanitizeWorkspaceRecord((comparison as Record<string, unknown>).planB)
+        }
+      }
     }
   }
   return sanitized

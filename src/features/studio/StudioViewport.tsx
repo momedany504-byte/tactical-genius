@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/Badge'
 import { CAMERA_PRESETS } from '@/config/studio'
 import type { CameraPresetId, DisplayQuality } from '@/config/studio'
 import type { PlayerRepresentation } from '@/config/studio'
-import { MATCH_FORMATS } from '@/domain'
+import { MATCH_FORMAT_IDS, MATCH_FORMATS } from '@/domain'
 import type {
   BallState,
   EntityId,
@@ -13,6 +13,8 @@ import type {
   PitchConfiguration,
   PlayerLabelMode,
   Squad,
+  TacticalDrawing,
+  TacticalLayer,
   TeamSetup,
   TeamSide,
   TrainingEquipmentItem,
@@ -53,6 +55,14 @@ interface StudioViewportProps {
   liveSimulation?: LiveSimulationRef
   representation?: PlayerRepresentation
   onRepresentationChange?: (representation: PlayerRepresentation) => void
+  /** Shows the compact pitch-format segmented control in the LIVE PITCH header. */
+  showFormatSwitcher?: boolean
+  onSelectFormat?: (format: MatchFormatId) => void
+  /** Comparison panels use the same viewport without its duplicate header/camera chrome. */
+  compact?: boolean
+  /** Explicit board drawings/layers for embedded split views (defaults to the live editing workspace). */
+  drawingsOverride?: readonly TacticalDrawing[]
+  tacticalLayersOverride?: readonly TacticalLayer[]
 }
 
 function CanvasLoading() {
@@ -100,6 +110,11 @@ export function StudioViewport({
   liveSimulation,
   representation,
   onRepresentationChange,
+  showFormatSwitcher = false,
+  onSelectFormat,
+  compact = false,
+  drawingsOverride,
+  tacticalLayersOverride,
 }: StudioViewportProps) {
   const info = MATCH_FORMATS[format]
   const { t } = useLanguage()
@@ -107,6 +122,7 @@ export function StudioViewport({
   return (
     <section dir="ltr" aria-labelledby="studio-viewport-heading" className="tg-rise tg-rise-2 min-w-0">
       <div className="overflow-hidden rounded-2xl border border-line bg-surface/75">
+        {!compact ? (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line/80 px-3.5 py-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h2
@@ -123,6 +139,33 @@ export function StudioViewport({
             </Badge>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {showFormatSwitcher && onSelectFormat ? (
+              <div
+                role="group"
+                aria-label={t('Pitch format')}
+                data-studio-format-switcher=""
+                className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-line bg-canvas/45 p-0.5"
+              >
+                {MATCH_FORMAT_IDS.map((id) => {
+                  const active = format === id
+                  return <button
+                    key={id}
+                    type="button"
+                    data-format-switcher={id}
+                    aria-pressed={active}
+                    onClick={() => { if (!active) onSelectFormat(id) }}
+                    className={cn(
+                      'inline-flex h-7 items-center rounded-md px-2 text-[10.5px] font-semibold transition-colors',
+                      active
+                        ? 'bg-turf-400/15 text-turf-100 shadow-[inset_0_0_0_1px_rgba(63,200,132,0.28)]'
+                        : 'text-ink-subtle hover:text-ink',
+                    )}
+                  >
+                    {t(MATCH_FORMATS[id].name)}
+                  </button>
+                })}
+              </div>
+            ) : null}
             {representation && onRepresentationChange ? (
               <div role="group" aria-label={t('Player representation')} data-player-representation-toggle="" className="inline-flex items-center rounded-lg border border-line bg-canvas/45 p-0.5">
                 {(['3d', 'discs'] as const).map((mode) => {
@@ -153,8 +196,9 @@ export function StudioViewport({
             </span>
           </div>
         </div>
+        ) : null}
 
-        <div className="relative h-[clamp(320px,52vh,540px)] w-full">
+        <div className={cn('relative w-full', compact ? 'h-[clamp(300px,42vh,470px)]' : 'h-[clamp(320px,52vh,540px)]')}>
           <Suspense fallback={<CanvasLoading />}>
             <StudioCanvas
               format={format}
@@ -181,13 +225,16 @@ export function StudioViewport({
               onMoveEquipment={onMoveEquipment}
               drawingsInteractive={drawingsInteractive}
               liveSimulation={liveSimulation}
+              drawingsOverride={drawingsOverride}
+              tacticalLayersOverride={tacticalLayersOverride}
             />
           </Suspense>
-          <p className="pointer-events-none absolute bottom-3 left-3 z-10 hidden rounded-lg border border-white/10 bg-canvas/70 px-2.5 py-1.5 text-[10.5px] font-medium text-ink-muted backdrop-blur-sm sm:block">
+          {!compact ? <p className="pointer-events-none absolute bottom-3 left-3 z-10 hidden rounded-lg border border-white/10 bg-canvas/70 px-2.5 py-1.5 text-[10.5px] font-medium text-ink-muted backdrop-blur-sm sm:block">
             Drag a player token to move · Drag the pitch to orbit · Scroll or pinch to zoom · Right-drag to pan
-          </p>
+          </p> : null}
         </div>
 
+        {!compact ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/80 px-3.5 py-2.5">
           <div role="group" aria-label={t('Camera presets')} className="flex flex-wrap items-center gap-1">
             {CAMERA_PRESETS.map((option) => {
@@ -222,6 +269,7 @@ export function StudioViewport({
             {t('Reset view')}
           </button>
         </div>
+        ) : null}
       </div>
     </section>
   )

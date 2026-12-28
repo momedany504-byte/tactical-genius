@@ -4,12 +4,12 @@ import { Card } from '@/components/ui/Card'
 import { TextField } from '@/components/ui/TextField'
 import { DRAWING_KIND_INFO } from '@/domain'
 import type { TacticalDrawing } from '@/domain'
-import { useStudioStore } from '@/store'
+import { selectEditingWorkspace, useStudioStore } from '@/store'
 import { useLanguage } from '@/services/localization'
 
 export function DrawingInspector() {
   const { t } = useLanguage()
-  const drawings = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.drawings)
+  const drawings = useStudioStore((state) => selectEditingWorkspace(state).drawings)
   const selectedId = useStudioStore((state) => state.selectedDrawingId)
   const select = useStudioStore((state) => state.selectDrawing)
   const selected = drawings.find((drawing) => drawing.id === selectedId)

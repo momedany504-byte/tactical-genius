@@ -1,5 +1,6 @@
 import {
   Building2,
+  CalendarRange,
   ChartNoAxesColumn,
   CirclePlay,
   Clapperboard,
@@ -68,6 +69,16 @@ export const MODULES: readonly ModuleDefinition[] = [
     status: 'live',
     summary:
       'Live 3D studio with three format-accurate pitches, camera presets, squad lineups and draggable player tokens.',
+  },
+  {
+    id: 'matchweek',
+    label: 'Matchweek Hub',
+    labelAr: 'أسبوع المباراة',
+    path: '/matchweek',
+    icon: CalendarRange,
+    group: 'workspace',
+    status: 'live',
+    summary: 'Plan the week around a match with linked resources, checklists and a read-only Player Brief.',
   },
   {
     id: 'sessions',

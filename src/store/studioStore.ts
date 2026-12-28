@@ -30,13 +30,19 @@ import {
   applyPitchStandard,
   clearSelectedSlot,
   createInitialStudioState,
+  copyPlanAToPlanB,
+  disableComparison,
+  enableComparison,
+  ensureComparison,
   replaceActiveWorkspace,
   resetActiveCamera,
   selectLineupSlot,
   setActiveTeamSide,
   setPlayerLabelMode,
+  setComparisonLabel,
+  swapComparisonPlans,
 } from './studioState'
-import type { StudioState } from './studioState'
+import type { CompareSide, StudioState } from './studioState'
 import { createEditorActions } from './editorActions'
 import type { EditorActions } from './editorActions'
 import { createSimulationActions, isSimulationEditing, moveSimulationPlayer } from './simulationState'
@@ -59,6 +65,15 @@ export interface StudioStore extends StudioState, EditorActions, SimulationActio
   setPlayerRepresentation: (representation: PlayerRepresentation) => void
   /** Atomically applies validated AI board actions as one Undo-able edit. */
   applyAnalysisBoardActions: (actions: readonly AnalysisBoardAction[]) => ApplyBoardActionsResult
+  /** Opens/closes the optional side-by-side Plan A/B workspace. */
+  setCompareMode: (enabled: boolean) => void
+  /** Keeps comparison open while switching both plans to the same format. */
+  setCompareFormat: (format: MatchFormatId) => void
+  /** Chooses which side receives canvas and inspector edits; transient UI only. */
+  setCompareSide: (side: CompareSide) => void
+  setComparisonLabel: (side: CompareSide, label: string) => void
+  copyPlanAToPlanB: () => void
+  swapComparisonPlans: () => void
 
   /** Creates a squad in the in-memory library; returns its id or `null` if invalid. */
   createSquad: (draft: SquadDraft) => EntityId | null
@@ -210,8 +225,18 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
   beginEditGroup: () => rawSet((state) => beginHistoryGroup(state)),
   endEditGroup: () => rawSet((state) => endHistoryGroup(state)),
   cancelEditGroup: () => rawSet((state) => cancelHistoryGroup(state)),
-  undo: () => rawSet((state) => travelHistory(state, 'undo')),
-  redo: () => rawSet((state) => travelHistory(state, 'redo')),
+  undo: () => rawSet((state) => {
+    const next = travelHistory(state, 'undo')
+    return next.compareMode && !next.session.comparisons?.[next.session.activeFormat]
+      ? { ...next, compareMode: false, compareSide: 'a' }
+      : next
+  }),
+  redo: () => rawSet((state) => {
+    const next = travelHistory(state, 'redo')
+    return next.compareMode && !next.session.comparisons?.[next.session.activeFormat]
+      ? { ...next, compareMode: false, compareSide: 'a' }
+      : next
+  }),
   setActiveFormat: (format) => set((state) => activateFormat(state, format)),
   setPitchStandard: (standard) => set((state) => applyPitchStandard(state, standard)),
   setCameraPreset: (preset) => set((state) => applyCameraPreset(state, preset)),
@@ -242,6 +267,26 @@ export const useStudioStore = create<StudioStore>()((rawSet, get) => {
     })
     return result
   },
+  // Opening/closing the comparison view is a transient UI choice, not an
+  // undoable board edit. Initial Plan B data is still autosaved with the session.
+  setCompareMode: (enabled) => rawSet((state) => enabled ? enableComparison(state) : disableComparison(state)),
+  setCompareFormat: (format) => set((state) => {
+    if (state.session.activeFormat === format) return state
+    const switched = activateFormat(state, format)
+    return {
+      ...ensureComparison(switched),
+      compareMode: true,
+      compareSide: 'a',
+      simulationMode: false,
+      simulationPlaying: false,
+    }
+  }),
+  setCompareSide: (compareSide) => rawSet((state) => state.compareMode && state.compareSide !== compareSide
+    ? { compareSide, selectedSlot: null, selectedDrawingId: null, selectedEquipmentId: null, selectedLayerId: null, pendingNote: null }
+    : state),
+  setComparisonLabel: (side, label) => set((state) => setComparisonLabel(state, side, label)),
+  copyPlanAToPlanB: () => set((state) => copyPlanAToPlanB(state)),
+  swapComparisonPlans: () => set((state) => swapComparisonPlans(state)),
 
   createSquad: (draft) => {
     const state = get()

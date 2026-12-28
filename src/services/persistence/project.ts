@@ -1,4 +1,4 @@
-import type { ClubBrandKit, Formation, Squad, TacticalSession } from '../../domain/index.js'
+import type { ClubBrandKit, Formation, Matchweek, Squad, TacticalSession } from '../../domain/index.js'
 
 export const PROJECT_SCHEMA_VERSION = 1 as const
 export interface ProjectData {
@@ -8,6 +8,8 @@ export interface ProjectData {
   formations: Formation[]
   /** Local-first Club Brand Kit; synced/exported inside the same project payload. */
   brandKit?: ClubBrandKit
+  /** Matchweek Hub plans; optional so older local, cloud and imported projects remain valid. */
+  matchweeks?: Matchweek[]
 }
 export interface PersistedEnvelope<T> {
   schemaVersion: typeof PROJECT_SCHEMA_VERSION

@@ -2,7 +2,7 @@ import type { PersistenceAdapter, ProjectEnvelope, StoredProject } from './proje
 import { StorageConflictError } from './project'
 import { validateProject } from './validation'
 
-const STORES = ['sessions', 'squads', 'formations', 'meta'] as const
+const STORES = ['sessions', 'squads', 'formations', 'matchweeks', 'meta'] as const
 const request = <T>(request: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result)
   request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed.'))
@@ -24,7 +24,8 @@ export class IndexedDbAdapter implements PersistenceAdapter {
     this.connection = new Promise((resolve, reject) => {
       if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB is unavailable. Work in memory; local saving is disabled.')); return }
       let rejected = false
-      const opening = indexedDB.open(this.name, 1)
+      // Version 2 adds the Matchweeks store without touching existing records.
+      const opening = indexedDB.open(this.name, 2)
       opening.onupgradeneeded = () => {
         for (const store of STORES) if (!opening.result.objectStoreNames.contains(store)) opening.result.createObjectStore(store)
       }
@@ -45,14 +46,14 @@ export class IndexedDbAdapter implements PersistenceAdapter {
     const tx = db.transaction([...STORES], 'readonly')
     const done = completed(tx)
     const all = await Promise.all([
-      request(tx.objectStore('meta').get('project') as IDBRequest<{ schemaVersion: unknown; savedAt: unknown; activeSessionId: unknown; revision: unknown } | undefined>),
-      request(tx.objectStore('sessions').getAll()), request(tx.objectStore('squads').getAll()), request(tx.objectStore('formations').getAll()), done,
+      request(tx.objectStore('meta').get('project') as IDBRequest<{ schemaVersion: unknown; savedAt: unknown; activeSessionId: unknown; revision: unknown; brandKit?: unknown } | undefined>),
+      request(tx.objectStore('sessions').getAll()), request(tx.objectStore('squads').getAll()), request(tx.objectStore('formations').getAll()), request(tx.objectStore('matchweeks').getAll()), done,
     ])
-    const [meta, sessions, squads, formations] = all
-    if (!meta && !sessions.length && !squads.length && !formations.length) return null
+    const [meta, sessions, squads, formations, matchweeks] = all
+    if (!meta && !sessions.length && !squads.length && !formations.length && !matchweeks.length) return null
     // Preserve corrupt raw records for recovery instead of dropping them.
     return { revision: typeof meta?.revision === 'number' ? meta.revision : -1,
-      raw: { schemaVersion: meta?.schemaVersion, savedAt: meta?.savedAt, data: { activeSessionId: meta?.activeSessionId, sessions, squads, formations } } }
+      raw: { schemaVersion: meta?.schemaVersion, savedAt: meta?.savedAt, data: { activeSessionId: meta?.activeSessionId, sessions, squads, formations, ...(matchweeks.length ? { matchweeks } : {}), ...(meta?.brandKit ? { brandKit: meta.brandKit } : {}) } } }
   }
   async save(project: ProjectEnvelope, expectedRevision: number): Promise<number> {
     validateProject(project)
@@ -66,12 +67,12 @@ export class IndexedDbAdapter implements PersistenceAdapter {
       const meta = await request(tx.objectStore('meta').get('project') as IDBRequest<{ revision: number } | undefined>)
       if ((meta?.revision ?? 0) !== expectedRevision) throw new StorageConflictError()
       const revision = expectedRevision + 1
-      for (const name of ['sessions', 'squads', 'formations'] as const) {
+      for (const name of ['sessions', 'squads', 'formations', 'matchweeks'] as const) {
         const store = tx.objectStore(name)
         store.clear()
-        for (const record of project.data[name]) store.put(record, record.id)
+        for (const record of project.data[name] ?? []) store.put(record, record.id)
       }
-      tx.objectStore('meta').put({ schemaVersion: project.schemaVersion, savedAt: project.savedAt, activeSessionId: project.data.activeSessionId, revision }, 'project')
+      tx.objectStore('meta').put({ schemaVersion: project.schemaVersion, savedAt: project.savedAt, activeSessionId: project.data.activeSessionId, revision, ...(project.data.brandKit ? { brandKit: project.data.brandKit } : {}) }, 'project')
       await done
       return revision
     } catch (error) {

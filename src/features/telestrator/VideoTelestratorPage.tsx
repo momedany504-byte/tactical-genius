@@ -74,6 +74,7 @@ import {
 } from './renderPlan'
 import { planSnapshotExport, snapshotFilename } from './snapshotPlan'
 import { TELESTRATOR_COPY } from './telestratorCopy'
+import { recordTelestratorClipReference } from './clipLibrary'
 import type { TelestratorCopy } from './telestratorCopy'
 import { TELESTRATOR_TOOLBAR_TOOLS } from './telestratorTypes'
 import type {
@@ -270,6 +271,7 @@ export function VideoTelestratorPage() {
     exportRunRef.current += 1
     setFileError(null)
     setMedia({ url, kind, name: file.name, size: file.size, mimeType: file.type })
+    recordTelestratorClipReference({ name: file.name, kind, size: file.size, mimeType: file.type })
     setDimensions(null)
     setMediaReady(false)
     setMediaFailed(false)

@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Download, FileImage, FileText, LoaderCircle } from 'lucide-react'
+import { ChevronDown, Download, FileImage, FileText, FolderInput, LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
+import { PopoverMenu, toolbarMenuItemClassName } from '@/components/ui/PopoverMenu'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { canUseProFeature } from '@/config/entitlements'
 import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
@@ -27,7 +28,8 @@ import { useCapabilities } from '@/services/auth/capabilities'
 type DrillExportFormat = 'pdf' | 'png'
 
 /**
- * Studio-only export group. Image snapshots and Drill Cards live here; video
+ * Studio-only export group, collapsed into one compact dropdown. Every existing
+ * PNG, Drill Card, Match Day Pack and Project File handler is preserved; video
  * exports live exclusively in Performance Analysis.
  */
 export function StudioExportMenu() {
@@ -54,49 +56,68 @@ export function StudioExportMenu() {
     }
   }
 
-  return <div className="flex flex-wrap items-center gap-1.5" data-export-menu="">
-    <Button size="sm" variant="secondary" onClick={() => { void exportPng() }} disabled={busyPng}
-      data-export-png="" aria-label={t('Export Image (PNG)')} title={t('Download a clean pitch snapshot as PNG')}>
-      {busyPng ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <FileImage className="size-3.5" aria-hidden="true" />}
-      {busyPng ? t('Exporting…') : t('Export Image (PNG)')}
-    </Button>
-    <Button size="sm" variant="secondary" onClick={() => setDrillOpen(true)} disabled={busyPng}
-      data-export-drill-card="" aria-label={t('Export Drill Card (PDF / PNG)')} title={t('Create a printable coaching sheet')}>
-      <FileText className="size-3.5" aria-hidden="true" />
-      {t('Drill Card')}
-    </Button>
-    <Button
-      size="sm"
-      variant="secondary"
-      type="button"
-      onClick={() => {
-        if (!matchDayUnlocked) { openEarlyAccess('pro_feature'); return }
-        setMatchDayOpen(true)
-      }}
-      data-export-match-day-pack=""
-      aria-label={t('Unified Match Day Pack')}
-      title={t('Match Day Report, Before & After, Player Card and WhatsApp Brief')}
+  return <div className="flex items-center" data-export-menu="">
+    <PopoverMenu
+      label={t('Export')}
+      align="end"
+      trigger={<>{t('Export')}<ChevronDown className="size-3.5" aria-hidden="true" /></>}
+      menuClassName="min-w-[248px]"
     >
-      <FileText className="size-3.5" aria-hidden="true" />
-      {t('Match Day Pack')}
-      {!matchDayUnlocked ? <ProBadge className="ms-0.5" /> : null}
-    </Button>
-    <details className="relative" data-export-project-file="">
-      <summary className="inline-flex h-8 cursor-pointer list-none items-center rounded-lg border border-line bg-canvas/40 px-2.5 text-[11px] font-semibold text-ink-muted hover:text-ink">
-        {t('Project File')}
-      </summary>
-      <div className="absolute end-0 top-9 z-30 grid min-w-48 gap-1 rounded-xl border border-line bg-surface p-2 shadow-panel">
-        <Button size="sm" variant="secondary" onClick={projectFile.exportProject} data-export-project-json="">
-          <Download className="size-3.5" aria-hidden="true" />{t('Export Project (.json)')}
-        </Button>
-        <Button size="sm" variant="secondary" onClick={projectFile.openImport} disabled={projectFile.busy} data-import-project-json="">
-          {t('Import Project (.json)')}
-        </Button>
+      {(close) => <>
+        <button
+          type="button"
+          role="menuitem"
+          data-export-png=""
+          aria-label={t('Export Image (PNG)')}
+          title={t('Download a clean pitch snapshot as PNG')}
+          disabled={busyPng}
+          onClick={() => { close(); void exportPng() }}
+          className={toolbarMenuItemClassName}
+        >
+          {busyPng ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <FileImage className="size-3.5" aria-hidden="true" />}
+          {busyPng ? t('Exporting…') : t('Export Image (PNG)')}
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          data-export-drill-card=""
+          aria-label={t('Export Drill Card (PDF / PNG)')}
+          title={t('Create a printable coaching sheet')}
+          disabled={busyPng}
+          onClick={() => { close(); setDrillOpen(true) }}
+          className={toolbarMenuItemClassName}
+        >
+          <FileText className="size-3.5" aria-hidden="true" />
+          {t('Drill Card')}
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          data-export-match-day-pack=""
+          aria-label={t('Unified Match Day Pack')}
+          title={t('Match Day Report, Before & After, Player Card and WhatsApp Brief')}
+          onClick={() => { close(); if (!matchDayUnlocked) { openEarlyAccess('pro_feature'); return } setMatchDayOpen(true) }}
+          className={toolbarMenuItemClassName}
+        >
+          <FileText className="size-3.5" aria-hidden="true" />
+          {t('Match Day Pack')}
+          {!matchDayUnlocked ? <ProBadge className="ms-0.5" /> : null}
+        </button>
+        <div className="my-1 border-t border-line/70" aria-hidden="true" />
+        <p className="px-2.5 pb-0.5 pt-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Project File')}</p>
+        <div data-export-project-file="" className="grid gap-0.5">
+          <button type="button" role="menuitem" onClick={() => { close(); projectFile.exportProject() }} data-export-project-json="" className={toolbarMenuItemClassName}>
+            <Download className="size-3.5" aria-hidden="true" />{t('Export Project (.json)')}
+          </button>
+          <button type="button" role="menuitem" onClick={() => { close(); projectFile.openImport() }} disabled={projectFile.busy} data-import-project-json="" className={toolbarMenuItemClassName}>
+            <FolderInput className="size-3.5" aria-hidden="true" />{t('Import Project (.json)')}
+          </button>
+        </div>
         {projectFile.input}
-      </div>
-    </details>
-    {error ? <p role="alert" className="text-[10.5px] text-red-300">{error}</p> : null}
-    {projectFile.message ? <p role={projectFile.message.tone === 'error' ? 'alert' : 'status'} className={projectFile.message.tone === 'error' ? 'text-[10.5px] text-red-300' : 'text-[10.5px] text-turf-200'}>{projectFile.message.text}</p> : null}
+      </>}
+    </PopoverMenu>
+    {error ? <p role="alert" className="fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel">{error}</p> : null}
+    {projectFile.message ? <p role={projectFile.message.tone === 'error' ? 'alert' : 'status'} className={projectFile.message.tone === 'error' ? 'fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel' : 'fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-turf-400/30 bg-[#0c2118] px-3 py-2 text-[11px] text-turf-200 shadow-panel'}>{projectFile.message.text}</p> : null}
     {drillOpen ? <DrillCardDialog language={language} onClose={() => setDrillOpen(false)} /> : null}
     {matchDayOpen ? <MatchDayPackDialog open onClose={() => setMatchDayOpen(false)} /> : null}
   </div>

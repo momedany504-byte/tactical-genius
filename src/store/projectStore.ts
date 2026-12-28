@@ -1,12 +1,12 @@
 import { create } from 'zustand'
-import type { ClubBrandKit, MatchFormatId, TacticalSession } from '@/domain'
-import { isValidBrandKit } from '@/domain'
+import type { ClubBrandKit, MatchFormatId, Matchweek, MatchweekStatus, TacticalSession } from '@/domain'
+import { createMatchweek, isValidBrandKit } from '@/domain'
 import { createInitialStudioState, createStudioSession } from './studioState'
 import { useStudioStore } from './studioStore'
 import { emptyHistory } from './editorHistory'
 import { createId, nowIso } from '@/lib/id'
 import { IndexedDbAdapter } from '@/services/persistence/indexedDb'
-import { migrateProject, normalizeOfficialPitchMarkings, validateProject } from '@/services/persistence/validation'
+import { migrateProject, normalizeOfficialPitchMarkings, validateMatchweek, validateProject } from '@/services/persistence/validation'
 import { reconcileSessions } from '@/services/persistence/reconcile'
 import { storageErrorMessage } from '@/services/persistence/project'
 import type { ProjectData, ProjectEnvelope } from '@/services/persistence/project'
@@ -23,6 +23,7 @@ interface ProjectState {
   rawBackup: unknown
   savedAt: string | null
   brandKit: ClubBrandKit | null
+  matchweeks: Matchweek[]
 }
 interface ScopeRuntime {
   scope: LocalScope
@@ -37,7 +38,7 @@ interface ScopeRuntime {
   timer: ReturnType<typeof setTimeout> | null
   load: Promise<void>
 }
-export const useProjectStore = create<ProjectState>()(() => ({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null, brandKit: null }))
+export const useProjectStore = create<ProjectState>()(() => ({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null, brandKit: null, matchweeks: [] }))
 let runtime: ScopeRuntime | null = null
 let suppress = false
 let listening = false
@@ -48,6 +49,7 @@ export function currentProject(): ProjectEnvelope {
   const sessions = useProjectStore.getState().sessions
   const catalog = sessions.some((s) => s.id === state.session.id) ? sessions.map((s) => s.id === state.session.id ? state.session : s) : [...sessions, state.session]
   const brandKit = useProjectStore.getState().brandKit
+  const matchweeks = useProjectStore.getState().matchweeks
   return {
     schemaVersion: 1,
     savedAt: nowIso(),
@@ -57,6 +59,7 @@ export function currentProject(): ProjectEnvelope {
       squads: state.squads,
       formations: state.customFormations,
       ...(brandKit ? { brandKit: structuredClone(brandKit) } : {}),
+      ...(matchweeks.length ? { matchweeks: structuredClone(matchweeks) } : {}),
     },
   }
 }
@@ -66,7 +69,7 @@ function install(rt: ScopeRuntime, data: ProjectData): void {
   suppress = true
   try {
     useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality, smartBallSnap: useStudioStore.getState().smartBallSnap }), session, squads: data.squads, customFormations: data.formations, history: emptyHistory() })
-    useProjectStore.setState({ sessions: data.sessions, brandKit: data.brandKit ? structuredClone(data.brandKit) : null })
+    useProjectStore.setState({ sessions: data.sessions, brandKit: data.brandKit ? structuredClone(data.brandKit) : null, matchweeks: data.matchweeks ? structuredClone(data.matchweeks) : [] })
   } finally { suppress = false }
 }
 function markChanged(rt: ScopeRuntime): void {
@@ -150,13 +153,13 @@ async function loadScope(rt: ScopeRuntime): Promise<void> {
       if (runtime !== rt) return
       useProjectStore.setState({ status: 'saved', savedAt: project.savedAt, rawBackup: null })
     } else {
-      useProjectStore.setState({ sessions: [useStudioStore.getState().session], status: 'unsaved' })
+      useProjectStore.setState({ sessions: [useStudioStore.getState().session], status: 'unsaved', matchweeks: [] })
       markChanged(rt)
     }
   } catch (error) {
     if (runtime !== rt || rt.disposed) return
     rt.storageBlocked = true
-    useProjectStore.setState({ status: 'memory', error: storageErrorMessage(error), sessions: [useStudioStore.getState().session] })
+    useProjectStore.setState({ status: 'memory', error: storageErrorMessage(error), sessions: [useStudioStore.getState().session], matchweeks: [] })
   }
   if (runtime !== rt || rt.disposed) return
   rt.ready = true
@@ -188,7 +191,7 @@ function switchToScope(scope: LocalScope): void {
   // Replace every in-memory project/studio value immediately so the previous account is never rendered again.
   suppress = true
   try {
-    useProjectStore.setState({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null, brandKit: null })
+    useProjectStore.setState({ ready: false, status: 'loading', sessions: [], error: null, rawBackup: null, savedAt: null, brandKit: null, matchweeks: [] })
     useStudioStore.setState({ ...createInitialStudioState({ quality: useStudioStore.getState().displayQuality, smartBallSnap: useStudioStore.getState().smartBallSnap }), history: emptyHistory() })
   } finally { suppress = false }
   rt.load = loadScope(rt)
@@ -333,6 +336,50 @@ export function saveBrandKit(kit: ClubBrandKit | null): boolean {
   if (!rt || !rt.ready || rt.disposed || rt.storageBlocked) return false
   if (kit !== null && !isValidBrandKit(kit)) return false
   useProjectStore.setState({ brandKit: kit ? structuredClone(kit) : null })
+  markChanged(rt)
+  return true
+}
+
+/** Creates a Matchweek inside the same local/cloud project envelope as sessions. */
+export function createProjectMatchweek(input: {
+  opponent: string
+  matchDate?: string
+  format: MatchFormatId
+  status?: MatchweekStatus
+}): string | null {
+  const rt = runtime
+  if (!rt || !rt.ready || rt.disposed) return null
+  if (!input.opponent.trim() || input.opponent.trim().length > 120) return null
+  const current = useProjectStore.getState().matchweeks
+  if (current.length >= 100) return null
+  const week = createMatchweek(input, { id: createId('matchweek'), now: nowIso() })
+  useProjectStore.setState({ matchweeks: [...current, week] })
+  markChanged(rt)
+  return week.id
+}
+
+/** Saves an edited Matchweek (timeline links, checklist, roles and focus notes). */
+export function saveProjectMatchweek(week: Matchweek): boolean {
+  const rt = runtime
+  if (!rt || !rt.ready || rt.disposed) return false
+  const current = useProjectStore.getState().matchweeks
+  if (!current.some((item) => item.id === week.id)) return false
+  let clean: Matchweek
+  try { clean = validateMatchweek(week) } catch { return false }
+  clean.opponent = clean.opponent.trim().slice(0, 120)
+  if (!clean.opponent) return false
+  clean.updatedAt = nowIso()
+  useProjectStore.setState({ matchweeks: current.map((item) => item.id === clean.id ? clean : item) })
+  markChanged(rt)
+  return true
+}
+
+export function deleteProjectMatchweek(id: string): boolean {
+  const rt = runtime
+  if (!rt || !rt.ready || rt.disposed) return false
+  const current = useProjectStore.getState().matchweeks
+  if (!current.some((item) => item.id === id)) return false
+  useProjectStore.setState({ matchweeks: current.filter((item) => item.id !== id) })
   markChanged(rt)
   return true
 }

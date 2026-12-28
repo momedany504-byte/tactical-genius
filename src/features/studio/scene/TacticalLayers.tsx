@@ -11,6 +11,7 @@ interface TacticalLayersProps {
   interactive: boolean
   previewLayer?: TacticalLayer | null
   previewOnly?: boolean
+  layersOverride?: readonly TacticalLayer[]
 }
 
 /**
@@ -18,13 +19,13 @@ interface TacticalLayersProps {
  * Three.js ribbon/fill geometry as TacticalDrawings, so layers appear on the
  * board and are captured crisply in PNG / Drill Card canvas snapshots.
  */
-export function TacticalLayers({ dimensions, interactive, previewLayer = null, previewOnly = false }: TacticalLayersProps) {
+export function TacticalLayers({ dimensions, interactive, previewLayer = null, previewOnly = false, layersOverride }: TacticalLayersProps) {
   const stored = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.tacticalLayers)
   const visible = useStudioStore((state) => state.showTacticalLayers)
   const selected = useStudioStore((state) => state.selectedLayerId)
   const tool = useStudioStore((state) => state.editorTool)
   const selectLayer = useStudioStore((state) => state.selectLayer)
-  const layers = previewOnly ? [] : (stored ?? [])
+  const layers = previewOnly ? [] : (layersOverride ?? stored ?? [])
   return (
     <group>
       {visible ? layers.map((layer) => (

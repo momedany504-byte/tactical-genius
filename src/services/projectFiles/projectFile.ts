@@ -1,5 +1,5 @@
 import type { ClubBrandKit } from '@/domain'
-import { isValidBrandKit } from '@/domain'
+import { isValidBrandKit, matchweekReferencesSession } from '@/domain'
 import { nowIso } from '@/lib/id'
 import type { ProjectEnvelope, ProjectData } from '@/services/persistence/project'
 import { validateProject } from '@/services/persistence/validation'
@@ -114,6 +114,9 @@ export function projectForSession(project: ProjectEnvelope, sessionId: string): 
     squads: structuredClone(validated.data.squads.filter((squad) => squadIds.has(squad.id))),
     formations: structuredClone(validated.data.formations.filter((formation) => formationIds.has(formation.id))),
     ...(validated.data.brandKit ? { brandKit: structuredClone(validated.data.brandKit) } : {}),
+    ...(validated.data.matchweeks?.some((week) => matchweekReferencesSession(week, session.id))
+      ? { matchweeks: structuredClone(validated.data.matchweeks.filter((week) => matchweekReferencesSession(week, session.id))) }
+      : {}),
   }
   return validateProject({ schemaVersion: 1, savedAt: validated.savedAt, data })
 }

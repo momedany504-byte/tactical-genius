@@ -8,8 +8,7 @@ export function reconcileSessions(project: ProjectData): TacticalSession[] {
   const formationIds = new Set([...BUILT_IN_FORMATIONS, ...project.formations].map((f) => f.id))
   return project.sessions.map((session) => {
     let changed = false
-    const workspaces = { ...session.workspaces }
-    for (const workspace of Object.values(workspaces)) {
+    const reconcileWorkspace = (workspace: NonNullable<(typeof session.workspaces)['11-a-side']>) => {
       const next = { ...workspace }
       for (const side of ['home', 'away'] as const) {
         const team = workspace[side]
@@ -29,8 +28,22 @@ export function reconcileSessions(project: ProjectData): TacticalSession[] {
         }
         if (JSON.stringify(updated) !== JSON.stringify(team)) { next[side] = updated; changed = true }
       }
-      workspaces[workspace.format] = next
+      return next
     }
-    return changed ? { ...session, workspaces, updatedAt: new Date().toISOString() } : session
+    const workspaces = { ...session.workspaces }
+    for (const workspace of Object.values(workspaces)) {
+      if (workspace) workspaces[workspace.format] = reconcileWorkspace(workspace)
+    }
+    let comparisons = session.comparisons
+    if (comparisons) {
+      const nextComparisons = { ...comparisons }
+      for (const [format, comparison] of Object.entries(comparisons)) {
+        if (!comparison) continue
+        const planB = reconcileWorkspace(comparison.planB)
+        if (planB !== comparison.planB) nextComparisons[format as keyof typeof nextComparisons] = { ...comparison, planB }
+      }
+      comparisons = nextComparisons
+    }
+    return changed ? { ...session, workspaces, ...(comparisons ? { comparisons } : {}), updatedAt: new Date().toISOString() } : session
   })
 }

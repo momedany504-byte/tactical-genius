@@ -1,15 +1,28 @@
 import { useEffect, useMemo } from 'react'
 import { DoubleSide } from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
-import type { PitchDimensions, TacticalDrawing } from '@/domain'
+import type { PitchDimensions, TacticalDrawing, TacticalLayer } from '@/domain'
 import { useStudioStore } from '@/store'
 import { drawingFillGeometry, drawingStrokeGeometry } from './drawingGeometry3d'
 import { TokenLabelOverlay } from './TokenLabelOverlay'
 import { useDrawingInteraction } from './useDrawingInteraction'
 import { TacticalLayers } from './TacticalLayers'
 
-export function TacticalDrawings({ dimensions, hiddenIds, interactive = true }: { dimensions: PitchDimensions; hiddenIds?: readonly string[]; interactive?: boolean }) {
-  const allDrawings = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.drawings)
+export function TacticalDrawings({
+  dimensions,
+  hiddenIds,
+  interactive = true,
+  drawingsOverride,
+  layersOverride,
+}: {
+  dimensions: PitchDimensions
+  hiddenIds?: readonly string[]
+  interactive?: boolean
+  drawingsOverride?: readonly TacticalDrawing[]
+  layersOverride?: readonly TacticalLayer[]
+}) {
+  const storedDrawings = useStudioStore((state) => state.session.workspaces[state.session.activeFormat]!.drawings)
+  const allDrawings = drawingsOverride ?? storedDrawings
   const hidden = useMemo(() => new Set(hiddenIds ?? []), [hiddenIds])
   const drawings = allDrawings.filter((drawing) => !hidden.has(drawing.id))
   const selected = useStudioStore((state) => state.selectedDrawingId)
@@ -19,7 +32,7 @@ export function TacticalDrawings({ dimensions, hiddenIds, interactive = true }: 
   return <group>
     {drawings.map((drawing) => <DrawingMesh key={drawing.id} drawing={drawing} dimensions={dimensions}
       selected={selected === drawing.id} onSelect={interactive && tool === 'select' ? () => select(drawing.id) : undefined} />)}
-    <TacticalLayers dimensions={dimensions} interactive={interactive} />
+    <TacticalLayers dimensions={dimensions} interactive={interactive} layersOverride={layersOverride} />
     {interactive ? <DrawingGesture key={`${format}:${tool}`} dimensions={dimensions} /> : null}
   </group>
 }

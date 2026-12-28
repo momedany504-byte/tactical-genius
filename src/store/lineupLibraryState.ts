@@ -2,7 +2,6 @@ import {
   MATCH_FORMAT_IDS,
   MATCH_FORMATS,
   getDefaultFormation,
-  getActiveWorkspace,
   isBuiltInFormationId,
   isFormationNameTaken,
   isSquadCompatibleWithFormat,
@@ -23,7 +22,7 @@ import type {
   TeamSide,
 } from '@/domain'
 import { nowIso } from '@/lib/id'
-import { normalizeSelectedSlot, replaceActiveWorkspace } from './studioState'
+import { normalizeSelectedSlot, replaceEditingWorkspace, selectEditingWorkspace } from './studioState'
 import type { StudioState } from './studioState'
 import {
   createDefaultTeamSetup,
@@ -45,7 +44,7 @@ export interface FormationDraft {
 }
 
 function getTeam(state: StudioState, side: TeamSide): TeamSetup {
-  const workspace = getActiveWorkspace(state.session)
+  const workspace = selectEditingWorkspace(state)
   return side === 'home' ? workspace.home : workspace.away
 }
 
@@ -55,8 +54,8 @@ function setTeam(
   team: TeamSetup,
   now: ISODateString,
 ): StudioState {
-  const workspace = getActiveWorkspace(state.session)
-  return replaceActiveWorkspace(state, { ...workspace, [side]: team }, now)
+  const workspace = selectEditingWorkspace(state)
+  return replaceEditingWorkspace(state, { ...workspace, [side]: team }, now)
 }
 
 function findSquad(state: StudioState, squadId: EntityId | null): Squad | null {
@@ -289,6 +288,8 @@ export function updateCustomFormation(
   )
   let changed = false
   const workspaces = { ...state.session.workspaces }
+  let comparisons = state.session.comparisons ? { ...state.session.comparisons } : undefined
+  let comparisonChanged = false
   for (const format of MATCH_FORMAT_IDS) {
     const workspace = workspaces[format]
     if (!workspace) continue
@@ -303,9 +304,27 @@ export function updateCustomFormation(
       changed = true
     }
   }
+  if (comparisons) {
+    for (const format of MATCH_FORMAT_IDS) {
+      const comparison = comparisons[format]
+      if (!comparison) continue
+      const workspace = comparison.planB
+      const rename = (team: TeamSetup): TeamSetup =>
+        team.formationId === formationId && team.formationName !== candidate.name
+          ? { ...team, formationName: candidate.name }
+          : team
+      const home = rename(workspace.home)
+      const away = rename(workspace.away)
+      if (home !== workspace.home || away !== workspace.away) {
+        comparisons[format] = { ...comparison, planB: { ...workspace, home, away } }
+        comparisonChanged = true
+      }
+    }
+  }
+  if (comparisonChanged) comparisons = { ...comparisons }
   const session = changed
-    ? { ...state.session, workspaces, updatedAt: now }
-    : state.session
+    ? { ...state.session, workspaces, ...(comparisonChanged ? { comparisons } : {}), updatedAt: now }
+    : comparisonChanged ? { ...state.session, comparisons, updatedAt: now } : state.session
   return { ...state, customFormations, session }
 }
 
@@ -324,7 +343,9 @@ export function deleteCustomFormation(
   const customFormations = state.customFormations.filter((formation) => formation.id !== formationId)
 
   let changed = false
+  let comparisonChanged = false
   const workspaces = { ...state.session.workspaces }
+  let comparisons = state.session.comparisons ? { ...state.session.comparisons } : undefined
   for (const format of MATCH_FORMAT_IDS) {
     const workspace = workspaces[format]
     if (!workspace) continue
@@ -347,8 +368,34 @@ export function deleteCustomFormation(
       changed = true
     }
   }
+  if (comparisons) {
+    for (const format of MATCH_FORMAT_IDS) {
+      const comparison = comparisons[format]
+      if (!comparison) continue
+      const workspace = comparison.planB
+      const replaceTeam = (side: TeamSide, team: TeamSetup): TeamSetup => {
+        if (team.formationId !== formationId) return team
+        const squad = findSquad(state, team.squadId)
+        if (squad) return rebuildTeamWithFormation(team, getDefaultFormation(format), squad)
+        return {
+          ...createDefaultTeamSetup(side),
+          name: team.name,
+          shortName: team.shortName,
+          colors: { ...team.colors },
+          tactics: team.tactics,
+        }
+      }
+      const home = replaceTeam('home', workspace.home)
+      const away = replaceTeam('away', workspace.away)
+      if (home !== workspace.home || away !== workspace.away) {
+        comparisons[format] = { ...comparison, planB: { ...workspace, home, away } }
+        comparisonChanged = true
+      }
+    }
+  }
+  if (comparisonChanged) comparisons = { ...comparisons }
   const session = changed
-    ? { ...state.session, workspaces, updatedAt: now }
-    : state.session
+    ? { ...state.session, workspaces, ...(comparisonChanged ? { comparisons } : {}), updatedAt: now }
+    : comparisonChanged ? { ...state.session, comparisons, updatedAt: now } : state.session
   return normalizeSelectedSlot({ ...state, customFormations, session })
 }

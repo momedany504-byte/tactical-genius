@@ -11,6 +11,8 @@ import type {
   PitchConfiguration,
   PlayerLabelMode,
   Squad,
+  TacticalDrawing,
+  TacticalLayer,
   TeamSetup,
   TeamSide,
   TrainingEquipmentItem,
@@ -110,6 +112,8 @@ export interface PitchSceneProps {
   drawingsInteractive?: boolean
   /** Mutable Simulation Mode frame sampled by the rAF loop (never React-rendered per frame). */
   liveSimulation?: LiveSimulationRef
+  drawingsOverride?: readonly TacticalDrawing[]
+  tacticalLayersOverride?: readonly TacticalLayer[]
 }
 
 function setToneMappingExposure(gl: { toneMappingExposure: number }, exposure: number): void {
@@ -142,6 +146,8 @@ export function PitchScene({
   onMoveEquipment,
   drawingsInteractive = true,
   liveSimulation,
+  drawingsOverride,
+  tacticalLayersOverride,
 }: PitchSceneProps) {
   const palette = getScenePalette(format)
   const plan = useMemo(() => buildPitchPlan(format, pitch), [format, pitch])
@@ -206,7 +212,13 @@ export function PitchScene({
       <Stadium plan={plan} />
       <Goals plan={plan} shadows={renderBudget.shadows} textureAnisotropy={renderBudget.textureAnisotropy} />
       <CornerFlags plan={plan} />
-      <TacticalDrawings dimensions={plan.dimensions} hiddenIds={hiddenDrawingIds} interactive={drawingsInteractive} />
+      <TacticalDrawings
+        dimensions={plan.dimensions}
+        hiddenIds={hiddenDrawingIds}
+        interactive={drawingsInteractive}
+        drawingsOverride={drawingsOverride}
+        layersOverride={tacticalLayersOverride}
+      />
       <EquipmentLayer
         format={format}
         dimensions={plan.dimensions}

@@ -14,6 +14,7 @@ import { fetchSharedBoard } from '@/services/share/shareLinks'
 import type { SharedBoardPayload } from '@/services/share/sharePayload'
 import { ShareLinkError } from '@/services/share/shareLinks'
 import { setLanguage, useLanguage } from '@/services/localization'
+import { PlayerBriefView } from '@/features/matchweek/PlayerBriefView'
 
 type LoadState =
   | { status: 'loading' }
@@ -149,6 +150,16 @@ export function SharedBoardPage() {
 }
 
 function ReadyShare({ payload }: { payload: SharedBoardPayload }) {
+  if (payload.playerBrief) {
+    const shareUrl = typeof window !== 'undefined' ? window.location.href.split('#')[0] : null
+    return <div className="mx-auto max-w-3xl py-2">
+      <PlayerBriefView brief={payload.playerBrief} branding={payload.playerBrief.branding} shareUrl={shareUrl} />
+    </div>
+  }
+  return <ReadyBoardShare payload={payload} />
+}
+
+function ReadyBoardShare({ payload }: { payload: SharedBoardPayload }) {
   const { language } = useLanguage()
   const copy = COPY[language]
   const workspace = payload.workspace
@@ -275,6 +286,8 @@ function ReadyShare({ payload }: { payload: SharedBoardPayload }) {
             ball={workspace.ball ?? null}
             equipmentOverride={workspace.equipment}
             hiddenDrawingIds={hiddenDrawings}
+            drawingsOverride={workspace.drawings}
+            tacticalLayersOverride={workspace.tacticalLayers ?? []}
             locked
             drawingsInteractive={false}
             liveSimulation={live}

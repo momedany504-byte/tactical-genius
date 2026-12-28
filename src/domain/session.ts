@@ -82,6 +82,17 @@ export interface SessionWorkspace {
 }
 
 /**
+ * Optional scenario comparison for one format. Plan A is always the session's
+ * regular format workspace, so adding comparison support never duplicates or
+ * rewrites existing boards. Older sessions simply omit this field.
+ */
+export interface WorkspaceComparison {
+  aLabel: string
+  bLabel: string
+  planB: SessionWorkspace
+}
+
+/**
  * A tactical session.
  *
  * A session can hold one workspace per match format. Switching the format in
@@ -95,6 +106,8 @@ export interface TacticalSession {
   description: string
   activeFormat: MatchFormatId
   workspaces: Partial<Record<MatchFormatId, SessionWorkspace>>
+  /** Additive, optional Plan A/B data keyed by the shared format. */
+  comparisons?: Partial<Record<MatchFormatId, WorkspaceComparison>>
   createdAt: ISODateString
   updatedAt: ISODateString
 }
