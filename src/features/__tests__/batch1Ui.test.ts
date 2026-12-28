@@ -35,7 +35,7 @@ describe('Batch 1 local-first UI boundaries', () => {
     expect(sidebarContent).toContain("CLOUD_SYNC_MODE !== 'admin_only'")
     expect(sidebarContent).toContain("t('Sign in')")
     expect(sidebarContent).toContain("t('Create account')")
-    expect(workspacePage).toContain('adminOnlyMode && !capabilities.isAdmin')
+    expect(workspacePage).toContain('adminOnlyMode && !capabilities.isAdmin && capabilities.pro !== true')
     expect(workspacePage).toContain("t('Projects stay saved on this device while cross-device sync is coming soon.')")
   })
 

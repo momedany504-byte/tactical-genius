@@ -7,7 +7,7 @@ import {
   EQUIPMENT_CONFIG_LIMITS,
   validatePitchConfiguration, validateFormation, validateSquadDraft, validatePlayerDraft,
   createPitchConfiguration,
-  isValidBrandKit, isBrandLogoDataUrl, validTacticalLayer,
+  isValidBrandKit, isBrandLogoDataUrl, isBrandLogoUrl, validTacticalLayer,
   MAX_TACTICAL_LAYERS,
 } from '../../domain/index.js'
 import { resolvePlayerInstructionTags } from '../../domain/tactics.js'
@@ -60,7 +60,9 @@ const photo: Validator = (value, path) => {
 }
 const squadPhoto: Validator = (value, path) => {
   if (value === undefined || value === null) return
-  if (typeof value !== 'string' || value.length > 2_800_000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value)) fail(path, 'expected a compressed JPEG image no larger than 2 MB')
+  if (typeof value !== 'string') fail(path, 'expected a compressed JPEG image no larger than 2 MB')
+  const isInline = value.length <= 2_800_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value)
+  if (!isInline && !isBrandLogoUrl(value)) fail(path, 'expected a compressed JPEG image no larger than 2 MB')
 }
 const attributes: Validator = (value, path) => {
   for (const [key, item] of Object.entries(object(value, path))) {
@@ -90,6 +92,9 @@ const brandKit: Validator = (value, path) => {
     teamName: text(120, 1), primaryColor: colour, secondaryColor: colour, coachName: optional(text(120)),
     logoDataUrl: optional(nullable((logo, logoPath) => {
       if (!isBrandLogoDataUrl(logo)) fail(logoPath, 'expected a downscaled PNG Data URL')
+    })),
+    logoUrl: optional(nullable((logo, logoPath) => {
+      if (!isBrandLogoUrl(logo)) fail(logoPath, 'expected an absolute http(s) image URL')
     })),
     updatedAt: date,
   })(value, path)

@@ -35,6 +35,10 @@ export async function handleCapabilityRequest(
   }
   const isAdmin = Boolean(identity.identity.email) && adminPriorityEmails(env).has(identity.identity.email)
   const lookup = await readAccountEntitlement(env, identity.identity.userId, fetcher)
-  const snapshot = deriveEntitlementSnapshot(lookup.row, { userId: identity.identity.userId, isAdmin })
+  const snapshot = deriveEntitlementSnapshot(lookup.row, {
+    userId: identity.identity.userId,
+    isAdmin,
+    sessionId: identity.identity.sessionId,
+  })
   return json({ ...capabilityResponse(snapshot), entitlementsAvailable: lookup.ok })
 }

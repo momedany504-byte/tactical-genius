@@ -3,7 +3,7 @@ import { cloudSyncMode } from '@/config/features'
 import { hasActiveProEntitlement } from '@/config/entitlements'
 import type { EntitlementContext } from '@/config/entitlements'
 import { getCloudConfig } from '@/services/cloud/config'
-import { readCloudSession, subscribeCloudSession } from '@/services/cloud/session'
+import { readCloudSession, subscribeCloudSession, writeCloudSession } from '@/services/cloud/session'
 
 export type CapabilityStatus = 'idle' | 'checking' | 'verified' | 'error'
 export type AnalysesSource = 'free' | 'pack' | 'pro' | 'admin' | null
@@ -20,6 +20,8 @@ export interface CapabilitySnapshot extends EntitlementContext {
   currentPeriodEnd: string | null
   cloudSyncAllowed: boolean
   shareLinksAllowed: boolean
+  /** Server says a newer sign-in replaced this gift session. */
+  giftSessionSuperseded: boolean
   analysesSource: AnalysesSource
   remainingAnalyses: number | null
   analysesLimit: number | null
@@ -30,7 +32,7 @@ export interface CapabilitySnapshot extends EntitlementContext {
 const EMPTY: CapabilitySnapshot = {
   status: 'idle', userId: null, token: null, isAdmin: false, plan: 'free', pro: false,
   packCredits: 0, subscriptionStatus: null, currentPeriodEnd: null, cloudSyncAllowed: false,
-  shareLinksAllowed: false, analysesSource: null, remainingAnalyses: null, analysesLimit: null,
+  shareLinksAllowed: false, giftSessionSuperseded: false, analysesSource: null, remainingAnalyses: null, analysesLimit: null,
   monthlyLimit: 0, monthlyUsed: 0,
 }
 
@@ -102,6 +104,7 @@ export function capabilitySnapshotFromResponse(
     // supports them. A forged JSON response with plan=free can never unlock them.
     cloudSyncAllowed: isAdmin || (pro && record.cloudSyncAllowed === true),
     shareLinksAllowed: isAdmin || (pro && record.shareLinksAllowed === true),
+    giftSessionSuperseded: isAdmin ? false : record.giftSessionSuperseded === true,
     analysesSource,
     remainingAnalyses: nullableCount(analyses.remaining),
     analysesLimit: nullableCount(analyses.limit),
@@ -151,6 +154,13 @@ export async function checkCapabilities(options: { force?: boolean } = {}): Prom
         userId: session.user.id,
         token,
       })
+      if (next.giftSessionSuperseded) {
+        // Another device signed in and replaced this gift's single active
+        // session. Drop the stale local session so it cannot keep acting as Pro.
+        writeCloudSession(null)
+        publish({ ...EMPTY, status: 'verified' })
+        return false
+      }
       publish(next)
       return response.ok && hasActiveProEntitlement(next)
     } catch {

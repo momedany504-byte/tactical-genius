@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/Select'
 import { TextField } from '@/components/ui/TextField'
 import { PLAYER_ATTRIBUTE_KEYS, validatePlayerDraft } from '@/domain'
 import type { Player, PlayerPosition, Squad } from '@/domain'
+import { uploadImageDataUrl } from '@/services/storage/r2'
 import {
   ATTRIBUTE_LABELS,
   POSITION_OPTIONS,
@@ -49,6 +50,7 @@ export function PlayerFormDialog({ squad, player, onSubmit, onClose }: PlayerFor
   const [photoUrl, setPhotoUrl] = useState<string | null>(player?.photoUrl ?? null)
   const [photoError, setPhotoError] = useState<string | null>(null)
   const [photoCropFile, setPhotoCropFile] = useState<File | null>(null)
+  const [photoBusy, setPhotoBusy] = useState(false)
   const [touched, setTouched] = useState<Record<string, boolean>>({})
   const [submitted, setSubmitted] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -84,9 +86,16 @@ export function PlayerFormDialog({ squad, player, onSubmit, onClose }: PlayerFor
       setPhotoError(result.error)
       return
     }
-    setPhotoError(null)
-    setPhotoUrl(result.dataUrl)
-    setPhotoCropFile(null)
+    setPhotoBusy(true)
+    try {
+      // Prefer the R2 public URL so synced Supabase payloads never carry Base64.
+      const uploaded = await uploadImageDataUrl(result.dataUrl, 'player-photo')
+      setPhotoError(null)
+      setPhotoUrl(uploaded.ok ? uploaded.url : result.dataUrl)
+      setPhotoCropFile(null)
+    } finally {
+      setPhotoBusy(false)
+    }
   }
 
   const handleRemovePhoto = () => {
@@ -117,7 +126,7 @@ export function PlayerFormDialog({ squad, player, onSubmit, onClose }: PlayerFor
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={handleSubmit} data-save-player={editing ? 'edit' : 'add'}>
+          <Button variant="primary" onClick={handleSubmit} disabled={photoBusy} data-save-player={editing ? 'edit' : 'add'}>
             {editing ? 'Save player' : 'Add player'}
           </Button>
         </>

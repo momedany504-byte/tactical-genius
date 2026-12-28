@@ -1,4 +1,4 @@
-import { isBrandLogoDataUrl, isValidBrandKit } from '@/domain'
+import { brandKitLogoSource, isBrandLogoDataUrl, isBrandLogoUrl, isValidBrandKit } from '@/domain'
 import type { ClubBrandKit } from '@/domain'
 
 /** Chrome-only club identity. It is never applied to player kit colours. */
@@ -8,6 +8,7 @@ export interface PackBranding {
   coachName: string | null
   primaryColor: string
   secondaryColor: string
+  /** Inline Data URL (local fallback) or the R2 public URL. */
   logoDataUrl: string | null
 }
 
@@ -34,7 +35,7 @@ export function resolvePackBranding(brandKit: unknown): PackBranding {
     coachName: kit.coachName?.trim() || null,
     primaryColor: kit.primaryColor,
     secondaryColor: kit.secondaryColor,
-    logoDataUrl: isBrandLogoDataUrl(kit.logoDataUrl) ? kit.logoDataUrl : null,
+    logoDataUrl: brandKitLogoSource(kit),
   }
 }
 
@@ -52,12 +53,13 @@ export function initialsOf(name: string): string {
 
 const logoCache = new Map<string, Promise<HTMLImageElement | null>>()
 
-function decodeLogo(dataUrl: string): Promise<HTMLImageElement | null> {
+function decodeLogo(source: string, crossOrigin: boolean): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const image = new Image()
     image.onload = () => resolve(image)
     image.onerror = () => resolve(null)
-    image.src = dataUrl
+    if (crossOrigin) image.crossOrigin = 'anonymous'
+    image.src = source
   })
 }
 
@@ -66,11 +68,14 @@ function decodeLogo(dataUrl: string): Promise<HTMLImageElement | null> {
  * or to `null` for an absent/unsafe/unreadable logo so callers can draw a
  * monogram instead without failing the export.
  */
-export function loadBrandLogoImage(dataUrl: string | null | undefined): Promise<HTMLImageElement | null> {
-  if (!isBrandLogoDataUrl(dataUrl) || typeof Image === 'undefined') return Promise.resolve(null)
-  const cached = logoCache.get(dataUrl)
+export function loadBrandLogoImage(source: string | null | undefined): Promise<HTMLImageElement | null> {
+  if (typeof Image === 'undefined') return Promise.resolve(null)
+  const inline = isBrandLogoDataUrl(source)
+  const remote = isBrandLogoUrl(source)
+  if (!inline && !remote) return Promise.resolve(null)
+  const cached = logoCache.get(source!)
   if (cached) return cached
-  const pending = decodeLogo(dataUrl)
-  logoCache.set(dataUrl, pending)
+  const pending = decodeLogo(source!, remote)
+  logoCache.set(source!, pending)
   return pending
 }

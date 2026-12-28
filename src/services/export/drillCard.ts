@@ -1,5 +1,6 @@
 import {
   EQUIPMENT_ITEM_INFO,
+  brandKitLogoSource,
   isValidBrandKit,
   resolveEquipmentConfig,
   simulationPlayerKey,
@@ -126,12 +127,14 @@ export function buildDrillCardModel(
 
 /** Preloads the saved crest for the canvas renderer. Invalid/missing logos simply fall back. */
 export async function loadDrillCardBrandLogo(kit: ClubBrandKit | null | undefined): Promise<HTMLImageElement | null> {
-  if (!kit || !isValidBrandKit(kit) || !kit.logoDataUrl || typeof Image === 'undefined') return null
+  const source = kit && isValidBrandKit(kit) ? brandKitLogoSource(kit) : null
+  if (!source || typeof Image === 'undefined') return null
   return new Promise<HTMLImageElement | null>((resolve) => {
     const image = new Image()
     image.onload = () => resolve(image)
     image.onerror = () => resolve(null)
-    image.src = kit.logoDataUrl!
+    if (/^https?:\/\//i.test(source)) image.crossOrigin = 'anonymous'
+    image.src = source
   })
 }
 

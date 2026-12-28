@@ -10,6 +10,7 @@ import { KIT_PATTERNS, kitAccentOf, kitPatternOf } from '@/domain'
 import type { KitPatternId, Squad } from '@/domain'
 import { cn } from '@/lib/cn'
 import { useStudioStore } from '@/store'
+import { uploadImageDataUrl } from '@/services/storage/r2'
 import {
   FORMAT_SCOPE_OPTIONS,
   KIT_COLOR_FIELDS,
@@ -71,7 +72,10 @@ export function SquadFormDialog({ mode, squad, initialDraft, onSubmit, onClose }
         new File([cropped.blob], `squad-photo.${extension}`, { type: cropped.blob.type }),
       )
       if (result.ok) {
-        patch({ photoUrl: result.dataUrl })
+        // Route the uploaded image through R2 when the account is signed in
+        // and the bucket is configured; otherwise keep the local inline fallback.
+        const uploaded = await uploadImageDataUrl(result.dataUrl, 'squad-photo')
+        patch({ photoUrl: uploaded.ok ? uploaded.url : result.dataUrl })
         setPhotoCropFile(null)
       } else {
         setPhotoError(result.error)

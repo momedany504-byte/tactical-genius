@@ -11,7 +11,7 @@ import type { EarlyAccessEnvironment } from '../../../../server/earlyAccessHandl
 
 const BASE = 'https://supabase.example.test'
 
-function mockBackend(options: { ipCount?: number; contactCount?: number; insertFails?: boolean } = {}) {
+function mockBackend(options: { ipCount?: number; contactCount?: number; insertFails?: boolean; alreadyRegistered?: boolean } = {}) {
   const calls: Array<{ url: string; method: string; body: unknown }> = []
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -20,6 +20,11 @@ function mockBackend(options: { ipCount?: number; contactCount?: number; insertF
     if (typeof init?.body === 'string') body = JSON.parse(init.body)
     calls.push({ url, method, body })
     if (method === 'GET') {
+      // The permanent idempotency lookup uses limit=1; the rate-limit reads
+      // use larger limits. Only the former reports an existing registration.
+      if (url.includes('contact_hash=eq.') && url.includes('limit=1')) {
+        return Response.json(options.alreadyRegistered ? [{ id: 'existing' }] : [])
+      }
       const count = url.includes('ip_hash=eq.') ? (options.ipCount ?? 0) : (options.contactCount ?? 0)
       return Response.json(Array.from({ length: count }, (_, index) => ({ id: `row-${index}` })))
     }
@@ -118,7 +123,48 @@ describe('POST /api/early-access registration', () => {
     expect((insert!.body as { ip_hash?: string }).ip_hash).toMatch(/^[a-f0-9]{64}$/)
     expect((insert!.body as { contact_hash?: string }).contact_hash).toMatch(/^[a-f0-9]{64}$/)
     expect(JSON.stringify(insert!.body)).not.toContain('service-secret')
-    expect(backend.calls.filter((call) => call.method === 'GET')).toHaveLength(2)
+    expect(backend.calls.filter((call) => call.method === 'GET')).toHaveLength(3)
+  })
+
+  it('treats an already-registered contact as an idempotent success without inserting again', async () => {
+    const backend = mockBackend({ alreadyRegistered: true })
+    const response = await handleEarlyAccessRequest(request(), env(), backend.fetcher)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true, alreadyRegistered: true })
+    expect(backend.calls.some((call) => call.method === 'POST')).toBe(false)
+    // Only the permanent duplicate lookup is needed.
+    expect(backend.calls).toHaveLength(1)
+  })
+
+  it('treats a concurrent unique-constraint conflict as already registered', async () => {
+    const conflictFetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if ((init?.method ?? 'GET') === 'GET') return Response.json([])
+      if (url.includes('/rest/v1/early_access_requests')) {
+        return Response.json({ code: '23505', message: 'duplicate key value violates unique constraint' }, { status: 409 })
+      }
+      return new Response('unexpected', { status: 500 })
+    }) as unknown as typeof fetch
+    const response = await handleEarlyAccessRequest(request(), env(), conflictFetcher)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true, alreadyRegistered: true })
+  })
+
+  it('reports a missing table or column as a setup problem, never as a vague retryable outage', async () => {
+    const missingTableFetcher = vi.fn(async () =>
+      Response.json({ code: '42P01', message: 'relation "public.early_access_requests" does not exist' }, { status: 404 }),
+    ) as unknown as typeof fetch
+    const missing = await handleEarlyAccessRequest(request(), env(), missingTableFetcher)
+    expect(missing.status).toBe(503)
+    expect(await missing.json()).toEqual({ error: 'setup_required' })
+
+    const missingColumnFetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'GET') return Response.json([])
+      return Response.json({ code: 'PGRST204', message: "Could not find the 'contact_hash' column" }, { status: 400 })
+    }) as unknown as typeof fetch
+    const missingColumn = await handleEarlyAccessRequest(request(), env(), missingColumnFetcher)
+    expect(missingColumn.status).toBe(503)
+    expect(await missingColumn.json()).toEqual({ error: 'setup_required' })
   })
 
   it('rejects invalid contacts and invalid request fields without inserting or faking success', async () => {

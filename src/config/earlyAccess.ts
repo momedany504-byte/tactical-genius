@@ -28,6 +28,8 @@ export type EarlyAccessErrorCode =
   | 'invalid_request'
   | 'rate_limited'
   | 'not_configured'
+  | 'setup_required'
+  | 'server_error'
   | 'unavailable'
 
 export function earlyAccessErrorMessage(code: string | null | undefined, language: 'en' | 'ar'): string {
@@ -47,6 +49,14 @@ export function earlyAccessErrorMessage(code: string | null | undefined, languag
     not_configured: {
       en: 'Early Access registration is not open yet. Please try again later.',
       ar: 'التسجيل في الدخول المبكر غير متاح بعد. يُرجى المحاولة لاحقاً.',
+    },
+    setup_required: {
+      en: 'Early Access registration is not fully set up yet. Please try again later or contact support.',
+      ar: 'التسجيل في الدخول المبكر غير مُهيَّأ بالكامل بعد. يُرجى المحاولة لاحقاً أو التواصل مع الدعم.',
+    },
+    server_error: {
+      en: 'Something went wrong on our side. Please try again in a moment.',
+      ar: 'حدث خطأ من جانبنا. يُرجى المحاولة بعد لحظات.',
     },
     unavailable: {
       en: 'Your spot could not be confirmed right now. Please try again in a moment.',

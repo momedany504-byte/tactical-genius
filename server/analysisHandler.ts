@@ -327,7 +327,11 @@ async function handleAnalysisRead(
     isAdmin = Boolean(check.identity.email) && adminPriorityEmails(env).has(check.identity.email)
     if (userId && !isAdmin) {
       const lookup = await readAccountEntitlement(env, userId, fetcher)
-      entitlement = deriveEntitlementSnapshot(lookup.row, { userId, isAdmin: false })
+      entitlement = deriveEntitlementSnapshot(lookup.row, {
+        userId,
+        isAdmin: false,
+        sessionId: check.identity.sessionId,
+      })
     }
   }
 
@@ -448,7 +452,11 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     isAdmin = Boolean(email) && adminPriorityEmails(env).has(email)
     if (userId && !isAdmin) {
       const lookup = await readAccountEntitlement(env, userId, fetcher)
-      entitlement = deriveEntitlementSnapshot(lookup.row, { userId, isAdmin: false })
+      entitlement = deriveEntitlementSnapshot(lookup.row, {
+        userId,
+        isAdmin: false,
+        sessionId: check.identity.sessionId,
+      })
     }
   }
 

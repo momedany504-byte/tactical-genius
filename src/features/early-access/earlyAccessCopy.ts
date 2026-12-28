@@ -9,6 +9,7 @@ export interface EarlyAccessCopy {
   placeholder: string
   primaryCta: string
   success: string
+  alreadyRegistered: string
   refundLink: string
   planLegend: string
   contactHint: string
@@ -38,6 +39,7 @@ export function earlyAccessCopy(language: 'en' | 'ar'): EarlyAccessCopy {
       placeholder: 'إيميلك أو رقم واتساب (مثال: +971...)',
       primaryCta: 'احجز مكانك في Early Access',
       success: 'تم تأكيد تسجيلك في الدخول المبكر. المميزات الاحترافية في مرحلة التجهيز النهائية، وبمجرد فتحها هيوصلك رابط التفعيل مباشرة بسعر الأعضاء الأوائل.',
+      alreadyRegistered: 'أنت مسجّل بالفعل في الدخول المبكر — مكانك محفوظ. لا حاجة لإعادة التسجيل.',
       refundLink: 'سياسة الاسترجاع',
       planLegend: 'اختر الباقة',
       contactHint: `${pack.analyses} تحليل عميق في باقة الرصيد، و${pro.analyses} تحليل شهرياً في Pro. لا يتم تحصيل أي مبلغ الآن.`,
@@ -59,6 +61,7 @@ export function earlyAccessCopy(language: 'en' | 'ar'): EarlyAccessCopy {
     placeholder: 'Email or WhatsApp (e.g. +44... / +971...)',
     primaryCta: 'Join Early Access',
     success: "Your early access spot is confirmed. Pro features are in final preparation, and you'll receive your activation link directly at founding pricing as soon as access opens.",
+    alreadyRegistered: "You're already registered for Early Access — your spot is saved. No need to sign up again.",
     refundLink: 'Refund Policy',
     planLegend: 'Choose a plan',
     contactHint: `${pack.analyses} deep analyses in the Pay-As-You-Go pack or ${pro.analyses} analyses a month with Pro. No payment is collected today.`,

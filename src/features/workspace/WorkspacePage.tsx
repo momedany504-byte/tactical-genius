@@ -53,6 +53,8 @@ import {
 } from '@/services/persistence/legacy'
 import { useCapabilities } from '@/services/auth/capabilities'
 import { CLOUD_SYNC_MODE } from '@/config/features'
+import { isGiftOwnerEmail } from '@/config/admin'
+import { AdminGiftPanel } from '@/features/account/AdminGiftPanel'
 
 export function WorkspacePage() {
   useDocumentTitle('Account & workspace')
@@ -88,6 +90,7 @@ export function WorkspacePage() {
   const signedIn = Boolean(configured && session)
   const capabilities = useCapabilities()
   const adminOnlyMode = CLOUD_SYNC_MODE === 'admin_only'
+  const restrictedLocalAccount = adminOnlyMode && !capabilities.isAdmin && capabilities.pro !== true
   const adminSync = !adminOnlyMode || capabilities.isAdmin
   const allowSignUp = CLOUD_SYNC_MODE !== 'admin_only' && capabilities.isAdmin
   const [recoveryMode, setRecoveryMode] = useState(false)
@@ -224,7 +227,7 @@ export function WorkspacePage() {
   })
   // While Cross-device Sync is admin-only, everyone else gets a calm account
   // view with no workspace lists, sync controls, errors or background pushes.
-  if (adminOnlyMode && !capabilities.isAdmin) {
+  if (restrictedLocalAccount) {
     if (session && capabilities.status !== 'verified') {
       return (
         <div className="mx-auto w-full max-w-[760px] px-5 py-10 sm:px-8">
@@ -363,6 +366,10 @@ export function WorkspacePage() {
           )}
           {message ? <p role="status" aria-live="polite" className="mt-3 rounded-lg border border-line bg-canvas/50 p-3 text-[11px] leading-5 text-ink-muted">{t(message)}</p> : null}
         </Card>
+
+        {signedIn && capabilities.isAdmin && isGiftOwnerEmail(session?.user.email) ? (
+          <AdminGiftPanel accessToken={session?.access_token ?? ''} />
+        ) : null}
 
         {recoveryMode && session ? (
           <Card className="p-5 sm:p-6" data-password-recovery="">

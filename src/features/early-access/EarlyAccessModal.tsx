@@ -22,10 +22,11 @@ import { isCheckoutConfigured } from '@/config/billing'
 interface SubmitState {
   busy: boolean
   success: boolean
+  alreadyRegistered: boolean
   error: string
 }
 
-const IDLE: SubmitState = { busy: false, success: false, error: '' }
+const IDLE: SubmitState = { busy: false, success: false, alreadyRegistered: false, error: '' }
 
 export function EarlyAccessModal() {
   const open = useEarlyAccessStore((state) => state.open)
@@ -52,10 +53,10 @@ function EarlyAccessModalInner() {
   const submit = async () => {
     if (state.busy || !reason) return
     if (!isValidEarlyAccessContact(contact)) {
-      setState({ busy: false, success: false, error: earlyAccessErrorMessage('invalid_contact', language) })
+      setState({ busy: false, success: false, alreadyRegistered: false, error: earlyAccessErrorMessage('invalid_contact', language) })
       return
     }
-    setState({ busy: true, success: false, error: '' })
+    setState({ busy: true, success: false, alreadyRegistered: false, error: '' })
     try {
       const response = await fetch('/api/early-access', {
         method: 'POST',
@@ -72,16 +73,16 @@ function EarlyAccessModalInner() {
           createdAt: new Date().toISOString(),
         }),
       })
-      let body: { ok?: unknown; error?: unknown } | null = null
-      try { body = await response.json() as { ok?: unknown; error?: unknown } } catch { body = null }
+      let body: { ok?: unknown; error?: unknown; alreadyRegistered?: unknown } | null = null
+      try { body = await response.json() as { ok?: unknown; error?: unknown; alreadyRegistered?: unknown } } catch { body = null }
       if (response.ok && body?.ok === true) {
-        setState({ busy: false, success: true, error: '' })
+        setState({ busy: false, success: true, alreadyRegistered: body.alreadyRegistered === true, error: '' })
         return
       }
       const code = typeof body?.error === 'string' ? body.error : 'unavailable'
-      setState({ busy: false, success: false, error: earlyAccessErrorMessage(code, language) })
+      setState({ busy: false, success: false, alreadyRegistered: false, error: earlyAccessErrorMessage(code, language) })
     } catch {
-      setState({ busy: false, success: false, error: earlyAccessErrorMessage('unavailable', language) })
+      setState({ busy: false, success: false, alreadyRegistered: false, error: earlyAccessErrorMessage('unavailable', language) })
     }
   }
 
@@ -100,7 +101,7 @@ function EarlyAccessModalInner() {
               <CheckCircle2 className="size-4 shrink-0 text-turf-300" aria-hidden="true" />
               <span>{language === 'ar' ? 'تم تأكيد تسجيلك' : 'Early access confirmed'}</span>
             </p>
-            <p className="mt-2 text-[12.5px] leading-6 text-ink-muted">{copy.success}</p>
+            <p className="mt-2 text-[12.5px] leading-6 text-ink-muted">{state.alreadyRegistered ? copy.alreadyRegistered : copy.success}</p>
           </div>
         ) : (
           <div className="grid gap-4">

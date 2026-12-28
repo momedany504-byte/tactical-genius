@@ -26,6 +26,13 @@ export interface AccountEntitlementRow {
   current_period_start?: string | null
   current_period_end?: string | null
   updated_at?: string | null
+  /** 'paddle' (paid) or 'gift' (one-time comp). Absent on pre-gift schemas. */
+  source?: string | null
+  /** Gift grant expiry. null = lifetime; undefined = column not available. */
+  expires_at?: string | null
+  gift_invite_id?: string | null
+  single_session?: boolean
+  active_session_id?: string | null
 }
 
 export interface EntitlementSnapshot extends EntitlementContext {
@@ -42,6 +49,8 @@ export interface EntitlementSnapshot extends EntitlementContext {
   currentPeriodEnd: string | null
   cloudSyncAllowed: boolean
   shareLinksAllowed: boolean
+  /** True only when an active gift is being withheld from an older session. */
+  giftSessionSuperseded: boolean
 }
 
 export interface EntitlementLookup {
@@ -77,6 +86,11 @@ export function accountEntitlementRow(value: unknown): AccountEntitlementRow | n
     current_period_start: nonEmpty(value.current_period_start),
     current_period_end: nonEmpty(value.current_period_end),
     updated_at: nonEmpty(value.updated_at),
+    source: nonEmpty(value.source),
+    expires_at: nonEmpty(value.expires_at),
+    gift_invite_id: nonEmpty(value.gift_invite_id),
+    single_session: value.single_session === true,
+    active_session_id: nonEmpty(value.active_session_id),
   }
 }
 
@@ -96,14 +110,43 @@ export function isProPeriodActive(row: Pick<AccountEntitlementRow, 'plan' | 'sub
   return status === 'active' || status === 'trialing'
 }
 
+/**
+ * A gift grant is active while `expires_at` is in the future. A NULL expiry
+ * on a row linked to a gift invite means lifetime access. Rows without a
+ * gift invite never qualify, so migrated Paddle rows (whose new expires_at
+ * column defaults to NULL) are unaffected.
+ */
+export function isGiftGrantActive(
+  row: Pick<AccountEntitlementRow, 'plan' | 'gift_invite_id' | 'expires_at'> | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (!row || row.plan !== 'pro' || !row.gift_invite_id) return false
+  if (row.expires_at === undefined) return false
+  if (row.expires_at === null) return true
+  const end = Date.parse(row.expires_at)
+  return Number.isFinite(end) && end > now
+}
+
+/** True when single-session is enabled and this token is not the registered one. */
+export function isGiftSessionSuperseded(
+  row: Pick<AccountEntitlementRow, 'single_session' | 'active_session_id' | 'gift_invite_id'> | null | undefined,
+  sessionId: string | null | undefined,
+): boolean {
+  if (!row?.single_session || !row.active_session_id || !row.gift_invite_id) return false
+  return row.active_session_id !== (sessionId ?? '')
+}
+
 /** Resolves the effective entitlement from the server row + verified admin flag. */
 export function deriveEntitlementSnapshot(
   rowInput: AccountEntitlementRow | null | undefined,
-  options: { userId?: string | null; isAdmin?: boolean; now?: number } = {},
+  options: { userId?: string | null; isAdmin?: boolean; now?: number; sessionId?: string | null } = {},
 ): EntitlementSnapshot {
   const row = rowInput ?? null
   const isAdmin = options.isAdmin === true
-  const pro = isAdmin || isProPeriodActive(row, options.now)
+  const giftGrantActive = isGiftGrantActive(row, options.now)
+  const giftSessionSuperseded = giftGrantActive && isGiftSessionSuperseded(row, options.sessionId)
+  const gift = giftGrantActive && !giftSessionSuperseded
+  const pro = isAdmin || gift || isProPeriodActive(row, options.now)
   const packCredits = finiteInteger(row?.pack_credits)
   const plan: ServerPlan = pro ? 'pro' : packCredits > 0 ? 'pack' : 'free'
   const monthlyLimit = pro
@@ -123,9 +166,12 @@ export function deriveEntitlementSnapshot(
     monthlyRemaining,
     analysesRemaining,
     subscriptionStatus: row?.subscription_status ?? null,
-    currentPeriodEnd: row?.current_period_end ?? null,
+    currentPeriodEnd: row?.source === 'gift' || row?.subscription_status === 'gift'
+      ? row?.expires_at ?? null
+      : row?.current_period_end ?? row?.expires_at ?? null,
     cloudSyncAllowed: isAdmin || pro,
     shareLinksAllowed: isAdmin || pro,
+    giftSessionSuperseded,
   }
 }
 
@@ -146,12 +192,26 @@ export async function readAccountEntitlement(
   const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   if (!baseUrl || !serviceKey || !userId.trim()) return { ok: false, row: null }
+  const legacySelect = 'user_id,email,plan,pack_credits,monthly_analysis_limit,monthly_analysis_used,subscription_status,subscription_id,customer_id,current_period_start,current_period_end,updated_at'
+  const giftSelect = `${legacySelect},source,expires_at,gift_invite_id,single_session,active_session_id`
+  const read = async (select: string): Promise<Response | null> => {
+    try {
+      return await fetcher(
+        `${baseUrl}/rest/v1/account_entitlements?select=${select}&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
+        { headers: serviceHeaders(serviceKey), cache: 'no-store' },
+      )
+    } catch {
+      return null
+    }
+  }
   try {
-    const response = await fetcher(
-      `${baseUrl}/rest/v1/account_entitlements?select=user_id,email,plan,pack_credits,monthly_analysis_limit,monthly_analysis_used,subscription_status,subscription_id,customer_id,current_period_start,current_period_end,updated_at&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
-      { headers: serviceHeaders(serviceKey), cache: 'no-store' },
-    )
-    if (!response.ok) return { ok: false, row: null }
+    let response = await read(giftSelect)
+    if (response && !response.ok && response.status === 400) {
+      // The gift migration has not been applied yet: keep paid entitlements
+      // working with the pre-gift column set instead of failing closed.
+      response = await read(legacySelect)
+    }
+    if (!response?.ok) return { ok: false, row: null }
     const body: unknown = await response.json()
     if (!Array.isArray(body)) return { ok: false, row: null }
     return { ok: true, row: accountEntitlementRow(body[0]) }
@@ -171,6 +231,7 @@ export function capabilityResponse(snapshot: EntitlementSnapshot): Record<string
     currentPeriodEnd: snapshot.currentPeriodEnd,
     cloudSyncAllowed: snapshot.cloudSyncAllowed,
     shareLinksAllowed: snapshot.shareLinksAllowed,
+    ...(snapshot.giftSessionSuperseded ? { giftSessionSuperseded: true } : {}),
     analyses: {
       source: snapshot.isAdmin ? 'admin' : snapshot.pro ? 'pro' : snapshot.packCredits > 0 ? 'pack' : 'free',
       limit: snapshot.isAdmin ? null : snapshot.pro ? snapshot.monthlyLimit : snapshot.packCredits > 0 ? null : null,

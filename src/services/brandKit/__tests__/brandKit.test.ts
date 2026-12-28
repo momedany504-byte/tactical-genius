@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyBrandKit, isBrandLogoDataUrl, isValidBrandKit } from '@/domain'
+import { brandKitLogoSource, emptyBrandKit, isBrandLogoDataUrl, isBrandLogoUrl, isValidBrandKit } from '@/domain'
 import { brandLogoTargetSize, validateBrandLogoFile } from '../logo'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII='
@@ -43,5 +43,24 @@ describe('Club Brand Kit logo safety', () => {
     expect(isValidBrandKit({ ...kit, coachName: undefined })).toBe(true)
     expect(isValidBrandKit({ ...kit, coachName: 4 })).toBe(false)
     expect(isValidBrandKit({ ...kit, updatedAt: 'not-a-date' })).toBe(false)
+  })
+
+  it('accepts an absolute uploaded logo URL as the cloud-safe alternative to inline Base64', () => {
+    const cloudUrl = 'https://media.example.test/brand-kit-logo/user-1/logo.png'
+    expect(isBrandLogoUrl(cloudUrl)).toBe(true)
+    expect(isBrandLogoUrl('javascript:alert(1)')).toBe(false)
+    expect(isBrandLogoUrl('data:image/png;base64,AAAA')).toBe(false)
+    expect(isBrandLogoUrl('https://user:pass@media.example.test/logo.png')).toBe(false)
+    expect(isBrandLogoUrl('https://media.example.test/logo with spaces.png')).toBe(false)
+    expect(isBrandLogoUrl(`https://media.example.test/${'a'.repeat(2100)}`)).toBe(false)
+
+    const kit = { ...emptyBrandKit('2026-12-27T00:00:00.000Z'), teamName: 'Club' }
+    expect(isValidBrandKit({ ...kit, logoUrl: cloudUrl, logoDataUrl: null })).toBe(true)
+    expect(isValidBrandKit({ ...kit, logoUrl: 'https://media.example.test/logo.png', logoDataUrl: PNG })).toBe(true)
+    expect(isValidBrandKit({ ...kit, logoUrl: 'javascript:alert(1)' })).toBe(false)
+    // The cloud URL wins over any legacy inline value when both exist.
+    expect(brandKitLogoSource({ ...kit, logoUrl: cloudUrl, logoDataUrl: PNG })).toBe(cloudUrl)
+    expect(brandKitLogoSource({ ...kit, logoUrl: null, logoDataUrl: PNG })).toBe(PNG)
+    expect(brandKitLogoSource({ ...kit, logoUrl: null, logoDataUrl: null })).toBeNull()
   })
 })

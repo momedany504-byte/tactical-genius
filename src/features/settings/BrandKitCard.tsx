@@ -6,12 +6,13 @@ import { ImageCropperModal } from '@/components/media/ImageCropperModal'
 import { ProBadge } from '@/components/ui/ProBadge'
 import { TextField } from '@/components/ui/TextField'
 import { canUseProFeature } from '@/config/entitlements'
-import { emptyBrandKit, isValidBrandKit } from '@/domain'
+import { brandKitLogoSource, emptyBrandKit, isValidBrandKit } from '@/domain'
 import type { ClubBrandKit } from '@/domain'
 import { nowIso } from '@/lib/id'
 import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 import { downscaleBrandLogoFile, validateBrandLogoFile } from '@/services/brandKit/logo'
 import type { BrandLogoError } from '@/services/brandKit/logo'
+import { uploadImageDataUrl } from '@/services/storage/r2'
 import { useLanguage } from '@/services/localization'
 import { useCapabilities } from '@/services/auth/capabilities'
 import { saveBrandKit, useProjectStore } from '@/store/projectStore'
@@ -41,6 +42,7 @@ export function BrandKitCard() {
 
 function BrandKitPreview({ kit }: { kit: ClubBrandKit | null }) {
   const { t } = useLanguage()
+  const logoSource = brandKitLogoSource(kit)
   return (
     <Card className="overflow-hidden p-0" data-brand-kit-preview="">
       <button
@@ -58,7 +60,7 @@ function BrandKitPreview({ kit }: { kit: ClubBrandKit | null }) {
         </div>
         <div className="mt-4 flex items-center gap-3 rounded-xl border border-line bg-canvas/40 p-3">
           <span className="size-11 shrink-0 overflow-hidden rounded-full border border-line-strong" style={{ background: kit?.primaryColor ?? '#2FBF7A' }}>
-            {kit?.logoDataUrl ? <img src={kit.logoDataUrl} alt="" className="size-full object-cover" /> : null}
+            {logoSource ? <img src={logoSource} alt="" className="size-full object-cover" /> : null}
           </span>
           <span>
             <span className="block text-[12.5px] font-semibold text-ink">{kit?.teamName || t('Your club identity')}</span>
@@ -88,6 +90,7 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
   const [error, setError] = useState('')
   const logoInput = useRef<HTMLInputElement>(null)
   const update = (patch: Partial<ClubBrandKit>) => setDraft((current) => ({ ...current, ...patch }))
+  const logoSource = brandKitLogoSource(draft)
 
   const uploadLogo = async (file: File | null | undefined) => {
     if (!file || logoBusy) return
@@ -99,7 +102,11 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
     setLogoBusy(true)
     try {
       const dataUrl = await downscaleBrandLogoFile(file)
-      update({ logoDataUrl: dataUrl })
+      // Signed-in users with R2 configured get a public URL; the cloud database
+      // then stores only that URL. Everyone else keeps the existing inline fallback.
+      const uploaded = await uploadImageDataUrl(dataUrl, 'brand-kit-logo')
+      if (uploaded.ok) update({ logoUrl: uploaded.url, logoDataUrl: null })
+      else update({ logoDataUrl: dataUrl, logoUrl: null })
     } catch (reason) {
       const code = reason instanceof Error ? reason.message : 'decode-failed'
       setLogoError((Object.hasOwn(LOGO_ERROR_KEYS, code) ? code : 'decode-failed') as BrandLogoError)
@@ -166,15 +173,15 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
         <p className="text-[11px] font-semibold text-ink-muted">{t('Team Logo')}</p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <span className="grid size-16 place-items-center overflow-hidden rounded-xl border border-line bg-surface/70">
-            {draft.logoDataUrl ? <img src={draft.logoDataUrl} alt={t('Team Logo preview')} className="size-full object-cover" /> : <ImagePlus className="size-5 text-ink-subtle" aria-hidden="true" />}
+            {logoSource ? <img src={logoSource} alt={t('Team Logo preview')} className="size-full object-cover" /> : <ImagePlus className="size-5 text-ink-subtle" aria-hidden="true" />}
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" type="button" onClick={() => logoInput.current?.click()} disabled={logoBusy} data-brand-logo-upload="">
                 {logoBusy ? t('Preparing logo…') : t('Upload Team Logo')}
               </Button>
-              {draft.logoDataUrl ? (
-                <Button size="sm" variant="ghost" type="button" onClick={() => update({ logoDataUrl: null })} data-brand-logo-remove="">
+              {logoSource ? (
+                <Button size="sm" variant="ghost" type="button" onClick={() => update({ logoDataUrl: null, logoUrl: null })} data-brand-logo-remove="">
                   <Trash2 className="size-3.5" aria-hidden="true" />{t('Remove')}
                 </Button>
               ) : null}

@@ -14,8 +14,14 @@ export interface ClubBrandKit {
   primaryColor: string
   secondaryColor: string
   coachName?: string
-  /** Always a Canvas-downscaled PNG Data URL — raw SVG is never stored. */
+  /**
+   * Legacy/local fallback: a Canvas-downscaled PNG Data URL. When the account
+   * is signed in and R2 is configured the uploaded logo is stored as `logoUrl`
+   * instead so Supabase rows never carry Base64 image data.
+   */
   logoDataUrl?: string | null
+  /** Public URL returned by the server-side R2 upload endpoint. */
+  logoUrl?: string | null
   updatedAt: ISODateString
 }
 
@@ -31,6 +37,25 @@ export function isBrandLogoDataUrl(value: unknown): value is string {
   return typeof value === 'string' && value.length <= MAX_BRAND_LOGO_DATA_URL && PNG_DATA_URL.test(value)
 }
 
+/** Only absolute http(s) URLs are accepted for a cloud-hosted logo. */
+export function isBrandLogoUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 2048 || !/^https?:\/\//i.test(value) || /\s/.test(value)) return false
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
+  } catch {
+    return false
+  }
+}
+
+/** The single precedence rule used by previews, exports and PDFs. */
+export function brandKitLogoSource(kit: ClubBrandKit | null | undefined): string | null {
+  if (!kit) return null
+  if (isBrandLogoUrl(kit.logoUrl)) return kit.logoUrl
+  if (isBrandLogoDataUrl(kit.logoDataUrl)) return kit.logoDataUrl
+  return null
+}
+
 /** Runtime boundary for the Settings form and project import. */
 export function isValidBrandKit(value: unknown): value is ClubBrandKit {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
@@ -39,10 +64,11 @@ export function isValidBrandKit(value: unknown): value is ClubBrandKit {
   if (!isBrandHexColor(kit.primaryColor) || !isBrandHexColor(kit.secondaryColor)) return false
   if (kit.coachName !== undefined && (typeof kit.coachName !== 'string' || kit.coachName.length > BRAND_KIT_COACH_MAX)) return false
   if (kit.logoDataUrl !== undefined && kit.logoDataUrl !== null && !isBrandLogoDataUrl(kit.logoDataUrl)) return false
+  if (kit.logoUrl !== undefined && kit.logoUrl !== null && !isBrandLogoUrl(kit.logoUrl)) return false
   if (typeof kit.updatedAt !== 'string' || !Number.isFinite(Date.parse(kit.updatedAt))) return false
   return true
 }
 
 export function emptyBrandKit(now: ISODateString = new Date().toISOString()): ClubBrandKit {
-  return { teamName: '', primaryColor: '#2FBF7A', secondaryColor: '#0B1F16', coachName: '', logoDataUrl: null, updatedAt: now }
+  return { teamName: '', primaryColor: '#2FBF7A', secondaryColor: '#0B1F16', coachName: '', logoDataUrl: null, logoUrl: null, updatedAt: now }
 }

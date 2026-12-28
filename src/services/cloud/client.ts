@@ -3,6 +3,7 @@ import { validateProject } from '@/services/persistence/validation'
 import { validateBundle } from './bundle'
 import { getCloudConfig } from './config'
 import { readCloudSession, writeCloudSession, type CloudSession } from './session'
+import { registerGiftSession } from '@/services/gift/client'
 
 export type { CloudSession }
 export { readCloudSession, subscribeCloudSession, CLOUD_SESSION_STORAGE_KEY } from './session'
@@ -71,7 +72,13 @@ export async function signIn(email: string, password: string): Promise<CloudSess
   if (!config) throw new CloudClientError('Cloud sync is not configured. Local mode is active.', 'not-configured')
   const value = await request('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) }) as CloudSession
   if (!value?.access_token || !value.user?.id) throw new CloudClientError('The cloud sign-in response was invalid.', 'server')
-  writeCloudSession(value); return value
+  // Optional anti-sharing hook: a new sign-in becomes the single active
+  // session for gifted Pro accounts. Ordinary accounts are a server-side no-op.
+  // Wait for it so the very first capability check on the new device is not
+  // mistaken for a stale session and signed out again.
+  await registerGiftSession(value.access_token)
+  writeCloudSession(value)
+  return value
 }
 
 export async function signUp(email: string, password: string, emailRedirectTo?: string): Promise<CloudSession | null> {
@@ -83,7 +90,12 @@ export async function signUp(email: string, password: string, emailRedirectTo?: 
       ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
     }),
   }) as Partial<CloudSession>
-  if (value.access_token && value.user?.id) { const session = value as CloudSession; writeCloudSession(session); return session }
+  if (value.access_token && value.user?.id) {
+    const session = value as CloudSession
+    await registerGiftSession(session.access_token)
+    writeCloudSession(session)
+    return session
+  }
   return null
 }
 
@@ -240,6 +252,7 @@ export async function completeInvitationSignIn(): Promise<boolean> {
   if (typeof user.id !== 'string' || typeof user.email !== 'string') throw new CloudClientError('The invitation sign-in response was invalid.', 'server')
   if (readCloudSession()?.user.id !== initialUserId && readCloudSession()?.user.id !== user.id) throw new CloudClientError('The signed-in account changed during email verification. Open the invitation again.', 'conflict')
   const expiresIn = Number(params.get('expires_in'))
+  await registerGiftSession(accessToken)
   writeCloudSession({ access_token: accessToken, refresh_token: refreshToken, ...(Number.isFinite(expiresIn) ? { expires_at: Math.floor(Date.now() / 1000) + expiresIn } : {}), user: { id: user.id, email: user.email } })
   window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
   return true

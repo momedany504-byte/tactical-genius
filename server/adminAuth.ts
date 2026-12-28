@@ -11,6 +11,8 @@ export interface AdminAuthEnvironment {
 export interface VerifiedIdentity {
   userId: string
   email: string
+  /** Supabase Auth `session_id` claim of the verified access token, when present. */
+  sessionId: string | null
 }
 
 export type IdentityCheck =
@@ -19,6 +21,24 @@ export type IdentityCheck =
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+/** Reads the Supabase `session_id` claim from an already-verified access token. */
+export function sessionIdFromAccessToken(authorization: string | null): string | null {
+  if (!authorization) return null
+  const match = /^Bearer\s+(\S+)$/i.exec(authorization.trim())
+  const token = match?.[1]
+  if (!token) return null
+  const parts = token.split('.')
+  if (parts.length !== 3 || !parts[1]) return null
+  try {
+    const payload: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+    return isRecord(payload) && typeof payload.session_id === 'string' && payload.session_id.trim()
+      ? payload.session_id.trim()
+      : null
+  } catch {
+    return null
+  }
+}
 
 /** Verified product owner fallback so the owner keeps admin + Pro sync without an env var. */
 export const OWNER_ADMIN_EMAIL = 'momedany504@gmail.com'
@@ -64,7 +84,10 @@ export async function verifyBearerIdentity(
     return { ok: false, reason: 'unauthorized' }
   }
   const email = typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : ''
-  return { ok: true, identity: { userId: identity.id.trim(), email } }
+  return {
+    ok: true,
+    identity: { userId: identity.id.trim(), email, sessionId: sessionIdFromAccessToken(authorization) },
+  }
 }
 
 /** Server-verified admin status for a bearer token. Always fails closed. */

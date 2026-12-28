@@ -98,7 +98,10 @@ async function createShare(request: Request, env: ShareEnvironment, fetcher: typ
   let allowed = isAdmin
   if (!allowed) {
     const lookup = await readAccountEntitlement(env, identity.identity.userId, fetcher)
-    allowed = deriveEntitlementSnapshot(lookup.row, { userId: identity.identity.userId }).shareLinksAllowed
+    allowed = deriveEntitlementSnapshot(lookup.row, {
+      userId: identity.identity.userId,
+      sessionId: identity.identity.sessionId,
+    }).shareLinksAllowed
   }
   if (!allowed) return json({ error: 'pro_required' }, 403)
 

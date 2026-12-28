@@ -4,7 +4,7 @@ import workspacePage from '../WorkspacePage.tsx?raw'
 describe('local-first Account & workspace UI', () => {
   it('gates Cloud Sync behind the server-verified admin capability and keeps guests on a calm account view', () => {
     expect(workspacePage).toContain('useCapabilities')
-    expect(workspacePage).toContain('adminOnlyMode && !capabilities.isAdmin')
+    expect(workspacePage).toContain('adminOnlyMode && !capabilities.isAdmin && capabilities.pro !== true')
     expect(workspacePage).toContain('data-account-local-first')
     expect(workspacePage).toContain('data-account-checking')
     expect(workspacePage).toContain("t('Projects stay saved on this device while cross-device sync is coming soon.')")
