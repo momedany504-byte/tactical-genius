@@ -34,6 +34,9 @@ const COPY = {
     notes: 'Coaching notes',
     noNotes: 'No coaching notes were added to this link.',
     notFound: 'This share link is invalid or has expired.',
+    expired: 'This share link has expired.',
+    configError: 'Share links are not configured on the server yet. Please contact support.',
+    dbError: 'The shared board could not be loaded right now. Please try again in a moment.',
     error: 'The shared board is unavailable right now.',
     retry: 'Try again',
     back: 'Back to Tactical Genius',
@@ -53,6 +56,9 @@ const COPY = {
     notes: 'الملاحظات التدريبية',
     noNotes: 'لم تُضف ملاحظات تدريبية إلى هذا الرابط.',
     notFound: 'رابط المشاركة هذا غير صالح أو انتهت صلاحيته.',
+    expired: 'انتهت صلاحية رابط المشاركة هذا.',
+    configError: 'لم تتم تهيئة روابط المشاركة على الخادم بعد. يُرجى التواصل مع الدعم.',
+    dbError: 'تعذّر تحميل اللوحة المشتركة الآن. يُرجى المحاولة مرة أخرى بعد قليل.',
     error: 'اللوحة المشتركة غير متاحة الآن.',
     retry: 'إعادة المحاولة',
     back: 'العودة إلى Tactical Genius',
@@ -88,12 +94,20 @@ export function SharedBoardPage() {
       (error: unknown) => {
         if (controller.signal.aborted) return
         if (error instanceof DOMException && error.name === 'AbortError') return
-        const notFound = error instanceof ShareLinkError && error.code === 'not_found'
-        setState({
-          status: 'error',
-          message: notFound ? COPY[language].notFound : error instanceof Error ? error.message : COPY[language].error,
-          notFound,
-        })
+        // Map each server error code to its own message so a config/database
+        // failure is never swallowed into the generic "invalid or expired".
+        let notFound = false
+        let message: string = COPY[language].error
+        if (error instanceof ShareLinkError) {
+          if (error.code === 'not_found') { notFound = true; message = COPY[language].notFound }
+          else if (error.code === 'expired') message = COPY[language].expired
+          else if (error.code === 'missing_config') message = COPY[language].configError
+          else if (error.code === 'db_error') message = COPY[language].dbError
+          else message = error.message || COPY[language].error
+        } else if (error instanceof Error && error.message) {
+          message = error.message
+        }
+        setState({ status: 'error', message, notFound })
       },
     )
     return () => controller.abort()

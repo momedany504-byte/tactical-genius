@@ -73,7 +73,7 @@ import { selectActiveWorkspace, useStudioStore } from '@/store'
 import { useProjectStore } from '@/store/projectStore'
 import { useCapabilities } from '@/services/auth/capabilities'
 import { canUseProFeature } from '@/config/entitlements'
-import { createShareLink, ShareLinkError } from '@/services/share/shareLinks'
+import { createShareLink } from '@/services/share/shareLinks'
 import { buildSharedBoardPayload } from '@/services/share/sharePayload'
 
 export interface MatchDayPackDialogProps {
@@ -132,7 +132,6 @@ function MatchDayPackPanel({
   const brandKit = useProjectStore((state) => state.brandKit)
   const entitlement = useCapabilities()
   const proOutputAccess = canUseProFeature('brand_kit', entitlement)
-  const shareLinkAccess = canUseProFeature('share_link', entitlement)
   const [now] = useState(() => new Date())
   const copy = packCopy(language)
   const [tab, setTab] = useState<PackTab>('report')
@@ -284,7 +283,6 @@ function MatchDayPackPanel({
               sessionName={sessionName}
               brandKit={brandKit}
               isPro={proOutputAccess}
-              shareLinkAccess={shareLinkAccess}
             />
           ) : null}
           {tab === 'brief' ? (
@@ -317,7 +315,6 @@ function PlayerRolesTab({
   sessionName,
   brandKit,
   isPro,
-  shareLinkAccess,
 }: {
   language: PackLanguage
   copy: PackCopy
@@ -326,7 +323,6 @@ function PlayerRolesTab({
   sessionName: string
   brandKit: ClubBrandKit | null
   isPro: boolean
-  shareLinkAccess: boolean
 }) {
   const [shareUrl, setShareUrl] = useState<string | null>(null)
   const [linking, setLinking] = useState(false)
@@ -359,12 +355,8 @@ function PlayerRolesTab({
       const result = await createShareLink(payload)
       setShareUrl(result.url)
       setMessage(copy.playerRolesLinkReady)
-    } catch (caught) {
-      if (caught instanceof ShareLinkError && caught.code === 'pro_required') {
-        setError(shareLinkAccess ? copy.playerRolesLinkError : copy.playerRoleCardsFooter)
-      } else {
-        setError(copy.playerRolesLinkError)
-      }
+    } catch {
+      setError(copy.playerRolesLinkError)
     } finally {
       setLinking(false)
     }

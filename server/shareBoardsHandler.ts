@@ -1,15 +1,15 @@
 /**
  * Server-verified Share Link API.
  *
- * POST `/api/share-boards` requires a valid Supabase session AND a server-read
- * active Pro entitlement (or priority admin). The service-role key writes the
- * validated, already-public snapshot; Free/Pack accounts are rejected here
- * regardless of what the client UI shows. GET is the public read path for the
- * standalone `/share/:id` page and never exposes `created_by`.
+ * POST `/api/share-boards` requires a valid Supabase session; the platform is
+ * 100% free, so no Pro entitlement is checked any more. The service-role key
+ * writes the validated, already-public snapshot. GET is the public read path
+ * for the standalone `/share/:id` and `/brief/:shareId` pages and never exposes
+ * `created_by`. Distinct error codes: `missing_config`, `db_error`,
+ * `not_found`, `expired`.
  */
 import { randomBytes } from 'node:crypto'
-import { adminPriorityEmails, verifyBearerIdentity } from './adminAuth.js'
-import { deriveEntitlementSnapshot, readAccountEntitlement } from './accountEntitlements.js'
+import { verifyBearerIdentity } from './adminAuth.js'
 import { isValidSharedBoardPayload, MAX_SHARED_PAYLOAD_CHARS, validateSharedBoardPayload } from '../src/services/share/sharePayload.js'
 import type { SharedBoardPayload } from '../src/services/share/sharePayload.js'
 
@@ -104,23 +104,15 @@ function parseCreateBody(text: string): ResolvedCreate {
 async function createShare(request: Request, env: ShareEnvironment, fetcher: typeof fetch): Promise<Response> {
   const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
-  if (!baseUrl || !serviceKey) return json({ error: 'share_not_configured' }, 503)
+  if (!baseUrl || !serviceKey) return json({ error: 'missing_config' }, 503)
   const identity = await verifyBearerIdentity(request.headers.get('authorization'), env, fetcher)
   if (!identity.ok) {
     if (identity.reason === 'unavailable') return json({ error: 'authentication_unavailable' }, 502)
-    if (identity.reason === 'not_configured') return json({ error: 'share_not_configured' }, 503)
+    if (identity.reason === 'not_configured') return json({ error: 'missing_config' }, 503)
     return json({ error: 'unauthorized' }, 401)
   }
-  const isAdmin = Boolean(identity.identity.email) && adminPriorityEmails(env).has(identity.identity.email)
-  let allowed = isAdmin
-  if (!allowed) {
-    const lookup = await readAccountEntitlement(env, identity.identity.userId, fetcher)
-    allowed = deriveEntitlementSnapshot(lookup.row, {
-      userId: identity.identity.userId,
-      sessionId: identity.identity.sessionId,
-    }).shareLinksAllowed
-  }
-  if (!allowed) return json({ error: 'pro_required' }, 403)
+  // The platform is 100% free: any signed-in coach may create a share link.
+  // No Pro entitlement is required any more.
 
   const rawLength = Number(request.headers.get('content-length') ?? 0)
   if (rawLength > BODY_LIMIT) return json({ error: 'payload_too_large' }, 413)
@@ -140,8 +132,8 @@ async function createShare(request: Request, env: ShareEnvironment, fetcher: typ
       body: JSON.stringify({ id, payload: parsed.payload, created_by: identity.identity.userId, expires_at: expiresAt }),
       cache: 'no-store',
     })
-  } catch { return json({ error: 'share_unavailable' }, 502) }
-  if (!insertResponse.ok) return json({ error: 'share_unavailable' }, 502)
+  } catch { return json({ error: 'db_error' }, 502) }
+  if (!insertResponse.ok) return json({ error: 'db_error' }, 502)
   const origin = publicOrigin(request, env)
   return json({ id, url: `${origin}/share/${id}`, expiresAt }, 201)
 }
@@ -152,34 +144,30 @@ async function readShare(request: Request, env: ShareEnvironment, fetcher: typeo
   // GET uses the service role so RLS cannot hide a valid, unexpired public
   // share. The shared_board_select_public policy grants anon SELECT, but
   // relying on anon can surface false `not_found` when RLS is mis-scoped.
-  if (!baseUrl || !serviceKey) return json({ error: 'share_not_configured' }, 503)
+  if (!baseUrl || !serviceKey) return json({ error: 'missing_config' }, 503)
   const id = normalizeShareId(new URL(request.url).searchParams.get('id'))
-  if (!SHARE_ID.test(id)) return json({ error: 'invalid_share_id' }, 400)
+  if (!SHARE_ID.test(id)) return json({ error: 'not_found' }, 404)
   const endpoint = `${baseUrl}/rest/v1/shared_boards?select=id,payload,created_at,expires_at&id=eq.${encodeURIComponent(id)}&limit=1`
-  let lastUnavailable = false
+  let sawResponse = false
   for (const headers of readHeaderVariants(serviceKey)) {
     let response: Response
     try {
       response = await fetcher(endpoint, { headers, cache: 'no-store' })
     } catch {
-      lastUnavailable = true
       continue
     }
-    if (!response.ok) {
-      lastUnavailable = true
-      continue
-    }
+    if (!response.ok) continue
+    sawResponse = true
     let body: unknown
     try {
       body = await response.json()
     } catch {
-      lastUnavailable = true
       continue
     }
     const candidate = Array.isArray(body) ? body[0] : null
     if (isRecord(candidate)) {
       const expiresAt = typeof candidate.expires_at === 'string' ? Date.parse(candidate.expires_at) : Number.NaN
-      if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return json({ error: 'not_found' }, 404)
+      if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return json({ error: 'expired' }, 410)
       if (!isValidSharedBoardPayload(candidate.payload)) return json({ error: 'not_found' }, 404)
       return json({
         id: candidate.id,
@@ -191,7 +179,9 @@ async function readShare(request: Request, env: ShareEnvironment, fetcher: typeo
     // A successful empty array means the row does not exist.
     return json({ error: 'not_found' }, 404)
   }
-  return lastUnavailable ? json({ error: 'share_unavailable' }, 502) : json({ error: 'not_found' }, 404)
+  // Every header variant failed at the network/HTTP level: a real database or
+  // configuration error, never a silent "invalid link".
+  return sawResponse ? json({ error: 'db_error' }, 502) : json({ error: 'db_error' }, 502)
 }
 
 export async function handleShareBoardsRequest(

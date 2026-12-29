@@ -17,10 +17,8 @@ import { LegalPage } from '@/features/legal/LegalPage'
 import { LandingPage } from '@/features/landing/LandingPage'
 import { RootGate } from './RootGate'
 import { SettingsPage } from '@/features/settings/SettingsPage'
-import { PricingPageRoute } from '@/features/pricing/PricingPage'
 import { VideoTelestratorPage } from '@/features/telestrator/VideoTelestratorPage'
 import { SharedBoardPage } from '@/features/share/SharedBoardPage'
-import { ActivateAccountPage } from '@/features/account/ActivateAccountPage'
 import { MatchweekHubPage } from '@/features/matchweek/MatchweekHubPage'
 
 /**
@@ -40,8 +38,10 @@ export function AppRoutes() {
       <Route path="privacy" element={<LegalPage document="privacy" />} />
       <Route path="terms" element={<LegalPage document="terms" />} />
       <Route path="refund" element={<LegalPage document="refund" />} />
-      <Route path="pricing" element={<PricingPageRoute />} />
-      <Route path="activate-account" element={<ActivateAccountPage />} />
+      {/* The platform is free: the retired pricing page and email-gift activation flow
+          no longer exist. Old links redirect home instead of crashing. */}
+      <Route path="pricing" element={<Navigate to="/" replace />} />
+      <Route path="activate-account" element={<Navigate to="/" replace />} />
       <Route path="share/:id" element={<SharedBoardPage />} />
       <Route path="brief/:shareId" element={<SharedBoardPage />} />
       <Route path="welcome" element={<LandingPage />} />

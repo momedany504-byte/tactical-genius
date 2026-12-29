@@ -53,8 +53,6 @@ import {
 } from '@/services/persistence/legacy'
 import { useCapabilities } from '@/services/auth/capabilities'
 import { CLOUD_SYNC_MODE } from '@/config/features'
-import { isGiftOwnerEmail } from '@/config/admin'
-import { AdminGiftPanel } from '@/features/account/AdminGiftPanel'
 
 export function WorkspacePage() {
   useDocumentTitle('Account & workspace')
@@ -366,10 +364,6 @@ export function WorkspacePage() {
           )}
           {message ? <p role="status" aria-live="polite" className="mt-3 rounded-lg border border-line bg-canvas/50 p-3 text-[11px] leading-5 text-ink-muted">{t(message)}</p> : null}
         </Card>
-
-        {signedIn && capabilities.isAdmin && isGiftOwnerEmail(session?.user.email) ? (
-          <AdminGiftPanel accessToken={session?.access_token ?? ''} />
-        ) : null}
 
         {recoveryMode && session ? (
           <Card className="p-5 sm:p-6" data-password-recovery="">

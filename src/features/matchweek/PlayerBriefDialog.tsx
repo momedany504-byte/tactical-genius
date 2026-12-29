@@ -2,13 +2,9 @@ import { useEffect, useState } from 'react'
 import { ExternalLink, Link2, LoaderCircle, Share2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
-import { ProBadge } from '@/components/ui/ProBadge'
-import { useCapabilities, checkCapabilities, getCapabilitiesSnapshot } from '@/services/auth/capabilities'
-import { canUseProFeature } from '@/config/entitlements'
-import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 import { copyText } from '@/lib/clipboard'
 import { useLanguage } from '@/services/localization'
-import { createShareLink, ShareLinkError } from '@/services/share/shareLinks'
+import { createShareLink } from '@/services/share/shareLinks'
 import { buildPlayerBriefSharePayload } from '@/services/share/playerBriefShare'
 import { resolvePackBranding } from '@/services/matchDayPack/branding'
 import { createEmptyWorkspace } from '@/store/studioTeamSetup'
@@ -29,8 +25,6 @@ export function PlayerBriefDialog({ matchweek, onClose }: { matchweek: Matchweek
   const brandKit = useProjectStore((state) => state.brandKit)
   const sessions = useProjectStore((state) => state.sessions)
   const squads = useStudioStore((state) => state.squads)
-  const entitlement = useCapabilities()
-  const allowed = canUseProFeature('share_link', entitlement)
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -46,7 +40,7 @@ export function PlayerBriefDialog({ matchweek, onClose }: { matchweek: Matchweek
 
   if (!matchweek) return null
   const brief = matchweekToPlayerBrief(matchweek)
-  const branding = resolvePackBranding(brandKit, { pro: allowed })
+  const branding = resolvePackBranding(brandKit, { pro: true })
 
   const shareBrief = async () => {
     if (busy) return
@@ -55,29 +49,15 @@ export function PlayerBriefDialog({ matchweek, onClose }: { matchweek: Matchweek
       setError(t('You are offline. The Player Brief preview stays available on this device.'))
       return
     }
-    let current = getCapabilitiesSnapshot()
-    if (!canUseProFeature('share_link', current)) {
-      await checkCapabilities({ force: true }).catch(() => false)
-      current = getCapabilitiesSnapshot()
-    }
-    if (!canUseProFeature('share_link', current)) {
-      openEarlyAccess('pro_feature')
-      return
-    }
     setBusy(true)
     setError('')
     try {
       const workspace = resolveMatchweekWorkspace(matchweek, sessions) ?? createEmptyWorkspace(matchweek.format)
-      const payload = buildPlayerBriefSharePayload({ matchweek, workspace, squads, brandKit, language, isPro: allowed })
+      const payload = buildPlayerBriefSharePayload({ matchweek, workspace, squads, brandKit, language, isPro: true })
       const result = await createShareLink(payload)
       setLink(result.url)
-    } catch (caught) {
-      if (caught instanceof ShareLinkError && caught.code === 'pro_required') {
-        void checkCapabilities({ force: true })
-        setError(t('An active Pro subscription is required for Share Links.'))
-      } else {
-        setError(t('The Player Brief link could not be created. Your local preview is unchanged.'))
-      }
+    } catch {
+      setError(t('The Player Brief link could not be created. Your local preview is unchanged.'))
     } finally {
       setBusy(false)
     }
@@ -98,7 +78,6 @@ export function PlayerBriefDialog({ matchweek, onClose }: { matchweek: Matchweek
       {!link ? <Button onClick={() => { void shareBrief() }} disabled={busy || offline} data-player-brief-share="">
         {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Share2 className="size-4" aria-hidden="true" />}
         {busy ? t('Creating share link…') : t('Share read-only link')}
-        {!allowed ? <ProBadge className="ms-0.5" /> : null}
       </Button> : null}
     </>}
   >

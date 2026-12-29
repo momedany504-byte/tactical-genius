@@ -123,12 +123,19 @@ export function MobileMatchDayBrief({ payload }: { payload: SharedBoardPayload }
   } : null)
   const showClub = Boolean(branding && branding.source === 'club' && !branding.watermark)
   const selectedTeam = selectedCard?.side
-  return <article data-mobile-match-day-brief="" className="mx-auto w-full max-w-xl space-y-4 pb-2 print:hidden">
+  // Export card template chosen in Club Identity styles the brief header.
+  const template = branding?.cardTemplate ?? 'classic'
+  const headerBackground = showClub && branding
+    ? template === 'dark-minimal'
+      ? `linear-gradient(135deg, ${branding.primaryColor} 0%, #0b1710 100%)`
+      : template === 'matchday'
+        ? `linear-gradient(120deg, ${branding.primaryColor} 0%, ${branding.secondaryColor} 55%, ${branding.primaryColor} 100%)`
+        : `linear-gradient(120deg, ${branding.primaryColor}, ${branding.secondaryColor})`
+    : 'linear-gradient(120deg, #0b2419, #123828)'
+  return <article data-mobile-match-day-brief="" data-brief-template={template} className="mx-auto w-full max-w-xl space-y-4 pb-2 print:hidden">
     <header
       className="rounded-2xl border border-line-strong/80 px-4 py-4 text-white shadow-panel"
-      style={{ background: showClub && branding
-        ? `linear-gradient(120deg, ${branding.primaryColor}, ${branding.secondaryColor})`
-        : 'linear-gradient(120deg, #0b2419, #123828)' }}
+      style={{ background: headerBackground }}
     >
       <div className="flex items-center gap-3">
         {showClub && branding?.logoDataUrl
@@ -214,14 +221,26 @@ export function MobileMatchDayBrief({ payload }: { payload: SharedBoardPayload }
     </section> : null}
 
     {showClub && branding ? (
-      <footer className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-canvas/35 px-3.5 py-3" data-mobile-brief-club="">
-        <div className="flex items-center gap-2">
-          <span className="size-7 overflow-hidden rounded-lg" style={{ backgroundColor: branding.primaryColor }}>
-            {branding.logoDataUrl ? <img src={branding.logoDataUrl} alt="" className="size-full object-cover" /> : null}
-          </span>
-          <span className="text-[11px] font-semibold text-ink">{branding.teamName}</span>
+      <footer className="space-y-2 rounded-2xl border border-line bg-canvas/35 px-3.5 py-3" data-mobile-brief-club="">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="size-7 overflow-hidden rounded-lg" style={{ backgroundColor: branding.primaryColor }}>
+              {branding.logoDataUrl ? <img src={branding.logoDataUrl} alt="" className="size-full object-cover" /> : null}
+            </span>
+            <span className="text-[11px] font-semibold text-ink">{branding.teamName}</span>
+          </div>
+          <span className="h-1.5 w-10 rounded-full" style={{ backgroundColor: branding.secondaryColor }} />
         </div>
-        <span className="h-1.5 w-10 rounded-full" style={{ backgroundColor: branding.secondaryColor }} />
+        {branding.contactInstagram?.trim() || branding.contactWhatsapp?.trim() ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line/70 pt-2 text-[10px] text-ink-muted" data-mobile-brief-contact="">
+            {branding.contactInstagram?.trim() ? (
+              <span className="inline-flex items-center gap-1"><bdi>@{branding.contactInstagram.trim()}</bdi><span className="text-ink-subtle">{t('Instagram')}</span></span>
+            ) : null}
+            {branding.contactWhatsapp?.trim() ? (
+              <span className="inline-flex items-center gap-1"><bdi>{branding.contactWhatsapp.trim()}</bdi><span className="text-ink-subtle">{t('WhatsApp')}</span></span>
+            ) : null}
+          </div>
+        ) : null}
       </footer>
     ) : (
       <footer className="rounded-2xl border border-line bg-canvas/35 px-3.5 py-3 text-center text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ink-subtle" data-mobile-brief-free-badge="">

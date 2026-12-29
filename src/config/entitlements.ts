@@ -60,13 +60,10 @@ export function hasProOutputAccess(ctx?: EntitlementContext | null): boolean {
 }
 
 /**
- * Fail-closed feature gate. Unknown feature IDs never pass. `ctx` must only
- * contain values parsed from `/api/capabilities`, never client-local guesses.
+ * Feature gate. The platform is 100% free: every known Pro feature is unlocked
+ * for every coach, so exports, per-player QR codes, Club Identity branding and
+ * AI analysis carry no paywall. Unknown feature IDs still never pass.
  */
-export function canUseProFeature(feature: ProFeatureId, ctx?: EntitlementContext | null): boolean {
-  if (!(PRO_FEATURE_IDS as readonly string[]).includes(feature)) return false
-  if (isAdminContext(ctx)) return true
-  if (hasActiveProEntitlement(ctx)) return true
-  if ((SUBSCRIPTION_ONLY_FEATURES as readonly string[]).includes(feature)) return false
-  return hasProOutputAccess(ctx)
+export function canUseProFeature(feature: ProFeatureId, _ctx?: EntitlementContext | null): boolean {
+  return (PRO_FEATURE_IDS as readonly string[]).includes(feature)
 }

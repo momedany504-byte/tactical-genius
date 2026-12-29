@@ -1,20 +1,16 @@
 import { useRef, useState } from 'react'
-import { ImagePlus, LockKeyhole, Save, ShieldCheck, Trash2 } from 'lucide-react'
+import { ImagePlus, Save, ShieldCheck, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { ImageCropperModal } from '@/components/media/ImageCropperModal'
-import { ProBadge } from '@/components/ui/ProBadge'
 import { TextField } from '@/components/ui/TextField'
-import { canUseProFeature } from '@/config/entitlements'
 import { brandKitLogoSource, emptyBrandKit, isValidBrandKit } from '@/domain'
 import type { ClubBrandKit } from '@/domain'
 import { nowIso } from '@/lib/id'
-import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 import { downscaleBrandLogoFile, validateBrandLogoFile } from '@/services/brandKit/logo'
 import type { BrandLogoError } from '@/services/brandKit/logo'
 import { uploadImageDataUrl } from '@/services/storage/r2'
 import { useLanguage } from '@/services/localization'
-import { useCapabilities } from '@/services/auth/capabilities'
 import { saveBrandKit, useProjectStore } from '@/store/projectStore'
 
 const LOGO_ERROR_KEYS: Record<BrandLogoError, string> = {
@@ -31,58 +27,8 @@ function initialDraft(kit: ClubBrandKit | null): ClubBrandKit {
 }
 
 export function BrandKitCard() {
-  const entitlement = useCapabilities()
   const saved = useProjectStore((state) => state.brandKit)
-  const unlocked = canUseProFeature('brand_kit', entitlement)
-
-  if (!unlocked) return <BrandKitPreview kit={saved} />
-
   return <BrandKitEditor saved={saved} />
-}
-
-function BrandKitPreview({ kit }: { kit: ClubBrandKit | null }) {
-  const { t } = useLanguage()
-  const logoSource = brandKitLogoSource(kit)
-  return (
-    <>
-      <Card className="overflow-hidden p-0" data-brand-kit-preview="">
-        <button
-          type="button"
-          onClick={() => openEarlyAccess('pro_feature')}
-          className="block w-full p-5 text-start transition-colors hover:bg-turf-400/[0.03] sm:p-6"
-          aria-label={`${t('Club Brand Kit')} — ${t('Pro Feature — In Final Release Prep')}`}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-turf-300">{t('Club Identity')}</p>
-              <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em] text-ink">{t('Club Brand Kit')}</h2>
-            </div>
-            <ProBadge />
-          </div>
-          <div className="mt-4 flex items-center gap-3 rounded-xl border border-line bg-canvas/40 p-3">
-            <span className="size-11 shrink-0 overflow-hidden rounded-full border border-line-strong" style={{ background: kit?.primaryColor ?? '#2FBF7A' }}>
-              {logoSource ? <img src={logoSource} alt="" className="size-full object-cover" /> : null}
-            </span>
-            <span>
-              <span className="block text-[12.5px] font-semibold text-ink">{kit?.teamName || t('Your club identity')}</span>
-              <span className="mt-1 flex items-center gap-1.5">
-                <span className="size-3 rounded-full border border-white/20" style={{ background: kit?.primaryColor ?? '#2FBF7A' }} />
-                <span className="size-3 rounded-full border border-white/20" style={{ background: kit?.secondaryColor ?? '#0B1F16' }} />
-                <span className="ms-1 text-[10.5px] text-ink-subtle">{t('Colors, crest and coach name in one place.')}</span>
-              </span>
-            </span>
-          </div>
-          <p className="mt-3 flex items-center gap-1.5 text-[11px] leading-5 text-ink-muted">
-            <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
-            {t('Club Brand Kit is in final preparation. Choose your plan to reserve early access.')}
-          </p>
-        </button>
-      </Card>
-      <Card className="p-5 sm:p-6" data-brand-live-preview-locked="">
-        <BrandLivePreview kit={kit ?? emptyBrandKit()} logoSource={logoSource} />
-      </Card>
-    </>
-  )
 }
 
 function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
@@ -158,6 +104,21 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
       <BrandLivePreview kit={draft} logoSource={logoSource} />
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <label className="block text-[11px] font-semibold text-ink-muted">
+            {t('Card Template')}
+            <select
+              value={draft.cardTemplate ?? 'classic'}
+              onChange={(event) => update({ cardTemplate: event.target.value as NonNullable<ClubBrandKit['cardTemplate']> })}
+              className="mt-1.5 h-10 w-full rounded-lg border border-line bg-canvas/70 px-3 text-[12px] font-normal text-ink outline-none focus:border-turf-400/50"
+              data-brand-card-template=""
+            >
+              <option value="classic">{t('Classic')}</option>
+              <option value="dark-minimal">{t('Dark Minimal')}</option>
+              <option value="matchday">{t('Matchday')}</option>
+            </select>
+          </label>
+        </div>
         <TextField label={t('Team Name')} value={draft.teamName} onChange={(value) => update({ teamName: value })} maxLength={120} data-brand-team-name="" />
         <TextField label={t('Coach Name (optional)')} value={draft.coachName ?? ''} onChange={(value) => update({ coachName: value })} maxLength={120} data-brand-coach-name="" />
         <label className="block text-[11px] font-semibold text-ink-muted">
@@ -174,6 +135,24 @@ function BrandKitEditor({ saved }: { saved: ClubBrandKit | null }) {
             <span className="font-mono text-[11px] text-ink-muted">{draft.secondaryColor}</span>
           </span>
         </label>
+        <div className="sm:col-span-2">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              label={t('Instagram (optional)')}
+              value={draft.contactInstagram ?? ''}
+              onChange={(value) => update({ contactInstagram: value })}
+              maxLength={100}
+              data-brand-contact-instagram=""
+            />
+            <TextField
+              label={t('WhatsApp / Contact (optional)')}
+              value={draft.contactWhatsapp ?? ''}
+              onChange={(value) => update({ contactWhatsapp: value })}
+              maxLength={100}
+              data-brand-contact-whatsapp=""
+            />
+          </div>
+        </div>
       </div>
 
       <div className="mt-4 rounded-xl border border-line bg-canvas/40 p-3">
@@ -295,6 +274,23 @@ function BrandLivePreview({ kit, logoSource }: { kit: ClubBrandKit; logoSource: 
           </span>
         </div>
       </div>
+      {/* Contact footer — shown only when at least one contact is set */}
+      {(kit.contactInstagram?.trim() || kit.contactWhatsapp?.trim()) ? (
+        <div className="flex flex-wrap items-center gap-3 border-t border-[#c9d9cf] bg-[#edf2ee] px-4 py-2" data-brand-contact-footer="">
+          {kit.contactInstagram?.trim() ? (
+            <span className="flex items-center gap-1.5 text-[9px] font-medium text-[#31473e]">
+              <span className="font-semibold">@{kit.contactInstagram.trim()}</span>
+              <span className="text-[#52675c]">{t('Instagram')}</span>
+            </span>
+          ) : null}
+          {kit.contactWhatsapp?.trim() ? (
+            <span className="flex items-center gap-1.5 text-[9px] font-medium text-[#31473e]">
+              <span className="font-semibold">{kit.contactWhatsapp.trim()}</span>
+              <span className="text-[#52675c]">{t('WhatsApp')}</span>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   </section>
 }

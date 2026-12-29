@@ -262,8 +262,11 @@ export function renderDrillCardCanvas(
   const contentWidth = width - margin * 2
   const edge = ar ? width - margin : margin
   const kit = model.brandKit && isValidBrandKit(model.brandKit) ? model.brandKit : null
-  const mastheadStart = kit?.secondaryColor ?? '#0B2419'
-  const mastheadEnd = kit ? blendHex(kit.secondaryColor, kit.primaryColor, 0.45) : '#13402C'
+  const template = kit?.cardTemplate ?? 'classic'
+  const mastheadStart = template === 'dark-minimal' ? '#0b1710' : (kit?.secondaryColor ?? '#0B2419')
+  const mastheadEnd = template === 'dark-minimal'
+    ? '#132419'
+    : (kit ? blendHex(kit.secondaryColor, kit.primaryColor, 0.45) : '#13402C')
   const accentColor = kit?.primaryColor ?? '#E8C468'
   const coachName = kit?.coachName?.trim() ?? ''
   const logo = model.logoImage ?? null
@@ -273,10 +276,16 @@ export function renderDrillCardCanvas(
   ctx.fillRect(0, 0, width, height)
   ctx.textBaseline = 'alphabetic'
 
-  // Forest-green masthead.
+  // Masthead styled by the Club Identity export template.
   const masthead = ctx.createLinearGradient(0, 0, width, 430)
-  masthead.addColorStop(0, mastheadStart)
-  masthead.addColorStop(1, mastheadEnd)
+  if (template === 'matchday' && kit) {
+    masthead.addColorStop(0, kit.primaryColor)
+    masthead.addColorStop(0.55, kit.secondaryColor)
+    masthead.addColorStop(1, kit.primaryColor)
+  } else {
+    masthead.addColorStop(0, mastheadStart)
+    masthead.addColorStop(1, mastheadEnd)
+  }
   ctx.fillStyle = masthead
   ctx.fillRect(0, 0, width, 430)
   ctx.fillStyle = accentColor
@@ -442,6 +451,16 @@ export function renderDrillCardCanvas(
   ctx.fillStyle = '#91A095'
   ctx.font = font(500, 21, ar, true)
   drawLabel(ctx, translate('Drill Card', model.fields.language), ar ? margin : width - margin, height - 92, model.fields.language)
+  // Contact footer from the club identity (Instagram / WhatsApp).
+  const contactParts = [
+    kit?.contactInstagram?.trim() ? `@${kit.contactInstagram.trim()}` : '',
+    kit?.contactWhatsapp?.trim() ? kit.contactWhatsapp.trim() : '',
+  ].filter(Boolean)
+  if (contactParts.length) {
+    ctx.fillStyle = '#91A095'
+    ctx.font = font(500, 19, ar, true)
+    drawLabel(ctx, contactParts.join('  ·  '), ar ? margin : width - margin, height - 56, model.fields.language, contentWidth)
+  }
   if (model.watermark) {
     drawExportWatermark(ctx, ar ? margin : width - margin, height - 126, model.fields.language, {
       color: '#6B7C70', alpha: 0.66, align: ar ? 'right' : 'left', size: 22,

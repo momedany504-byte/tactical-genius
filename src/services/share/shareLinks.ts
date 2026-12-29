@@ -3,7 +3,7 @@ import { validateSharedBoardPayload } from './sharePayload'
 import type { SharedBoardPayload } from './sharePayload'
 
 export class ShareLinkError extends Error {
-  readonly code: 'unauthorized' | 'pro_required' | 'not_found' | 'network' | 'invalid' | 'unavailable'
+  readonly code: 'unauthorized' | 'missing_config' | 'db_error' | 'not_found' | 'expired' | 'network' | 'invalid' | 'unavailable'
   readonly status: number | null
   constructor(code: ShareLinkError['code'], message: string, status: number | null = null) {
     super(message)
@@ -44,9 +44,9 @@ export async function createShareLink(payload: SharedBoardPayload): Promise<{ id
   if (!response.ok) {
     const code = await readError(response)
     if (response.status === 401) throw new ShareLinkError('unauthorized', 'Your session expired. Sign in again.', 401)
-    if (response.status === 403 && code === 'pro_required') throw new ShareLinkError('pro_required', 'An active Pro subscription is required to create share links.', 403)
+    if (code === 'missing_config') throw new ShareLinkError('missing_config', 'Share links are not configured on the server yet.', 503)
     if (response.status === 400 || response.status === 413) throw new ShareLinkError('invalid', 'This board snapshot cannot be shared. Try reducing the snapshot or notes.', response.status)
-    throw new ShareLinkError('unavailable', 'Share links are unavailable right now. Please try again.', response.status)
+    throw new ShareLinkError('db_error', 'Share links are unavailable right now. Please try again.', response.status)
   }
   let body: unknown
   try { body = await response.json() } catch { throw new ShareLinkError('invalid', 'The share link response could not be read.', response.status) }
@@ -78,8 +78,13 @@ export async function fetchSharedBoard(id: string, signal?: AbortSignal): Promis
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new ShareLinkError('network', 'The shared board could not be loaded. Check your connection and try again.')
   }
-  if (response.status === 404) throw new ShareLinkError('not_found', 'This share link is invalid or has expired.', 404)
-  if (!response.ok) throw new ShareLinkError('unavailable', 'The shared board is unavailable right now. Please try again.', response.status)
+  // Distinct error codes so the page never swallows a config/database failure
+  // into the generic "invalid or expired" message.
+  const serverCode = await readError(response)
+  if (response.status === 410 || serverCode === 'expired') throw new ShareLinkError('expired', 'This share link has expired.', 410)
+  if (response.status === 404 || serverCode === 'not_found') throw new ShareLinkError('not_found', 'This share link is invalid or has expired.', 404)
+  if (serverCode === 'missing_config') throw new ShareLinkError('missing_config', 'Share links are not configured on the server yet.', 503)
+  if (!response.ok) throw new ShareLinkError('db_error', 'The shared board is unavailable right now. Please try again.', response.status)
   let body: unknown
   try { body = await response.json() } catch { throw new ShareLinkError('invalid', 'The shared board could not be read.', response.status) }
   const payload = body && typeof body === 'object' && !Array.isArray(body) ? (body as { payload?: unknown }).payload : null

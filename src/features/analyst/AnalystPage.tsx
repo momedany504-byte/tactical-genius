@@ -19,7 +19,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { ProBadge } from '@/components/ui/ProBadge'
 import { cn } from '@/lib/cn'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
@@ -41,7 +40,7 @@ import {
   saveQueuedAnalysisHistory,
 } from '@/services/analysis/history'
 import { buildAnalysisPayload, DEFAULT_ANALYSIS_MODE, linkedTeamPrinciples } from '@/services/analysis/payload'
-import { guestQuotaUsed, readGuestQuotaMirror, syncGuestQuotaFromServer, writeGuestQuotaMirror } from '@/services/analysis/quota'
+import { writeGuestQuotaMirror } from '@/services/analysis/quota'
 import { buildQueuedAnalysisResult } from '@/services/analysis/validation'
 import { useAnalysisContext } from '@/services/analysis/analysisContext'
 import type { ApplyBoardActionSkipReasons } from '@/services/analysis/applyBoardActions'
@@ -51,10 +50,7 @@ import { useLanguage } from '@/services/localization'
 import { trackEvent } from '@/lib/analytics'
 import { selectActiveFormat, selectActiveWorkspace, useStudioStore } from '@/store'
 import { checkCapabilities, useCapabilities } from '@/services/auth/capabilities'
-import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
-import { GUEST_ANALYSIS_LIFETIME_LIMIT } from '@/config/features'
 import { canUseProFeature } from '@/config/entitlements'
-import { PRICING } from '@/config/pricing'
 
 /** Localized progress stages. No queue position or job identifier is ever shown. */
 const STAGE_LABELS = [
@@ -131,10 +127,7 @@ export function AnalystPage() {
     setHistoryState({ key: targetKey, items: readQueuedAnalysisHistory(targetScope) })
   }, [])
   const entitlement = useCapabilities()
-  const isAdmin = entitlement.isAdmin
   const hasPaidAnalysisAccess = entitlement.isAdmin || entitlement.pro || entitlement.packCredits > 0
-  const [quotaMirror, setQuotaMirror] = useState(() => readGuestQuotaMirror())
-  const quotaUsed = guestQuotaUsed(quotaMirror)
 
   const facts = useMemo(() => buildTacticalFacts(workspace, squads), [workspace, squads])
   const linkedPrinciples = useMemo(() => linkedTeamPrinciples(workspace, squads), [workspace, squads])
@@ -145,14 +138,6 @@ export function AnalystPage() {
   const busy = submitting || activeJob !== null
   const simulationDraft = useMemo(() => readSimulationRunDraft(scope.key, format), [scope.key, format])
   const keyframeCount = workspace.simulation?.frames.length ?? 0
-
-  // Refresh the mirrored lifetime allowance from the server. This never queues
-  // a job or calls an AI provider; the server remains the source of truth.
-  useEffect(() => {
-    let active = true
-    void syncGuestQuotaFromServer({ isAdmin }).then((mirror) => { if (active) setQuotaMirror(mirror) })
-    return () => { active = false }
-  }, [isAdmin, scopeKey])
 
   // Advance the localized progress stages smoothly while the queued job runs.
   useEffect(() => {
@@ -187,15 +172,10 @@ export function AnalystPage() {
     setStage(1)
     setMessage({ key: 'The deep analysis could not be completed. Please try again when you are ready.' })
     void checkCapabilities({ force: true })
-    void syncGuestQuotaFromServer({ isAdmin }).then(setQuotaMirror)
-  }, [isAdmin])
+  }, [])
 
   const runAnalysis = async () => {
     if (busy || !hasInput) return
-    if (!hasPaidAnalysisAccess && quotaMirror.remaining === 0) {
-      openEarlyAccess('quota_reached')
-      return
-    }
     setSubmitting(true)
     setMessage(null)
     setDisplayed(null, language)
@@ -224,7 +204,6 @@ export function AnalystPage() {
       const receipt = await enqueueAnalysis(payload)
       if (typeof receipt.remaining_guest === 'number') {
         writeGuestQuotaMirror(receipt.remaining_guest)
-        setQuotaMirror({ remaining: receipt.remaining_guest, limit: GUEST_ANALYSIS_LIFETIME_LIMIT })
       }
       if (receipt.cached_record) {
         const record = receipt.cached_record
@@ -244,12 +223,8 @@ export function AnalystPage() {
       setStage(1)
       if (error instanceof AnalysisClientError) {
         if (error.code === 'quota-reached') {
-          if (!hasPaidAnalysisAccess) {
-            writeGuestQuotaMirror(0)
-            setQuotaMirror({ remaining: 0, limit: GUEST_ANALYSIS_LIFETIME_LIMIT })
-          }
-          void checkCapabilities({ force: true })
-          openEarlyAccess('quota_reached')
+          if (!hasPaidAnalysisAccess) writeGuestQuotaMirror(0)
+          setMessage({ key: "You've used all analyses in your current plan." })
         } else if ((error.code === 'in-progress' || error.code === 'rate-limit') && error.message) {
           setMessage({ text: error.message })
         } else {
@@ -333,22 +308,6 @@ export function AnalystPage() {
                 <Link to="/squads" className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-turf-200 hover:text-turf-100">
                   <Settings2 className="size-3.5" />{t('Edit team principles in squad settings')}
                 </Link>
-                {entitlement.pro ? (
-                  <p data-analysis-quota-mirror="" className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11px] text-ink-muted">
-                    <span>{t('Pro analyses remaining this month')}</span>
-                    <span className="font-mono font-semibold text-ink">{entitlement.remainingAnalyses ?? 0} / {entitlement.monthlyLimit || PRICING.pro.analyses}</span>
-                  </p>
-                ) : entitlement.packCredits > 0 ? (
-                  <p data-analysis-quota-mirror="" className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11px] text-ink-muted">
-                    <span>{t('Pack analysis credits remaining')}</span>
-                    <span className="font-mono font-semibold text-ink">{entitlement.packCredits}</span>
-                  </p>
-                ) : !isAdmin && quotaUsed !== null ? (
-                  <p data-analysis-quota-mirror="" className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11px] text-ink-muted">
-                    <span>{t('Free deep analyses used')}</span>
-                    <span className="font-mono font-semibold text-ink">{quotaUsed} / {GUEST_ANALYSIS_LIFETIME_LIMIT}</span>
-                  </p>
-                ) : null}
                 <Button className="w-full" onClick={() => void runAnalysis()} disabled={busy || !hasInput}>
                   {busy ? (
                     <span className="inline-flex items-center justify-center gap-2">
@@ -577,11 +536,9 @@ function describeApplyOutcome(outcome: ApplyOutcomeState, language: 'en' | 'ar')
 
 export function ResultView({ record, language, onShowOnBoard }: { record: QueuedAnalysisResult; language: 'en' | 'ar'; onShowOnBoard?: () => void }) {
   const { t } = useLanguage()
-  const entitlement = useCapabilities()
   const result = record.result
   const boardActions: readonly AnalysisBoardAction[] = result.board_actions ?? []
   const suggestions = result.suggested_drawings ?? []
-  const canApply = canUseProFeature('apply_to_board', entitlement)
   const [applyOutcome, setApplyOutcome] = useState<ApplyOutcomeState | null>(null)
   const [canUndo, setCanUndo] = useState(false)
   const [overlayStatus, setOverlayStatus] = useState<OverlayStatus>(null)
@@ -608,7 +565,6 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
     { label: 'Training drill', value: result.training_drill ?? '' },
   ].filter((item) => item.value.trim().length > 0)
   const applyBoardActions = () => {
-    if (!canApply) { openEarlyAccess('pro_feature'); return }
     const outcome = useStudioStore.getState().applyAnalysisBoardActions(boardActions)
     setApplyOutcome({
       applied: outcome.applied,
@@ -640,7 +596,6 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
     setOverlayStatus({ kind: 'cleared' })
   }
   const keepOverlayAsDrawing = () => {
-    if (!canApply) { openEarlyAccess('pro_feature'); return }
     if (!suggestions.length) return
     const store = useStudioStore.getState()
     store.setAnalysisOverlay({
@@ -858,7 +813,6 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
           {awayPlayersCount === 0 ? (
             <Card className="p-5 sm:p-6">
               <SectionHeader
-                eyebrow={t('Pro AI upgrade')}
                 title={t('Counter-Tactic')}
                 headingLevel="h2"
                 actions={<Badge size="sm" tone="turf">{t('Counter-Tactic')}</Badge>}
@@ -870,7 +824,6 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
           ) : (
             <Card className="p-5 sm:p-6" data-analysis-counter-tactic="">
               <SectionHeader
-                eyebrow={t('Pro AI upgrade')}
                 title={t('Counter-Tactic')}
                 headingLevel="h2"
                 actions={<Badge size="sm" tone="turf">{t('Counter-Tactic')}</Badge>}
@@ -905,7 +858,6 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
           {result.transition_audit?.length ? (
             <Card className="p-5 sm:p-6" data-analysis-transition-audit="">
               <SectionHeader
-                eyebrow={t('Pro AI upgrade')}
                 title={t('Keyframe Transition Audit')}
                 headingLevel="h2"
                 actions={<Badge size="sm" tone="info">{t('Transition Audit')}</Badge>}
@@ -938,7 +890,6 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
           {result.drill ? (
         <Card className="p-5 sm:p-6" data-analysis-drill="">
           <SectionHeader
-            eyebrow={t('Pro AI upgrade')}
             title={t('Drill Generator')}
             headingLevel="h2"
             actions={<Badge size="sm" tone="gold">{t('Drill Generator')}</Badge>}
@@ -1007,7 +958,6 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
             </Button>
             <Button type="button" variant="secondary" onClick={keepOverlayAsDrawing} data-keep-ai-overlay="">
               {t('Keep as Drawing')}
-              {!canApply ? <ProBadge /> : null}
             </Button>
           </div>
           {overlayStatus ? (
@@ -1033,10 +983,8 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
           {boardActions.length ? (
             <Card className="p-5 sm:p-6" data-analysis-board-actions="">
               <SectionHeader
-                eyebrow="Pro AI upgrade"
                 title="Apply to Board"
                 headingLevel="h2"
-                actions={!canApply ? <ProBadge /> : null}
                 description="Apply the validated player movements, drawings and instructions to the active Studio board. Undo restores the previous setup."
               />
               <div className="mt-4 flex flex-wrap items-center gap-2">

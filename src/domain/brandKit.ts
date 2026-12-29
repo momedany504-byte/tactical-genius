@@ -14,6 +14,9 @@ export interface ClubBrandKit {
   primaryColor: string
   secondaryColor: string
   coachName?: string
+  cardTemplate?: 'classic' | 'dark-minimal' | 'matchday'
+  contactInstagram?: string
+  contactWhatsapp?: string
   /**
    * Legacy/local fallback: a Canvas-downscaled PNG Data URL. When the account
    * is signed in and R2 is configured the uploaded logo is stored as `logoUrl`
@@ -63,6 +66,9 @@ export function isValidBrandKit(value: unknown): value is ClubBrandKit {
   if (typeof kit.teamName !== 'string' || kit.teamName.trim().length === 0 || kit.teamName.length > BRAND_KIT_NAME_MAX) return false
   if (!isBrandHexColor(kit.primaryColor) || !isBrandHexColor(kit.secondaryColor)) return false
   if (kit.coachName !== undefined && (typeof kit.coachName !== 'string' || kit.coachName.length > BRAND_KIT_COACH_MAX)) return false
+  if (kit.cardTemplate !== undefined && typeof kit.cardTemplate !== 'string') return false
+  if (kit.contactInstagram !== undefined && (typeof kit.contactInstagram !== 'string' || kit.contactInstagram.length > 100)) return false
+  if (kit.contactWhatsapp !== undefined && (typeof kit.contactWhatsapp !== 'string' || kit.contactWhatsapp.length > 100)) return false
   if (kit.logoDataUrl !== undefined && kit.logoDataUrl !== null && !isBrandLogoDataUrl(kit.logoDataUrl)) return false
   if (kit.logoUrl !== undefined && kit.logoUrl !== null && !isBrandLogoUrl(kit.logoUrl)) return false
   if (typeof kit.updatedAt !== 'string' || !Number.isFinite(Date.parse(kit.updatedAt))) return false
@@ -70,5 +76,5 @@ export function isValidBrandKit(value: unknown): value is ClubBrandKit {
 }
 
 export function emptyBrandKit(now: ISODateString = new Date().toISOString()): ClubBrandKit {
-  return { teamName: '', primaryColor: '#2FBF7A', secondaryColor: '#0B1F16', coachName: '', logoDataUrl: null, logoUrl: null, updatedAt: now }
+  return { teamName: '', primaryColor: '#2FBF7A', secondaryColor: '#0B1F16', coachName: '', cardTemplate: 'classic', contactInstagram: '', contactWhatsapp: '', logoDataUrl: null, logoUrl: null, updatedAt: now }
 }

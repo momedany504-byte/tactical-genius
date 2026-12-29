@@ -25,29 +25,26 @@ describe('plan configuration and server-derived entitlements', () => {
     expect(PRICING.pro).toMatchObject({ priceUsd: 12, analyses: 50, billing: 'monthly' })
   })
 
-  it('gives active Pro every feature and gives Pack holders only Pro outputs and AI upgrades', () => {
-    const pro = { plan: 'pro' as const, pro: true, packCredits: 0 }
-    for (const feature of [
-      'match_pack_pdf', 'before_after_card', 'player_card_916', 'whatsapp_brief',
-      'counter_tactic', 'transition_audit', 'apply_to_board', 'drill_generator', 'cloud_sync', 'share_link',
-    ] as const) expect(canUseProFeature(feature, pro)).toBe(true)
-
-    const pack = { plan: 'pack' as const, pro: false, packCredits: 25 }
+  it('gives every coach every feature — the platform is 100% free, no paywall', () => {
+    const contexts = [
+      { plan: 'pro' as const, pro: true, packCredits: 0 },
+      { plan: 'pack' as const, pro: false, packCredits: 25 },
+      { plan: 'free' as const, pro: false, packCredits: 0 },
+      null,
+      {},
+      { isAdmin: true },
+    ]
     for (const feature of [
       'brand_kit', 'match_pack_pdf', 'before_after_card', 'player_card_916', 'whatsapp_brief',
-      'counter_tactic', 'transition_audit', 'apply_to_board', 'drill_generator',
-    ] as const) expect(canUseProFeature(feature, pack)).toBe(true)
-    expect(canUseProFeature('cloud_sync', pack)).toBe(false)
-    expect(canUseProFeature('share_link', pack)).toBe(false)
-    expect(canUseProFeature('match_pack_pdf', { plan: 'pack', pro: false, packCredits: 0 })).toBe(false)
+      'counter_tactic', 'transition_audit', 'apply_to_board', 'drill_generator', 'cloud_sync', 'share_link',
+    ] as const) {
+      for (const ctx of contexts) expect(canUseProFeature(feature, ctx)).toBe(true)
+    }
   })
 
-  it('keeps priority admins on full access and fails closed without verified context', () => {
-    for (const feature of ['cloud_sync', 'share_link', 'match_pack_pdf', 'apply_to_board'] as const) {
-      expect(canUseProFeature(feature, { isAdmin: true })).toBe(true)
-      expect(canUseProFeature(feature, null)).toBe(false)
-      expect(canUseProFeature(feature, {})).toBe(false)
-    }
+  it('still rejects unknown feature IDs (fail-closed for anything not in the catalog)', () => {
+    expect(canUseProFeature('not_a_real_feature' as never, { isAdmin: true })).toBe(false)
+    expect(canUseProFeature('not_a_real_feature' as never, null)).toBe(false)
   })
 
   it('derives Pro only from a paid period, including cancellation through period end', () => {

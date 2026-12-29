@@ -1,9 +1,6 @@
 import { useEffect } from 'react'
 import { useStudioStore } from '@/store'
 import { EDITOR_TOOLS } from './editorTools'
-import { canUseProFeature } from '@/config/entitlements'
-import { getCapabilitiesSnapshot } from '@/services/auth/capabilities'
-import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 
 export function useEditorKeyboard() {
   useEffect(() => {
@@ -30,10 +27,6 @@ export function useEditorKeyboard() {
       const tool = EDITOR_TOOLS.find((item) => item.key.toLowerCase() === key)
       if (tool) {
         event.preventDefault()
-        if (tool.pro && !canUseProFeature('pressing_tools', getCapabilitiesSnapshot())) {
-          openEarlyAccess('pro_feature')
-          return
-        }
         state.setEditorTool(tool.id)
       }
     }

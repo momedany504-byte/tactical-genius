@@ -20,13 +20,9 @@ import { Card } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { IconButton } from '@/components/ui/IconButton'
 import { PopoverMenu, toolbarMenuItemClassName } from '@/components/ui/PopoverMenu'
-import { ProBadge } from '@/components/ui/ProBadge'
 import { Tooltip } from '@/components/ui/Tooltip'
-import { canUseProFeature } from '@/config/entitlements'
-import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 import { ProjectStatus } from '@/features/sessions/ProjectStatus'
 import { ShareLinkButton } from '@/features/share/ShareLinkButton'
-import { useCapabilities } from '@/services/auth/capabilities'
 import { useLanguage } from '@/services/localization'
 import type { EditorTool } from '@/domain/drawing'
 import { cn } from '@/lib/cn'
@@ -69,14 +65,9 @@ export function EditorToolbar() {
   const showLayers = useStudioStore((state) => state.showTacticalLayers)
   const setShowLayers = useStudioStore((state) => state.setShowTacticalLayers)
   const setCompareMode = useStudioStore((state) => state.setCompareMode)
-  const entitlement = useCapabilities()
   const [confirmClear, setConfirmClear] = useState(false)
 
   const chooseTool = (item: (typeof EDITOR_TOOLS)[number]) => {
-    if (item.pro && !canUseProFeature('pressing_tools', entitlement)) {
-      openEarlyAccess('pro_feature')
-      return
-    }
     setTool(item.id)
   }
   const commonTools = EDITOR_TOOLS.filter((item) => ['select', 'pass', 'movement', 'run', 'pressing-zone'].includes(item.id))
@@ -152,7 +143,6 @@ export function EditorToolbar() {
             >
               {Icon ? <Icon className="size-3.5 shrink-0" strokeWidth={1.9} aria-hidden="true" /> : null}
               <span className="min-w-0 flex-1">{t(item.label)}</span>
-              {item.pro ? <ProBadge /> : null}
               <kbd className="font-mono text-[9px] opacity-60">{item.key}</kbd>
             </button>
           })}

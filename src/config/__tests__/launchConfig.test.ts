@@ -30,27 +30,20 @@ describe('centralized launch configuration', () => {
     expect(planSummary('pro', 'ar')).toContain('50')
   })
 
-  it('defines the live Pro feature IDs and fails closed without a server-verified plan', () => {
+  it('defines the live feature IDs and unlocks every one of them — the platform is free', () => {
     expect([...PRO_FEATURE_IDS]).toEqual([
       'brand_kit', 'pressing_tools', 'match_pack_pdf', 'before_after_card', 'player_card_916', 'whatsapp_brief',
       'counter_tactic', 'transition_audit', 'apply_to_board', 'drill_generator', 'cloud_sync', 'share_link', 'video_telestrator',
     ])
+    // Every known feature is unlocked for every context: no paywall remains.
     for (const feature of PRO_FEATURE_IDS) {
-      expect(canUseProFeature(feature, null)).toBe(false)
-      expect(canUseProFeature(feature, {})).toBe(false)
-      expect(canUseProFeature(feature, { isAdmin: false })).toBe(false)
-      expect(canUseProFeature(feature, { isAdmin: false, plan: 'pro' })).toBe(false)
+      expect(canUseProFeature(feature, null)).toBe(true)
+      expect(canUseProFeature(feature, {})).toBe(true)
+      expect(canUseProFeature(feature, { isAdmin: false })).toBe(true)
+      expect(canUseProFeature(feature, { isAdmin: false, plan: 'free', pro: false })).toBe(true)
       expect(canUseProFeature(feature, { isAdmin: true })).toBe(true)
     }
-    for (const feature of ['match_pack_pdf', 'before_after_card', 'player_card_916', 'whatsapp_brief', 'counter_tactic', 'transition_audit', 'apply_to_board', 'drill_generator'] as const) {
-      expect(canUseProFeature(feature, { isAdmin: false, plan: 'pack', packCredits: 1 })).toBe(true)
-    }
-    expect(canUseProFeature('cloud_sync', { isAdmin: false, plan: 'pack', packCredits: 1 })).toBe(false)
-    expect(canUseProFeature('share_link', { isAdmin: false, plan: 'pack', packCredits: 1 })).toBe(false)
-    for (const feature of PRO_FEATURE_IDS) {
-      expect(canUseProFeature(feature, { isAdmin: false, plan: 'pro', pro: true })).toBe(true)
-    }
-    // @ts-expect-error -- unknown feature IDs must fail closed at runtime
+    // @ts-expect-error -- unknown feature IDs must still fail closed at runtime
     expect(canUseProFeature('unknown_feature', { isAdmin: true })).toBe(false)
   })
 

@@ -27,7 +27,7 @@ function prefersReducedMotion(): boolean {
 
 export function AppShell() {
   const location = useLocation()
-  const { t, language } = useLanguage()
+  const { t } = useLanguage()
   // The drawer remembers which pathname opened it, so any completed navigation
   // automatically dismisses it without an extra synchronisation effect.
   const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null)
@@ -117,10 +117,8 @@ export function AppShell() {
             <span>
               © 2026 <bdi>{BRAND.name}</bdi>
             </span>
+            {/* The platform is free: the footer keeps only the legal links and version. */}
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <Link to="/pricing" className="transition-colors hover:text-ink">
-                {language === 'ar' ? 'الأسعار' : t('Pricing')}
-              </Link>
               <Link to="/privacy" className="transition-colors hover:text-ink">
                 {t('Privacy Policy')}
               </Link>

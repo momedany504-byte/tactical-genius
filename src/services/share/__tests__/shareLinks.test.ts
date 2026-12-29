@@ -97,15 +97,16 @@ describe('Share Link client and server flow', () => {
     }
   })
 
-  it('requires a signed-in session and maps the server Pro gate to a feature error', async () => {
+  it('requires a signed-in session before creating a share link', async () => {
     const { payload } = setup()
     await expect(createShareLink(payload)).rejects.toMatchObject({ code: 'unauthorized' })
   })
 
-  it('rejects Pack/free accounts on the server and only inserts for an active Pro period', async () => {
+  it('creates a share link for any signed-in coach — the platform is free, no Pro gate', async () => {
     const { payload } = setup()
+    // No entitlement row at all: a free account can still create a share.
     const free = serverFetcher(null)
-    const denied = await handleShareBoardsRequest(
+    const created = await handleShareBoardsRequest(
       new Request('https://app.example.test/api/share-boards', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer session-token' },
@@ -114,28 +115,11 @@ describe('Share Link client and server flow', () => {
       env(),
       free.fetcher,
     )
-    expect(denied.status).toBe(403)
-    expect(await denied.json()).toEqual({ error: 'pro_required' })
-    expect(free.calls.some((call) => call.url.endsWith('/rest/v1/shared_boards') && call.method === 'POST')).toBe(false)
-
-    const pro = serverFetcher({
-      user_id: USER_ID, plan: 'pro', subscription_status: 'active',
-      current_period_end: '2099-01-01T00:00:00.000Z', monthly_analysis_limit: 50,
-    })
-    const created = await handleShareBoardsRequest(
-      new Request('https://app.example.test/api/share-boards', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: 'Bearer session-token' },
-        body: JSON.stringify({ payload }),
-      }),
-      env(),
-      pro.fetcher,
-    )
     expect(created.status).toBe(201)
     const createdBody = await created.json() as { id: string; url: string; expiresAt: string }
     expect(createdBody.id).toMatch(/^[A-Za-z0-9_-]{24}$/)
     expect(createdBody.url).toBe(`https://tg.example.test/share/${createdBody.id}`)
-    const insert = pro.calls.find((call) => call.url.endsWith('/rest/v1/shared_boards') && call.method === 'POST')
+    const insert = free.calls.find((call) => call.url.endsWith('/rest/v1/shared_boards') && call.method === 'POST')
     expect(insert).toBeDefined()
     expect(insert!.headers.get('authorization')).toBe('Bearer service-secret')
     expect(insert!.body).toMatchObject({ payload, created_by: USER_ID })
@@ -160,7 +144,7 @@ describe('Share Link client and server flow', () => {
   })
 
   it('exposes typed errors for the shared UI', () => {
-    const error = new ShareLinkError('pro_required', 'Pro required', 403)
-    expect(error).toMatchObject({ name: 'ShareLinkError', code: 'pro_required', status: 403 })
+    const error = new ShareLinkError('expired', 'This share link has expired.', 410)
+    expect(error).toMatchObject({ name: 'ShareLinkError', code: 'expired', status: 410 })
   })
 })

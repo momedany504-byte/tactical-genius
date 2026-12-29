@@ -16,8 +16,11 @@
  * scoped to that build id.
  */
 const BUILD_ID = new URL(self.location.href).searchParams.get('v') || 'dev'
-const SHELL_CACHE = `tg-shell-${BUILD_ID}`
-const STATIC_CACHE = `tg-static-${BUILD_ID}`
+// Bumping this version forces every browser to drop stale cached index.html
+// and JS bundles even when the build id is somehow reused.
+const CACHE_VERSION = '2'
+const SHELL_CACHE = `tg-shell-${CACHE_VERSION}-${BUILD_ID}`
+const STATIC_CACHE = `tg-static-${CACHE_VERSION}-${BUILD_ID}`
 const SHELL_URL = '/index.html'
 const SHELL_ASSETS = [
   '/manifest.webmanifest',

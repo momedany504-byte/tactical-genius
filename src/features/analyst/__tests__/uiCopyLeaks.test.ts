@@ -8,7 +8,6 @@ import persistenceProject from '../../../services/persistence/project.ts?raw'
 import localization from '../../../services/localization.ts?raw'
 import studioCanvas from '../../studio/scene/StudioCanvas.tsx?raw'
 import studio3dSupport from '../../studio/scene/webgl.ts?raw'
-import earlyAccessCopy from '../../early-access/earlyAccessCopy.ts?raw'
 import brandKitCard from '../../settings/BrandKitCard.tsx?raw'
 import settingsPage from '../../settings/SettingsPage.tsx?raw'
 import sessionLibraryCard from '../../dashboard/SessionLibraryCard.tsx?raw'
@@ -17,7 +16,6 @@ import studioExportMenu from '../../studio/StudioExportMenu.tsx?raw'
 import editorToolbar from '../../studio/editor/EditorToolbar.tsx?raw'
 import legalContent from '../../legal/legalContent.ts?raw'
 import legalPage from '../../legal/LegalPage.tsx?raw'
-import pricing from '../../../config/pricing.ts?raw'
 import landingPage from '../../landing/LandingPage.tsx?raw'
 
 describe('user-facing copy avoids internal vendor and backend names', () => {
@@ -70,10 +68,10 @@ describe('user-facing copy avoids internal vendor and backend names', () => {
     expect(studio3dSupport).not.toContain("reason: error instanceof Error ? error.message")
   })
 
-  it('keeps Batch 1 Pro, Early Access, Brand Kit, set-piece and project-file copy free of vendor, storage and payment-processor names', () => {
+  it('keeps Brand Kit, set-piece and project-file copy free of vendor, storage and payment-processor names', () => {
     const newCopy = [
-      earlyAccessCopy, brandKitCard, settingsPage, sessionLibraryCard, newBoardDialog,
-      studioExportMenu, editorToolbar, legalContent, legalPage, pricing, landingPage,
+      brandKitCard, settingsPage, sessionLibraryCard, newBoardDialog,
+      studioExportMenu, editorToolbar, legalContent, legalPage, landingPage,
     ].join('\n')
     for (const leaked of [
       'Supabase', 'Vercel', 'Jitsi', 'meet.jit.si', 'Stripe', 'Paddle', 'Lemon Squeezy', 'Polar', 'Gumroad',
@@ -82,9 +80,6 @@ describe('user-facing copy avoids internal vendor and backend names', () => {
     ]) {
       expect(newCopy.toLowerCase(), `new user-facing copy leaks ${leaked}`).not.toContain(leaked.toLowerCase())
     }
-    expect(earlyAccessCopy).toContain('Early Access')
-    expect(earlyAccessCopy).toContain('final preparation')
-    expect(earlyAccessCopy).not.toContain('Academy')
   })
 
   it('removes every Live Lecture / Jitsi mention from the landing page, its features, steps and CTAs', () => {

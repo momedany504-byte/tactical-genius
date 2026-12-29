@@ -295,7 +295,20 @@ export function renderMatchDayReportCanvas(
   ctx.textBaseline = 'alphabetic'
 
   // ── Document chrome: primary masthead and secondary accent rule ──────────
-  ctx.fillStyle = brand.primaryColor
+  // The Club Identity export template restyles the masthead; the default
+  // "classic" template keeps the original solid primary band.
+  const template = brand.cardTemplate ?? 'classic'
+  if (template === 'matchday') {
+    const masthead = ctx.createLinearGradient(0, 0, W, 500)
+    masthead.addColorStop(0, brand.primaryColor)
+    masthead.addColorStop(0.55, brand.secondaryColor)
+    masthead.addColorStop(1, brand.primaryColor)
+    ctx.fillStyle = masthead
+  } else if (template === 'dark-minimal') {
+    ctx.fillStyle = '#0b1710'
+  } else {
+    ctx.fillStyle = brand.primaryColor
+  }
   ctx.fillRect(0, 0, W, 500)
   ctx.fillStyle = brand.secondaryColor
   ctx.fillRect(0, 500, W, 18)
@@ -493,6 +506,18 @@ export function renderMatchDayReportCanvas(
     ctx.fillStyle = '#5C7265'
     ctx.font = fontString(600, 24, model.language, true)
     ctx.fillText(ellipsizeLine(ctx, brand.coachName, contentWidth / 2 - 20), endX, 3427)
+  }
+  // Contact footer from the club identity (Instagram / WhatsApp).
+  const contactParts = [
+    brand.contactInstagram ? `@${brand.contactInstagram}` : '',
+    brand.contactWhatsapp ? brand.contactWhatsapp : '',
+  ].filter(Boolean)
+  if (contactParts.length) {
+    ctx.fillStyle = '#5C7265'
+    ctx.font = fontString(600, 21, model.language, true)
+    ctx.direction = direction
+    ctx.textAlign = alignStart
+    ctx.fillText(ellipsizeLine(ctx, contactParts.join('  ·  '), contentWidth), startX, 3470)
   }
   ctx.fillStyle = brand.secondaryColor
   ctx.fillRect(0, H - 46, W, 10)

@@ -1101,7 +1101,6 @@ Object.assign(messages, {
   "Set pieces assigned": "أدوار الكرات الثابتة موزعة",
   "Substitutes & Plan B ready": "البدلاء والخطة البديلة جاهزون",
   "Equipment/drills ready": "المعدات والتمارين جاهزة",
-  "An active Pro subscription is required for Share Links.": "يلزم اشتراك Pro نشط لروابط المشاركة.",
   "Close": "إغلاق",
   "Compare (A vs B)": "مقارنة (أ ضد ب)",
   "Defense": "الدفاع",
@@ -1137,6 +1136,14 @@ Object.assign(messages, {
   'Brand colours, crest and coach name flow into reports and cards.': 'تظهر ألوان الهوية والشعار واسم المدرب في التقارير والبطاقات.',
   'Brand colour palette': 'لوحة ألوان الهوية',
   'Crop team logo': 'قص شعار الفريق',
+  'Card Template': 'قالب البطاقة',
+  'Classic': 'كلاسيكي',
+  'Dark Minimal': 'داكن بسيط',
+  'Matchday': 'يوم المباراة',
+  'Instagram (optional)': 'إنستجرام (اختياري)',
+  'WhatsApp / Contact (optional)': 'واتساب / التواصل (اختياري)',
+  'Instagram': 'إنستجرام',
+  'WhatsApp': 'واتساب',
 
   // Mobile Match Day Brief and Player Role QR cards.
   'Formation snapshot': 'لقطة التشكيل',
@@ -1149,11 +1156,8 @@ Object.assign(messages, {
   'Ask the analyst to read your current setup, counter the opponent, audit transitions between keyframes or build a matching training drill.': 'اطلب من المحلل قراءة تشكيلتك الحالية، والرد على الخصم، وتدقيق الانتقالات بين الإطارات المفتاحية، أو بناء تمرين تدريبي مطابق.',
   'Your lineup, roles, opponent setup, placed equipment and geometric facts are sent securely for analysis.': 'تُرسل تشكيلتك وأدوارك وتشكيلة الخصم والمعدات الموضوعة والحقائق الهندسية بأمان للتحليل.',
   'Analyst workflow': 'سير عمل المحلل',
-  'Pro analyses remaining this month': 'تحليلات Pro المتبقية هذا الشهر',
-  'Pack analysis credits remaining': 'أرصدة تحليل Pack المتبقية',
   'Add at least two Studio keyframes to run the Transition Audit.': 'أضف إطارين مفتاحيين على الأقل في الاستوديو لتشغيل تدقيق الانتقالات.',
   'Add at least two Studio keyframes before running the Transition Audit.': 'أضف إطارين مفتاحيين على الأقل في الاستوديو قبل تشغيل تدقيق الانتقالات.',
-  'Pro AI upgrade': 'ترقية Pro بالذكاء الاصطناعي',
   'Apply the validated player movements, drawings and instructions to the active Studio board. Undo restores the previous setup.': 'طبّق تحركات اللاعبين والرسومات والتعليمات التي تم التحقق منها على لوحة الاستوديو النشطة. يستعيد التراجع التشكيل السابق.',
   'Full Analysis': 'تحليل شامل',
   'Structural Decision Layer': 'طبقة القرار البنيوي',
@@ -1199,7 +1203,6 @@ Object.assign(messages, {
   // Module and document-title labels that can also be rendered outside the
   // shared DOM translator (browser tab title, standalone route copy).
   'Video Telestrator': 'الشرح المرئي التكتيكي',
-  'Pricing': 'الأسعار',
   'Player Card': 'بطاقة لاعب',
   'Activate account': 'تفعيل الحساب',
   'Activate Account': 'تفعيل الحساب',

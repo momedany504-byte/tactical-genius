@@ -2,11 +2,7 @@ import { useState } from 'react'
 import { ExternalLink, Link2, LoaderCircle, Share2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
-import { ProBadge } from '@/components/ui/ProBadge'
-import { canUseProFeature } from '@/config/entitlements'
-import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 import { copyText } from '@/lib/clipboard'
-import { checkCapabilities, getCapabilitiesSnapshot, useCapabilities } from '@/services/auth/capabilities'
 import { ShareLinkError, createShareLink } from '@/services/share/shareLinks'
 import { buildSharedBoardPayload } from '@/services/share/sharePayload'
 import { useLanguage } from '@/services/localization'
@@ -29,7 +25,6 @@ const COPY = {
     copy: 'Copy link',
     copied: 'Link copied',
     error: 'The share link could not be created. Please try again.',
-    pro: 'An active Pro subscription is required for Share Links.',
     close: 'Close',
     preview: 'Read-only',
   },
@@ -46,7 +41,6 @@ const COPY = {
     copy: 'نسخ الرابط',
     copied: 'تم نسخ الرابط',
     error: 'تعذّر إنشاء رابط المشاركة. يُرجى المحاولة مرة أخرى.',
-    pro: 'يلزم اشتراك Pro نشط لروابط المشاركة.',
     close: 'إغلاق',
     preview: 'للقراءة فقط',
   },
@@ -63,7 +57,6 @@ export interface ShareLinkButtonProps {
 function errorMessage(error: unknown, language: 'en' | 'ar'): string {
   const copy = COPY[language]
   if (error instanceof ShareLinkError) {
-    if (error.code === 'pro_required') return copy.pro
     if (error.code === 'unauthorized') {
       return language === 'ar' ? 'انتهت جلستك. سجّل الدخول مرة أخرى.' : 'Your session expired. Sign in again.'
     }
@@ -75,7 +68,6 @@ function errorMessage(error: unknown, language: 'en' | 'ar'): string {
 export function ShareLinkButton({ workspace, squads, sessionName, sessionDescription }: ShareLinkButtonProps) {
   const { language } = useLanguage()
   const copy = COPY[language]
-  const entitlement = useCapabilities()
   const brandKit = useProjectStore((state) => state.brandKit)
   const liveWorkspace = useStudioStore(selectActiveWorkspace)
   const liveSession = useStudioStore((state) => state.session)
@@ -86,18 +78,8 @@ export function ShareLinkButton({ workspace, squads, sessionName, sessionDescrip
   const [error, setError] = useState('')
   const [link, setLink] = useState('')
   const [copied, setCopied] = useState(false)
-  const allowed = canUseProFeature('share_link', entitlement)
 
-  const tryOpen = async () => {
-    let current = getCapabilitiesSnapshot()
-    if (!canUseProFeature('share_link', current)) {
-      await checkCapabilities({ force: true }).catch(() => false)
-      current = getCapabilitiesSnapshot()
-    }
-    if (!canUseProFeature('share_link', current)) {
-      openEarlyAccess('pro_feature')
-      return
-    }
+  const tryOpen = () => {
     setOpen(true)
     setLink('')
     setError('')
@@ -118,14 +100,12 @@ export function ShareLinkButton({ workspace, squads, sessionName, sessionDescrip
         squads: squads ?? liveSquads,
         language,
         notes,
-        branding: resolvePackBranding(brandKit, { pro: allowed }),
+        branding: resolvePackBranding(brandKit, { pro: true }),
       })
       const result = await createShareLink(payload)
       setLink(result.url)
     } catch (caught) {
       setError(errorMessage(caught, language))
-      // If the server revoked access (expired subscription), refresh the gate.
-      if (caught instanceof ShareLinkError && caught.code === 'pro_required') void checkCapabilities({ force: true })
     } finally {
       setBusy(false)
     }
@@ -143,13 +123,12 @@ export function ShareLinkButton({ workspace, squads, sessionName, sessionDescrip
         size="sm"
         variant="secondary"
         type="button"
-        onClick={() => void tryOpen()}
+        onClick={tryOpen}
         data-share-link-button=""
         title={copy.description}
       >
         <Share2 className="size-3.5" aria-hidden="true" />
         {copy.button}
-        {!allowed ? <ProBadge className="ms-0.5" /> : null}
       </Button>
       {open ? (
         <Dialog

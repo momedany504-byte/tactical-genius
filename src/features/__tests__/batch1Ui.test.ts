@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import analystPage from '../analyst/AnalystPage.tsx?raw'
-import earlyAccessModal from '../early-access/EarlyAccessModal.tsx?raw'
 import studioExportMenu from '../studio/StudioExportMenu.tsx?raw'
 import editorToolbar from '../studio/editor/EditorToolbar.tsx?raw'
 import editorTools from '../studio/editor/editorTools.ts?raw'
@@ -73,39 +72,34 @@ describe('Batch 1 local-first UI boundaries', () => {
     expect(newBoardDialog).not.toContain('set-piece-template')
   })
 
-  it('gates Pro tools on server entitlements and opens Early Access for locked controls instead of hiding them', () => {
-    expect(brandKitCard).toContain("canUseProFeature('brand_kit', entitlement)")
-    expect(brandKitCard).toContain("openEarlyAccess('pro_feature')")
+  it('keeps every tool free: no Pro gates, badges or Early Access modals anywhere in the UI', () => {
+    // The platform is 100% free — no feature may be locked behind a paywall.
     expect(brandKitCard).toContain('downscaleBrandLogoFile')
-    expect(editorToolbar).toContain("canUseProFeature('pressing_tools', entitlement)")
-    expect(editorToolbar).toContain("openEarlyAccess('pro_feature')")
-    expect(editorToolbar).toContain('<ProBadge')
+    expect(brandKitCard).not.toContain('canUseProFeature')
+    expect(brandKitCard).not.toContain('openEarlyAccess')
+    expect(editorToolbar).not.toContain('canUseProFeature')
+    expect(editorToolbar).not.toContain('openEarlyAccess')
+    expect(editorToolbar).not.toContain('<ProBadge')
     expect(editorToolbar).toContain('data-tactical-layers-toggle=""')
     expect(editorTools).toContain("id: 'press-zone', label: 'Press Zone'")
     expect(editorTools).toContain("id: 'cover-shadow', label: 'Cover Shadow'")
-    expect(editorTools).toContain('pro: true')
-    expect(studioExportMenu).toContain("canUseProFeature('match_pack_pdf', entitlement)")
+    expect(studioExportMenu).not.toContain('canUseProFeature')
+    expect(studioExportMenu).not.toContain('openEarlyAccess')
     expect(studioExportMenu).toContain('<MatchDayPackDialog')
+    expect(app).not.toContain('EarlyAccessModal')
   })
 
-  it('opens Early Access at quota exhaustion without queueing providers and keeps local engineering off the primary Analyst view', () => {
+  it('runs analysis without a quota gate and keeps local engineering off the primary Analyst view', () => {
     expect(analystPage).not.toContain('data-run-local-shape-check=""')
-    expect(analystPage).toContain('data-analysis-quota-mirror=""')
+    expect(analystPage).not.toContain('data-analysis-quota-mirror=""')
     expect(analystPage).not.toContain('tg:local-shape-check')
-    expect(analystPage).toContain("openEarlyAccess('quota_reached')")
+    expect(analystPage).not.toContain('openEarlyAccess')
     expect(analystPage).not.toContain('computeLocalGeometricMetrics')
     expect(analystPage).not.toContain('Local Engineering Analysis')
     expect(analystPage).not.toContain('Run free shape check')
     expect(analystPage).not.toContain('Sign in to request an analysis.')
-    // The client-side "mirror says exhausted" guard runs before any enqueue fetch.
-    const guard = analystPage.indexOf('quotaMirror.remaining === 0')
-    const enqueue = analystPage.indexOf('await enqueueAnalysis(payload)')
-    expect(guard).toBeGreaterThan(-1)
-    expect(enqueue).toBeGreaterThan(guard)
-    expect(earlyAccessModal).toContain('/api/early-access')
-    expect(earlyAccessModal).toContain('copy.titles[reason]')
-    expect(earlyAccessModal).not.toContain('data-early-access-local=""')
-    expect(earlyAccessModal).toContain('to="/refund"')
-    expect(app).toContain('<EarlyAccessModal />')
+    // Analysis is enqueued directly; no client-side quota guard blocks it.
+    expect(analystPage).not.toContain('quotaMirror.remaining === 0')
+    expect(analystPage).toContain('await enqueueAnalysis(payload)')
   })
 })

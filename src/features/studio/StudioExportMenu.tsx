@@ -3,9 +3,6 @@ import { ChevronDown, Download, FileImage, FileText, FolderInput, LoaderCircle }
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { PopoverMenu, toolbarMenuItemClassName } from '@/components/ui/PopoverMenu'
-import { ProBadge } from '@/components/ui/ProBadge'
-import { canUseProFeature } from '@/config/entitlements'
-import { openEarlyAccess } from '@/features/early-access/earlyAccessState'
 import { MatchDayPackDialog } from '@/features/match-day-pack/MatchDayPackDialog'
 import { downloadBlob } from '@/services/export/download'
 import {
@@ -23,7 +20,6 @@ import { useLanguage } from '@/services/localization'
 import { useStudioStore } from '@/store'
 import { useProjectFileTransfer } from '@/features/project-files/useProjectFileTransfer'
 import { useProjectStore } from '@/store/projectStore'
-import { useCapabilities } from '@/services/auth/capabilities'
 
 type DrillExportFormat = 'pdf' | 'png'
 
@@ -38,10 +34,7 @@ export function StudioExportMenu() {
   const [error, setError] = useState('')
   const [drillOpen, setDrillOpen] = useState(false)
   const [matchDayOpen, setMatchDayOpen] = useState(false)
-  const entitlement = useCapabilities()
   const brandKit = useProjectStore((state) => state.brandKit)
-  const proOutputAccess = canUseProFeature('brand_kit', entitlement)
-  const matchDayUnlocked = canUseProFeature('match_pack_pdf', entitlement)
   const projectFile = useProjectFileTransfer()
 
   const exportPng = async () => {
@@ -51,7 +44,7 @@ export function StudioExportMenu() {
     try {
       const state = useStudioStore.getState()
       await exportStudioPng(state.session.name, state.session.activeFormat, {
-        brandKit, isPro: proOutputAccess, language,
+        brandKit, isPro: true, language,
       })
     } catch {
       setError(t('The pitch image could not be exported. Please try again.'))
@@ -100,12 +93,11 @@ export function StudioExportMenu() {
           data-export-match-day-pack=""
           aria-label={t('Unified Match Day Pack')}
           title={t('Match Day Report, Before & After, Player Card and WhatsApp Brief')}
-          onClick={() => { close(); if (!matchDayUnlocked) { openEarlyAccess('pro_feature'); return } setMatchDayOpen(true) }}
+          onClick={() => { close(); setMatchDayOpen(true) }}
           className={toolbarMenuItemClassName}
         >
           <FileText className="size-3.5" aria-hidden="true" />
           {t('Match Day Pack')}
-          {!matchDayUnlocked ? <ProBadge className="ms-0.5" /> : null}
         </button>
         <div className="my-1 border-t border-line/70" aria-hidden="true" />
         <p className="px-2.5 pb-0.5 pt-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Project File')}</p>
@@ -122,7 +114,7 @@ export function StudioExportMenu() {
     </PopoverMenu>
     {error ? <p role="alert" className="fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel">{error}</p> : null}
     {projectFile.message ? <p role={projectFile.message.tone === 'error' ? 'alert' : 'status'} className={projectFile.message.tone === 'error' ? 'fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel' : 'fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-turf-400/30 bg-[#0c2118] px-3 py-2 text-[11px] text-turf-200 shadow-panel'}>{projectFile.message.text}</p> : null}
-    {drillOpen ? <DrillCardDialog language={language} onClose={() => setDrillOpen(false)} isPro={proOutputAccess} /> : null}
+    {drillOpen ? <DrillCardDialog language={language} onClose={() => setDrillOpen(false)} isPro /> : null}
     {matchDayOpen ? <MatchDayPackDialog open onClose={() => setMatchDayOpen(false)} /> : null}
   </div>
 }

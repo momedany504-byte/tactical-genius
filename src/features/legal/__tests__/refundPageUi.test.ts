@@ -16,19 +16,18 @@ describe('standalone Refund & Cancellation Policy page wiring', () => {
     expect(legalPage).toContain('legalDocument.lastUpdatedLabel ?? formatLastUpdated')
   })
 
-  it('links Refund Policy and Pricing directly in both footers beside Privacy and Terms, and cross-links from Terms', () => {
+  it('keeps the legal links in both footers and drops the retired Pricing link (platform is free)', () => {
     for (const source of [siteFooter, appShell]) {
-      expect(source).toContain('to="/pricing"')
       expect(source).toContain('to="/privacy"')
       expect(source).toContain('to="/terms"')
       expect(source).toContain('to="/refund"')
       expect(source).toContain("t('Refund Policy')")
-      expect(source).toContain("language === 'ar' ? 'الأسعار' : t('Pricing')")
-      const pricingLink = source.indexOf('to="/pricing"')
+      // The platform is 100% free: no Pricing link remains in any footer.
+      expect(source).not.toContain('to="/pricing"')
+      expect(source).not.toContain("t('Pricing')")
       const privacy = source.indexOf('to="/privacy"')
       const terms = source.indexOf('to="/terms"')
       const refund = source.indexOf('to="/refund"')
-      expect(pricingLink).toBeLessThan(privacy)
       expect(privacy).toBeLessThan(terms)
       expect(terms).toBeLessThan(refund)
     }

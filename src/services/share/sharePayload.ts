@@ -46,6 +46,11 @@ export interface SharedPlayerBriefBranding {
   coachName: string | null
   primaryColor: string
   secondaryColor: string
+  /** Export card template chosen in Club Identity. */
+  cardTemplate?: 'classic' | 'dark-minimal' | 'matchday'
+  /** Optional club contact footer fields. */
+  contactInstagram?: string | null
+  contactWhatsapp?: string | null
   logoDataUrl: string | null
 }
 
@@ -139,6 +144,16 @@ function sharedBriefText(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length <= max
 }
 
+/** Optional bounded text field: absent/null is fine, a value must be a short string. */
+function optionalBriefText(value: unknown, max: number): boolean {
+  return value === undefined || value === null || sharedBriefText(value, max)
+}
+
+const CARD_TEMPLATES = ['classic', 'dark-minimal', 'matchday'] as const
+function optionalCardTemplate(value: unknown): boolean {
+  return value === undefined || (typeof value === 'string' && (CARD_TEMPLATES as readonly string[]).includes(value))
+}
+
 function validSharedPlayerBrief(value: unknown): value is SharedPlayerBrief {
   if (!isRecord(value)) return false
   if (!sharedBriefText(value.matchweekId, 200) || !value.matchweekId
@@ -162,6 +177,9 @@ function validSharedPlayerBrief(value: unknown): value is SharedPlayerBrief {
     || !/^#[0-9a-f]{6}$/i.test(branding.primaryColor) || !sharedBriefText(branding.secondaryColor, 7)
     || !/^#[0-9a-f]{6}$/i.test(branding.secondaryColor)
     || (branding.coachName !== null && !sharedBriefText(branding.coachName, 120))
+    || !optionalCardTemplate(branding.cardTemplate)
+    || !optionalBriefText(branding.contactInstagram, 100)
+    || !optionalBriefText(branding.contactWhatsapp, 100)
     || (branding.logoDataUrl !== null && (typeof branding.logoDataUrl !== 'string'
       || (!isBrandLogoDataUrl(branding.logoDataUrl) && !isBrandLogoUrl(branding.logoDataUrl))))) return false
   return true
@@ -174,6 +192,9 @@ function validSharedBranding(value: unknown): value is SharedBoardBranding {
     && sharedBriefText(value.primaryColor, 7) && /^#[0-9a-f]{6}$/i.test(value.primaryColor)
     && sharedBriefText(value.secondaryColor, 7) && /^#[0-9a-f]{6}$/i.test(value.secondaryColor)
     && (value.coachName === null || sharedBriefText(value.coachName, 120))
+    && optionalCardTemplate(value.cardTemplate)
+    && optionalBriefText(value.contactInstagram, 100)
+    && optionalBriefText(value.contactWhatsapp, 100)
     && (value.logoDataUrl === null || (typeof value.logoDataUrl === 'string'
       && (isBrandLogoDataUrl(value.logoDataUrl) || isBrandLogoUrl(value.logoDataUrl))))
     && typeof value.watermark === 'boolean'

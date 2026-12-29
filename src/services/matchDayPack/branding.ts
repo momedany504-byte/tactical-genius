@@ -8,6 +8,9 @@ export interface PackBranding {
   coachName: string | null
   primaryColor: string
   secondaryColor: string
+  cardTemplate?: 'classic' | 'dark-minimal' | 'matchday'
+  contactInstagram?: string | null
+  contactWhatsapp?: string | null
   /** Inline Data URL (local fallback) or the R2 public URL. */
   logoDataUrl: string | null
   /** Free exports carry a small product watermark; Pro exports never do. */
@@ -28,15 +31,15 @@ export const DEFAULT_PACK_BRANDING: PackBranding = {
  * Accepts the persisted brand-kit value rather than trusting its shape. An
  * invalid or missing kit always falls back to the Tactical Genius document
  * chrome, including when older data or a partial import is encountered.
+ *
+ * The platform is 100% free: no export ever carries a product watermark. A
+ * valid saved Club Brand Kit styles the document chrome; otherwise the neutral
+ * Tactical Genius chrome is used.
  */
 export function resolvePackBranding(
   brandKit: unknown,
-  options: { pro?: boolean } = {},
+  _options: { pro?: boolean } = {},
 ): PackBranding {
-  // UI/export callers pass the server-verified entitlement. The permissive
-  // default preserves the original document-model API for older callers.
-  const pro = options.pro !== false
-  if (!pro) return { ...DEFAULT_PACK_BRANDING, watermark: true }
   if (!isValidBrandKit(brandKit)) return { ...DEFAULT_PACK_BRANDING, watermark: false }
   const kit: ClubBrandKit = brandKit
   return {
@@ -45,6 +48,9 @@ export function resolvePackBranding(
     coachName: kit.coachName?.trim() || null,
     primaryColor: kit.primaryColor,
     secondaryColor: kit.secondaryColor,
+    cardTemplate: kit.cardTemplate ?? 'classic',
+    contactInstagram: kit.contactInstagram?.trim() || null,
+    contactWhatsapp: kit.contactWhatsapp?.trim() || null,
     logoDataUrl: brandKitLogoSource(kit),
     watermark: false,
   }
