@@ -17,13 +17,14 @@ describe('queued analysis result validation', () => {
     expect(() => validateQueuedAnalysisResult({ ...makeQueuedResult(), createdAt: 'not-a-date' })).toThrow(/creation date/)
   })
 
-  it('normalizes a blank subordinate transition field in the nested tactical result', () => {
+  it('rejects a blank defense_to_attack transition field (never normalized to placeholder)', () => {
     const broken = makeTacticalOutput()
     broken.strengths = []
     ;(broken.principles_of_play.transitions as { defense_to_attack: string }).defense_to_attack = ''
-    const validated = validateQueuedAnalysisResult({ ...makeQueuedResult(), result: broken })
-    expect(validated.result.principles_of_play.transitions.defense_to_attack).toBe(DEFAULT_ANALYSIS_TEXT)
-    expect(validated.result.strengths).toEqual([])
+    expect(() => validateQueuedAnalysisResult({ ...makeQueuedResult(), result: broken })).toThrow(
+      /principles_of_play\.transitions\.defense_to_attack/,
+    )
+    expect(DEFAULT_ANALYSIS_TEXT).toBe('Not specified.')
   })
 
   it('still rejects a nested result missing a required top-level section', () => {

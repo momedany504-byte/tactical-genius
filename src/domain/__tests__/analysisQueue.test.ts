@@ -53,19 +53,26 @@ describe('tactical analysis output schema (v2)', () => {
         const raw = clone()
         const principles = raw.principles_of_play as Record<string, Record<string, unknown>>
         delete principles[phase]![key]
-        const missing = validateTacticalAnalysisOutput(raw).principles_of_play as unknown as Record<string, Record<string, unknown>>
-        expect(missing[phase]![key], `missing ${phase}.${key}`).toBe(DEFAULT_ANALYSIS_TEXT)
-
         const empty = clone()
         const emptyPrinciples = empty.principles_of_play as Record<string, Record<string, unknown>>
         emptyPrinciples[phase]![key] = ''
+
+        // Transition fields are coach-critical: never normalized to a placeholder.
+        if (phase === 'transitions') {
+          expect(() => validateTacticalAnalysisOutput(raw)).toThrow(`principles_of_play.${phase}.${key}`)
+          expect(() => validateTacticalAnalysisOutput(empty)).toThrow(`principles_of_play.${phase}.${key}`)
+          continue
+        }
+
+        const missing = validateTacticalAnalysisOutput(raw).principles_of_play as unknown as Record<string, Record<string, unknown>>
+        expect(missing[phase]![key], `missing ${phase}.${key}`).toBe(DEFAULT_ANALYSIS_TEXT)
         const blank = validateTacticalAnalysisOutput(empty).principles_of_play as unknown as Record<string, Record<string, unknown>>
         expect(blank[phase]![key], `empty ${phase}.${key}`).toBe(DEFAULT_ANALYSIS_TEXT)
       }
     }
 
-    // A wholly missing phase is also normalized field by field.
-    for (const phase of Object.keys(expected)) {
+    // A wholly missing phase is also normalized field by field (non-transition fields only).
+    for (const phase of ['in_possession', 'out_of_possession']) {
       const raw = clone()
       const principles = raw.principles_of_play as Record<string, unknown>
       delete principles[phase]

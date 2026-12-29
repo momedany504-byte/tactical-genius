@@ -20,7 +20,6 @@ import {
 } from '../../../../server/analysisProviders'
 import type { ProviderDefinition, ProviderEnvironment } from '../../../../server/analysisProviders'
 import { makeTacticalOutput } from '@/test/analysisFixture'
-import { DEFAULT_ANALYSIS_TEXT } from '@/domain/analysisQueue'
 
 const FULL_ENV: ProviderEnvironment = {
   GEMINI_API_KEY: 'gemini-key',
@@ -478,18 +477,14 @@ describe('provider HTTP adapter', () => {
     expect(compact.facts[0]).toMatchObject({ id: 'fact-0', label: 'Measurement 0', value: 0, unit: 'metres' })
   })
 
-  it('accepts a complete Gemini output whose transition subfield is empty by filling a safe default', async () => {
+  it('rejects a Gemini output whose transition subfield is empty (never normalized to placeholder)', async () => {
     const output = makeTacticalOutput()
     output.principles_of_play.transitions.defense_to_attack = '   '
     delete (output.principles_of_play.transitions as unknown as Record<string, unknown>).attack_to_defense
     const fetcher = vi.fn(async () => chatResponse(JSON.stringify(output)))
-    const validated = await requestProviderAnalysis(provider({ name: 'gemini' }), MESSAGES, fetcher as unknown as typeof fetch)
-    expect(validated.principles_of_play.transitions).toEqual({
-      attack_to_defense: DEFAULT_ANALYSIS_TEXT,
-      defense_to_attack: DEFAULT_ANALYSIS_TEXT,
-    })
-    expect(validated.executive_summary).toBe(output.executive_summary)
-    expect(validated.strengths).toHaveLength(output.strengths.length)
+    await expect(
+      requestProviderAnalysis(provider({ name: 'gemini' }), MESSAGES, fetcher as unknown as typeof fetch),
+    ).rejects.toThrow(/principles_of_play\.transitions\.(attack_to_defense|defense_to_attack)/)
   })
 
   it('repairs fenced OpenRouter output with prose, comments, trailing commas and literal newlines', async () => {

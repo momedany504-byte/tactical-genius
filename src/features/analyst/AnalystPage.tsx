@@ -5,6 +5,7 @@ import {
   BrainCircuit,
   CheckCircle2,
   Clock3,
+  Drill,
   LoaderCircle,
   Move,
   Radar,
@@ -19,10 +20,11 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { ProBadge } from '@/components/ui/ProBadge'
+import { cn } from '@/lib/cn'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { ANALYST_MODES, MATCH_FORMATS } from '@/domain'
-import type { AnalysisBoardAction, AnalysisQueueRow, AnalystMode, QueuedAnalysisResult } from '@/domain'
+import { MATCH_FORMATS } from '@/domain'
+import type { AnalysisBoardAction, AnalysisQueueRow, QueuedAnalysisResult } from '@/domain'
 import type {
   AnalysisPrinciplesInPossession,
   AnalysisPrinciplesOutOfPossession,
@@ -39,9 +41,9 @@ import {
   saveQueuedAnalysisHistory,
 } from '@/services/analysis/history'
 import { buildAnalysisPayload, DEFAULT_ANALYSIS_MODE, linkedTeamPrinciples } from '@/services/analysis/payload'
-import { watchAnalysisJob } from '@/services/analysis/realtime'
 import { guestQuotaUsed, readGuestQuotaMirror, syncGuestQuotaFromServer, writeGuestQuotaMirror } from '@/services/analysis/quota'
 import { buildQueuedAnalysisResult } from '@/services/analysis/validation'
+import { useAnalysisContext } from '@/services/analysis/analysisContext'
 import type { ApplyBoardActionSkipReasons } from '@/services/analysis/applyBoardActions'
 import { readSimulationRunDraft } from '@/services/simulation/draftRun'
 import { getLocalScopeKey, scopeForKey, subscribeLocalScope } from '@/services/persistence/scope'
@@ -76,8 +78,6 @@ const PROGRESS_WIDTH: Record<number, string> = {
   4: 'w-[92%]',
 }
 
-type DraftMessage = { key?: string; text?: string } | null
-
 const IN_POSSESSION_ITEMS: ReadonlyArray<{ key: keyof AnalysisPrinciplesInPossession; label: string }> = [
   { key: 'width', label: 'Width' },
   { key: 'depth', label: 'Depth' },
@@ -108,24 +108,6 @@ const CLIENT_ERROR_KEYS: Record<AnalysisClientError['code'], string> = {
   'rate-limit': 'Too many requests for now. Please wait a moment and try again.',
 }
 
-const ANALYST_MODE_COPY: Record<AnalystMode, { en: string; ar: string; descriptionEn: string; descriptionAr: string; feature: 'counter_tactic' | 'transition_audit' | 'drill_generator' | null }> = {
-  standard: { en: 'Full Analysis', ar: 'تحليل شامل', descriptionEn: 'Full Principles of Play breakdown.', descriptionAr: 'تحليل كامل لمبادئ اللعب.', feature: null },
-  'counter-tactic': { en: 'Counter-Tactic', ar: 'التكتيك المضاد', descriptionEn: 'Structured answers to the opponent setup.', descriptionAr: 'إجابات منظمة لتشكيل الخصم.', feature: 'counter_tactic' },
-  'transition-audit': { en: 'Transition Audit', ar: 'تدقيق الانتقالات', descriptionEn: 'Attack↔defense gaps between keyframes.', descriptionAr: 'فجوات الهجوم↔الدفاع بين الإطارات المفتاحية.', feature: 'transition_audit' },
-  'drill-generator': { en: 'Drill Generator', ar: 'مولّد التمارين', descriptionEn: 'A training drill derived from this board.', descriptionAr: 'تمرين تدريبي مشتق من هذه اللوحة.', feature: 'drill_generator' },
-}
-
-interface ActiveJob {
-  id: string
-  language: 'en' | 'ar'
-  hash: string
-}
-
-interface DisplayedResult {
-  record: QueuedAnalysisResult
-  language: 'en' | 'ar'
-}
-
 export function AnalystPage() {
   const { language, t } = useLanguage()
   const navigate = useNavigate()
@@ -137,11 +119,8 @@ export function AnalystPage() {
   const workspace = useStudioStore(selectActiveWorkspace)
   const format = useStudioStore(selectActiveFormat)
   const squads = useStudioStore((state) => state.squads)
+  const { activeJob, stage, displayed, message, submitting, startJob, setDisplayed, setMessage, setStage, setSubmitting } = useAnalysisContext()
   const [usePrinciples, setUsePrinciples] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
-  const [activeJob, setActiveJob] = useState<ActiveJob | null>(null)
-  const [stage, setStage] = useState(1)
-  const [displayed, setDisplayed] = useState<DisplayedResult | null>(null)
   const [historyState, setHistoryState] = useState<{ key: string; items: QueuedAnalysisResult[] }>(() => ({
     key: scopeKey,
     items: readQueuedAnalysisHistory(scope),
@@ -151,11 +130,9 @@ export function AnalystPage() {
   const refreshHistory = useCallback((targetKey: string, targetScope: typeof scope) => {
     setHistoryState({ key: targetKey, items: readQueuedAnalysisHistory(targetScope) })
   }, [])
-  const [message, setMessage] = useState<DraftMessage>(null)
   const entitlement = useCapabilities()
   const isAdmin = entitlement.isAdmin
   const hasPaidAnalysisAccess = entitlement.isAdmin || entitlement.pro || entitlement.packCredits > 0
-  const [analystMode, setAnalystMode] = useState<AnalystMode>('standard')
   const [quotaMirror, setQuotaMirror] = useState(() => readGuestQuotaMirror())
   const quotaUsed = guestQuotaUsed(quotaMirror)
 
@@ -168,7 +145,6 @@ export function AnalystPage() {
   const busy = submitting || activeJob !== null
   const simulationDraft = useMemo(() => readSimulationRunDraft(scope.key, format), [scope.key, format])
   const keyframeCount = workspace.simulation?.frames.length ?? 0
-  const transitionModeNeedsKeyframes = analystMode === 'transition-audit' && keyframeCount < 2
 
   // Refresh the mirrored lifetime allowance from the server. This never queues
   // a job or calls an AI provider; the server remains the source of truth.
@@ -182,34 +158,31 @@ export function AnalystPage() {
   useEffect(() => {
     if (!activeJob) return
     const timers = STAGE_SCHEDULE.map(({ stage: nextStage, delay }) =>
-      setTimeout(() => setStage((current) => Math.max(current, nextStage)), delay),
+      setTimeout(() => setStage(Math.max(stage, nextStage)), delay),
     )
     return () => timers.forEach((timer) => clearTimeout(timer))
   }, [activeJob])
 
-  const settleCompleted = useCallback((row: AnalysisQueueRow, resultLanguage: 'en' | 'ar', hash: string) => {
+  const settleCompleted = useCallback((row: AnalysisQueueRow, language: 'en' | 'ar', hash: string) => {
     try {
       const record: QueuedAnalysisResult = buildQueuedAnalysisResult(row)
-      setDisplayed({ record, language: resultLanguage })
+      setDisplayed(record, language)
       saveQueuedAnalysisHistory(record, scope)
       saveCachedAnalysis(scope, hash, record)
       refreshHistory(scopeKey, scope)
-      setActiveJob(null)
       setSubmitting(false)
       setStage(4)
       setMessage(null)
       void checkCapabilities({ force: true })
     } catch {
-      setActiveJob(null)
       setSubmitting(false)
       setStage(1)
-      setDisplayed(null)
+      setDisplayed(null, language)
       setMessage({ key: 'The analysis response could not be read. Please try again.' })
     }
   }, [refreshHistory, scope, scopeKey])
 
   const settleFailed = useCallback(() => {
-    setActiveJob(null)
     setSubmitting(false)
     setStage(1)
     setMessage({ key: 'The deep analysis could not be completed. Please try again when you are ready.' })
@@ -217,45 +190,15 @@ export function AnalystPage() {
     void syncGuestQuotaFromServer({ isAdmin }).then(setQuotaMirror)
   }, [isAdmin])
 
-  // Watch this specific job row with both Supabase Realtime and an immediate
-  // 2.5 s polling fallback. The watcher clears polling and removes the channel
-  // immediately when the row reaches completed/failed (and on unmount).
-  useEffect(() => {
-    if (!activeJob) return
-    const { id: jobId, language: jobLanguage } = activeJob
-    let settled = false
-    const stopWatching = watchAnalysisJob(jobId, {
-      onRow: (row) => {
-        if (settled) return
-        if (row.status === 'completed') {
-          settled = true
-          settleCompleted(row, jobLanguage, activeJob.hash)
-        } else if (row.status === 'failed') {
-          settled = true
-          settleFailed()
-        }
-      },
-    })
-
-    return () => {
-      settled = true
-      stopWatching()
-    }
-  }, [activeJob, settleCompleted, settleFailed])
-
   const runAnalysis = async () => {
     if (busy || !hasInput) return
-    if (transitionModeNeedsKeyframes) {
-      setMessage({ key: 'Add at least two Studio keyframes before running the Transition Audit.' })
-      return
-    }
     if (!hasPaidAnalysisAccess && quotaMirror.remaining === 0) {
       openEarlyAccess('quota_reached')
       return
     }
     setSubmitting(true)
     setMessage(null)
-    setDisplayed(null)
+    setDisplayed(null, language)
     setStage(1)
     try {
       const simulation = simulationDraft ? {
@@ -274,7 +217,6 @@ export function AnalystPage() {
         language,
         includeTeamPrinciples: usePrinciples,
         mode: DEFAULT_ANALYSIS_MODE,
-        analystMode: analystMode === 'standard' ? undefined : analystMode,
         includeBoardActions: canUseProFeature('apply_to_board', entitlement),
         simulation,
       })
@@ -286,7 +228,7 @@ export function AnalystPage() {
       }
       if (receipt.cached_record) {
         const record = receipt.cached_record
-        setDisplayed({ record, language })
+        setDisplayed(record, language)
         saveQueuedAnalysisHistory(record, scope)
         refreshHistory(scopeKey, scope)
         saveCachedAnalysis(scope, payloadHash, record)
@@ -296,7 +238,7 @@ export function AnalystPage() {
         return
       }
       trackEvent('ai_analysis_requested', { language, source: 'analyst' })
-      setActiveJob({ id: receipt.job_id, language, hash: payloadHash })
+      startJob(receipt.job_id, language, payloadHash, (row) => settleCompleted(row, language, payloadHash), settleFailed)
       setSubmitting(false)
     } catch (error) {
       setStage(1)
@@ -321,7 +263,7 @@ export function AnalystPage() {
   }
 
   const selectHistory = (record: QueuedAnalysisResult) => {
-    setDisplayed({ record, language })
+    setDisplayed(record, language)
     setMessage(null)
   }
 
@@ -367,38 +309,7 @@ export function AnalystPage() {
                 </div>
                 <div className="rounded-lg border border-line bg-canvas/40 p-3 text-[11px] leading-5 text-ink-muted" data-analysis-mode="analyst-workflow">
                   <p className="font-semibold text-ink">{t('Analyst workflow')}</p>
-                  <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                    {ANALYST_MODES.map((mode) => {
-                      const option = ANALYST_MODE_COPY[mode]
-                      const unlocked = !option.feature || canUseProFeature(option.feature, entitlement)
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          data-analyst-mode={mode}
-                          aria-pressed={analystMode === mode}
-                          onClick={() => {
-                            if (!unlocked) { openEarlyAccess('pro_feature'); return }
-                            setAnalystMode(mode)
-                            setMessage(null)
-                          }}
-                          className={
-                            analystMode === mode
-                              ? 'rounded-lg border border-turf-400/40 bg-turf-400/10 p-2 text-start text-turf-100'
-                              : 'rounded-lg border border-line bg-surface/40 p-2 text-start text-ink-muted hover:border-line-strong hover:text-ink'
-                          }
-                        >
-                          <span className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                            {option[language]}
-                            {option.feature && !unlocked ? <ProBadge /> : null}
-                          </span>
-                          <span className="mt-0.5 block text-[10px] leading-4 text-ink-subtle">
-                            {language === 'ar' ? option.descriptionAr : option.descriptionEn}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
+                  <p className="mt-1 text-[10px] leading-4 text-ink-muted">{t('One unified analysis returns Overview, Counter-Tactic, Transitions and Drill sections together.')}</p>
                   {simulationDraft ? (
                     <span className="mt-1.5 block text-[10px] text-ink-subtle">
                       {t('Simulation sequence:')} {simulationDraft.frameCount} {t('frames')} · {Math.round(simulationDraft.durationSeconds * 10) / 10} s
@@ -438,18 +349,13 @@ export function AnalystPage() {
                     <span className="font-mono font-semibold text-ink">{quotaUsed} / {GUEST_ANALYSIS_LIFETIME_LIMIT}</span>
                   </p>
                 ) : null}
-                {transitionModeNeedsKeyframes ? (
-                  <p className="text-[11px] leading-4 text-gold-200">
-                    {t('Add at least two Studio keyframes to run the Transition Audit.')}
-                  </p>
-                ) : null}
-                <Button className="w-full" onClick={() => void runAnalysis()} disabled={busy || !hasInput || transitionModeNeedsKeyframes}>
+                <Button className="w-full" onClick={() => void runAnalysis()} disabled={busy || !hasInput}>
                   {busy ? (
                     <span className="inline-flex items-center justify-center gap-2">
                       <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
                       {t('Analysing your setup…')}
                     </span>
-                  ) : t('Analyse my setup')}
+                  ) : t('Analyze Setup')}
                 </Button>
                 {!hasInput ? (
                   <p className="text-[11px] leading-4 text-gold-200">{t('Add at least one player to your lineup before asking for analysis.')}</p>
@@ -679,8 +585,11 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
   const [applyOutcome, setApplyOutcome] = useState<ApplyOutcomeState | null>(null)
   const [canUndo, setCanUndo] = useState(false)
   const [overlayStatus, setOverlayStatus] = useState<OverlayStatus>(null)
+  const [tab, setTab] = useState<'overview' | 'counter-tactic' | 'transitions' | 'drill'>('overview')
   const overlayAnalysisId = useStudioStore((state) => state.aiOverlay?.analysisId ?? null)
   const overlayShown = overlayAnalysisId === record.analysisId
+  const workspace = useStudioStore(selectActiveWorkspace)
+  const awayPlayersCount = workspace.away.lineup.filter((slot) => Boolean(slot.playerId)).length
   const formattedDate = (() => {
     const time = Date.parse(record.createdAt)
     return Number.isFinite(time) ? new Date(time).toLocaleString(language === 'ar' ? 'ar' : 'en') : ''
@@ -745,6 +654,68 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
 
   return (
     <div className="space-y-4" data-analysis-result="" data-user-content="" dir={language === 'ar' ? 'rtl' : 'ltr'}>
+      <div className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-line bg-canvas/60 p-1">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'overview'}
+          onClick={() => setTab('overview')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px] font-semibold transition-colors duration-200',
+            tab === 'overview'
+              ? 'bg-turf-400/10 text-turf-100 shadow-[inset_0_0_0_1px_rgba(63,200,132,0.28)]'
+              : 'text-ink-muted hover:bg-white/[0.04] hover:text-ink',
+          )}
+        >
+          <Sparkles className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
+          {t('Overview')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'counter-tactic'}
+          onClick={() => setTab('counter-tactic')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px] font-semibold transition-colors duration-200',
+            tab === 'counter-tactic'
+              ? 'bg-turf-400/10 text-turf-100 shadow-[inset_0_0_0_1px_rgba(63,200,132,0.28)]'
+              : 'text-ink-muted hover:bg-white/[0.04] hover:text-ink',
+          )}
+        >
+          <CheckCircle2 className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
+          {t('Counter-Tactic')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'transitions'}
+          onClick={() => setTab('transitions')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px] font-semibold transition-colors duration-200',
+            tab === 'transitions'
+              ? 'bg-turf-400/10 text-turf-100 shadow-[inset_0_0_0_1px_rgba(63,200,132,0.28)]'
+              : 'text-ink-muted hover:bg-white/[0.04] hover:text-ink',
+          )}
+        >
+          <Move className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
+          {t('Transitions')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'drill'}
+          onClick={() => setTab('drill')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[12.5px] font-semibold transition-colors duration-200',
+            tab === 'drill'
+              ? 'bg-turf-400/10 text-turf-100 shadow-[inset_0_0_0_1px_rgba(63,200,132,0.28)]'
+              : 'text-ink-muted hover:bg-white/[0.04] hover:text-ink',
+          )}
+        >
+          <Drill className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
+          {t('Drill')}
+        </button>
+      </div>
       <Card className="p-5 sm:p-6">
         <SectionHeader
           eyebrow={t('Analysis result')}
@@ -779,140 +750,192 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
         </Card>
       ) : null}
 
-      <Card className="p-5 sm:p-6">
-        <SectionHeader eyebrow={t('Game model')} title={t('Principles of Play')} headingLevel="h2" />
-        <div className="mt-4 grid gap-3 lg:grid-cols-3">
-          <PrinciplesCard title="In Possession" icon={<Target className="size-4" />} items={inPossession} />
-          <PrinciplesCard title="Out of Possession" icon={<Radar className="size-4" />} items={outOfPossession} />
-          <PrinciplesCard title="Transitions" icon={<Move className="size-4" />} items={transitions} />
-        </div>
-      </Card>
-
-      <Card className="p-5 sm:p-6">
-        <SectionHeader eyebrow={t('Setup diagnosis')} title={t('Strengths and Gaps')} headingLevel="h2" />
-        <div className="mt-4 grid gap-3 lg:grid-cols-2">
-          <ResultListCard title="Strengths" items={strengths} tone="turf" zoneLabel="Exploitable zone" />
-          <ResultListCard title="Weaknesses and Gaps" items={gaps} tone="danger" zoneLabel="Vulnerability zone" />
-        </div>
-      </Card>
-
-      <Card className="p-5 sm:p-6">
-        <SectionHeader eyebrow={t('Individual instructions')} title={t('Player-by-Player Movements')} headingLevel="h2" />
-        {result.player_by_player_movements.length ? (
-          <div className="mt-4 space-y-3">
-            {result.player_by_player_movements.map((item, index) => (
-              <article key={`${item.player_label}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-                    <Users className="size-4 text-turf-300" /><bdi>{item.player_label}</bdi>
-                  </h3>
-                  <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2 py-1 text-[10px] font-medium text-sky-100"><bdi>{item.current_role}</bdi></span>
-                </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Off-ball movement')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.off_ball_movement}</bdi></p>
+      {/* Overview: Structural + Principles + Strengths + Player + Solutions + AI Overlay + Apply */}
+      {tab === 'overview' && (
+        <>
+          {structuralLayer.length ? (
+            <Card className="p-5 sm:p-6" data-analysis-structural-layer="">
+              <SectionHeader
+                eyebrow={t('Full Analysis')}
+                title={t('Structural Decision Layer')}
+                headingLevel="h2"
+                description={t('The structural consequence, the exact fix and its trade-off grounded in the computed geometry.')}
+              />
+              <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                {structuralLayer.map((item) => (
+                  <div key={item.label} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                    <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t(item.label)}</dt>
+                    <dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.value}</bdi></dd>
                   </div>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Trigger')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.trigger}</bdi></p>
-                  </div>
-                  <div className="rounded-lg border border-turf-400/25 bg-turf-400/[0.06] p-2.5">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Exact adjustment')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.exact_adjustment}</bdi></p>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-4 text-[11px] text-ink-subtle">{t('No entries returned.')}</p>
-        )}
-      </Card>
+                ))}
+              </dl>
+            </Card>
+          ) : null}
 
-      <Card className="p-5 sm:p-6">
-        <SectionHeader eyebrow={t('Match plan')} title={t('Actionable Tactical Solutions')} headingLevel="h2" />
-        {result.actionable_tactical_solutions.length ? (
-          <div className="mt-4 space-y-3">
-            {result.actionable_tactical_solutions.map((item, index) => (
-              <article key={`${item.problem}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-red-200">{t('Problem')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.problem}</bdi></p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Solution')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.solution}</bdi></p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Expected outcome')}</p>
-                    <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.expected_outcome}</bdi></p>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-4 text-[11px] text-ink-subtle">{t('No entries returned.')}</p>
-        )}
-      </Card>
+          <Card className="p-5 sm:p-6">
+            <SectionHeader eyebrow={t('Game model')} title={t('Principles of Play')} headingLevel="h2" />
+            <div className="mt-4 grid gap-3 lg:grid-cols-3">
+              <PrinciplesCard title="In Possession" icon={<Target className="size-4" />} items={inPossession} />
+              <PrinciplesCard title="Out of Possession" icon={<Radar className="size-4" />} items={outOfPossession} />
+              <PrinciplesCard title="Transitions" icon={<Move className="size-4" />} items={transitions} />
+            </div>
+          </Card>
 
-      {result.counter_tactic?.length ? (
-        <Card className="p-5 sm:p-6" data-analysis-counter-tactic="">
-          <SectionHeader
-            eyebrow={t('Pro AI upgrade')}
-            title={t('Counter-Tactic')}
-            headingLevel="h2"
-            actions={<Badge size="sm" tone="turf">{t('Counter-Tactic')}</Badge>}
-          />
-          <div className="mt-4 grid gap-3 lg:grid-cols-2">
-            {result.counter_tactic.map((item, index) => (
-              <article key={`${item.adjustment}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
-                <h3 className="text-[12.5px] font-semibold leading-5 text-ink"><bdi>{item.adjustment}</bdi></h3>
-                <dl className="mt-3 space-y-2 text-[11.5px] leading-5">
-                  <div><dt className="font-semibold text-turf-200">{t('Reason')}</dt><dd className="text-ink-muted"><bdi>{item.reason}</bdi></dd></div>
-                  <div><dt className="font-semibold text-sky-100">{t('Execution')}</dt><dd className="text-ink-muted"><bdi>{item.execution}</bdi></dd></div>
-                  <div><dt className="font-semibold text-gold-200">{t('Risk')}</dt><dd className="text-ink-muted"><bdi>{item.risk}</bdi></dd></div>
-                  {item.pressing_trap_trigger ? <div><dt className="font-semibold text-turf-200">{t('Pressing trap trigger')}</dt><dd className="text-ink-muted"><bdi>{item.pressing_trap_trigger}</bdi></dd></div> : null}
-                  {item.target_half_space ? <div><dt className="font-semibold text-sky-100">{t('Target half-space')}</dt><dd className="text-ink-muted"><bdi>{item.target_half_space}</bdi></dd></div> : null}
-                  {item.opponent_kill_sequence ? <div><dt className="font-semibold text-gold-200">{t('Opponent kill sequence')}</dt><dd className="text-ink-muted"><bdi>{item.opponent_kill_sequence}</bdi></dd></div> : null}
-                  {item.trade_off ? <div><dt className="font-semibold text-ink-muted">{t('Trade-off')}</dt><dd className="text-ink-muted"><bdi>{item.trade_off}</bdi></dd></div> : null}
-                </dl>
-              </article>
-            ))}
-          </div>
-        </Card>
-      ) : null}
+          <Card className="p-5 sm:p-6">
+            <SectionHeader eyebrow={t('Setup diagnosis')} title={t('Strengths and Gaps')} headingLevel="h2" />
+            <div className="mt-4 grid gap-3 lg:grid-cols-2">
+              <ResultListCard title="Strengths" items={strengths} tone="turf" zoneLabel="Exploitable zone" />
+              <ResultListCard title="Weaknesses and Gaps" items={gaps} tone="danger" zoneLabel="Vulnerability zone" />
+            </div>
+          </Card>
 
-      {result.transition_audit?.length ? (
-        <Card className="p-5 sm:p-6" data-analysis-transition-audit="">
-          <SectionHeader
-            eyebrow={t('Pro AI upgrade')}
-            title={t('Keyframe Transition Audit')}
-            headingLevel="h2"
-            actions={<Badge size="sm" tone="info">{t('Transition Audit')}</Badge>}
-          />
-          <div className="mt-4 space-y-3">
-            {result.transition_audit.map((item, index) => (
-              <article key={`${item.transition}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
-                <h3 className="text-[12.5px] font-semibold text-ink"><bdi>{item.transition}</bdi></h3>
-                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-red-200">{t('Gap')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.gap}</bdi></dd></div>
-                  <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Pressing risk')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.pressing_risk}</bdi></dd></div>
-                  <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Cover shadow')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.cover_shadow}</bdi></dd></div>
-                  <div className="rounded-lg border border-turf-400/25 bg-turf-400/[0.06] p-2.5"><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Fix')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.fix}</bdi></dd></div>
-                  {item.recovery_distance_meters ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Recovery distance (m)')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.recovery_distance_meters}</bdi></dd></div> : null}
-                  {item.most_exposed_channel ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Most exposed channel')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.most_exposed_channel}</bdi></dd></div> : null}
-                  {item.counter_press_rule ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Counter-press rule')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.counter_press_rule}</bdi></dd></div> : null}
-                </dl>
-              </article>
-            ))}
-          </div>
-        </Card>
-      ) : null}
+          <Card className="p-5 sm:p-6">
+            <SectionHeader eyebrow={t('Individual instructions')} title={t('Player-by-Player Movements')} headingLevel="h2" />
+            {result.player_by_player_movements.length ? (
+              <div className="mt-4 space-y-3">
+                {result.player_by_player_movements.map((item, index) => (
+                  <article key={`${item.player_label}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+                        <Users className="size-4 text-turf-300" /><bdi>{item.player_label}</bdi>
+                      </h3>
+                      <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2 py-1 text-[10px] font-medium text-sky-100"><bdi>{item.current_role}</bdi></span>
+                    </div>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Off-ball movement')}</p>
+                        <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.off_ball_movement}</bdi></p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Trigger')}</p>
+                        <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.trigger}</bdi></p>
+                      </div>
+                      <div className="rounded-lg border border-turf-400/25 bg-turf-400/[0.06] p-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Exact adjustment')}</p>
+                        <p className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.exact_adjustment}</bdi></p>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-4 text-[11px] text-ink-subtle">{t('No entries returned.')}</p>
+            )}
+          </Card>
 
-      {result.drill ? (
+          <Card className="p-5 sm:p-6">
+            <SectionHeader eyebrow={t('Match plan')} title={t('Actionable Tactical Solutions')} headingLevel="h2" />
+            {result.actionable_tactical_solutions.length ? (
+              <div className="mt-4 space-y-3">
+                {result.actionable_tactical_solutions.map((item, index) => (
+                  <article key={`${item.problem}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-red-200">{t('Problem')}</p>
+                        <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.problem}</bdi></p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Solution')}</p>
+                        <p className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.solution}</bdi></p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Expected outcome')}</p>
+                        <p className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.expected_outcome}</bdi></p>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-4 text-[11px] text-ink-subtle">{t('No entries returned.')}</p>
+            )}
+          </Card>
+        </>
+      )}
+
+      {tab === 'counter-tactic' && (
+        <>
+          {awayPlayersCount === 0 ? (
+            <Card className="p-5 sm:p-6">
+              <SectionHeader
+                eyebrow={t('Pro AI upgrade')}
+                title={t('Counter-Tactic')}
+                headingLevel="h2"
+                actions={<Badge size="sm" tone="turf">{t('Counter-Tactic')}</Badge>}
+              />
+              <div className="mt-4 rounded-lg border border-line bg-canvas/40 p-4 text-[11px] leading-5 text-ink-muted">
+                <bdi>{t('Add opponent players on the board to unlock a specific counter-tactic.')}</bdi>
+              </div>
+            </Card>
+          ) : (
+            <Card className="p-5 sm:p-6" data-analysis-counter-tactic="">
+              <SectionHeader
+                eyebrow={t('Pro AI upgrade')}
+                title={t('Counter-Tactic')}
+                headingLevel="h2"
+                actions={<Badge size="sm" tone="turf">{t('Counter-Tactic')}</Badge>}
+              />
+              <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                {result.counter_tactic?.length ? (
+                  result.counter_tactic.map((item, index) => (
+                    <article key={`${item.adjustment}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                      <h3 className="text-[12.5px] font-semibold leading-5 text-ink"><bdi>{item.adjustment}</bdi></h3>
+                      <dl className="mt-3 space-y-2 text-[11.5px] leading-5">
+                        <div><dt className="font-semibold text-turf-200">{t('Reason')}</dt><dd className="text-ink-muted"><bdi>{item.reason}</bdi></dd></div>
+                        <div><dt className="font-semibold text-sky-100">{t('Execution')}</dt><dd className="text-ink-muted"><bdi>{item.execution}</bdi></dd></div>
+                        <div><dt className="font-semibold text-gold-200">{t('Risk')}</dt><dd className="text-ink-muted"><bdi>{item.risk}</bdi></dd></div>
+                        {item.pressing_trap_trigger ? <div><dt className="font-semibold text-turf-200">{t('Pressing trap trigger')}</dt><dd className="text-ink-muted"><bdi>{item.pressing_trap_trigger}</bdi></dd></div> : null}
+                        {item.target_half_space ? <div><dt className="font-semibold text-sky-100">{t('Target half-space')}</dt><dd className="text-ink-muted"><bdi>{item.target_half_space}</bdi></dd></div> : null}
+                        {item.opponent_kill_sequence ? <div><dt className="font-semibold text-gold-200">{t('Opponent kill sequence')}</dt><dd className="text-ink-muted"><bdi>{item.opponent_kill_sequence}</bdi></dd></div> : null}
+                        {item.trade_off ? <div><dt className="font-semibold text-ink-muted">{t('Trade-off')}</dt><dd className="text-ink-muted"><bdi>{item.trade_off}</bdi></dd></div> : null}
+                      </dl>
+                    </article>
+                  )))
+                : (
+                  <p className="text-[11px] text-ink-subtle">{t('No counter-tactic suggestions.')}</p>
+                )}
+              </div>
+            </Card>
+          )}
+        </>
+      )}
+
+      {tab === 'transitions' && (
+        <>
+          {result.transition_audit?.length ? (
+            <Card className="p-5 sm:p-6" data-analysis-transition-audit="">
+              <SectionHeader
+                eyebrow={t('Pro AI upgrade')}
+                title={t('Keyframe Transition Audit')}
+                headingLevel="h2"
+                actions={<Badge size="sm" tone="info">{t('Transition Audit')}</Badge>}
+              />
+              <div className="mt-4 space-y-3">
+                {result.transition_audit.map((item, index) => (
+                  <article key={`${item.transition}-${index}`} className="rounded-xl border border-line/80 bg-canvas/40 p-4">
+                    <h3 className="text-[12.5px] font-semibold text-ink"><bdi>{item.transition}</bdi></h3>
+                    <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-red-200">{t('Gap')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.gap}</bdi></dd></div>
+                      <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Pressing risk')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.pressing_risk}</bdi></dd></div>
+                      <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-100">{t('Cover shadow')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.cover_shadow}</bdi></dd></div>
+                      <div className="rounded-lg border border-turf-400/25 bg-turf-400/[0.06] p-2.5"><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Fix')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink"><bdi>{item.fix}</bdi></dd></div>
+                      {item.recovery_distance_meters ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle">{t('Recovery distance (m)')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.recovery_distance_meters}</bdi></dd></div> : null}
+                      {item.most_exposed_channel ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Most exposed channel')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.most_exposed_channel}</bdi></dd></div> : null}
+                      {item.counter_press_rule ? <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-turf-200">{t('Counter-press rule')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{item.counter_press_rule}</bdi></dd></div> : null}
+                    </dl>
+                  </article>
+                ))}
+              </div>
+            </Card>
+          ) : (
+            <p className="text-[11px] text-ink-subtle">{t('No transition audit entries.')}</p>
+          )}
+        </>
+      )}
+
+      {tab === 'drill' && (
+        <>
+          {result.drill ? (
         <Card className="p-5 sm:p-6" data-analysis-drill="">
           <SectionHeader
             eyebrow={t('Pro AI upgrade')}
@@ -943,9 +966,16 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
             <div><dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-200">{t('Regression')}</dt><dd className="mt-1 text-[12px] leading-5 text-ink-muted"><bdi>{result.drill.regression}</bdi></dd></div>
           </dl>
         </Card>
-      ) : null}
+      ) : (
+        <p className="text-[11px] text-ink-subtle">{t('No drill entries.')}</p>
+      )}
+        </>
+      )}
 
-      {suggestions.length ? (
+      {/* Overview: AI Overlay + Apply to Board */}
+      {tab === 'overview' && (
+        <>
+          {suggestions.length ? (
         <Card className="p-5 sm:p-6" data-analysis-ai-overlay="">
           <SectionHeader
             eyebrow={t('Non-destructive preview')}
@@ -995,33 +1025,39 @@ export function ResultView({ record, language, onShowOnBoard }: { record: Queued
           ) : null}
         </Card>
       ) : null}
+        </>
+      )}
 
-      {boardActions.length ? (
-        <Card className="p-5 sm:p-6" data-analysis-board-actions="">
-          <SectionHeader
-            eyebrow="Pro AI upgrade"
-            title="Apply to Board"
-            headingLevel="h2"
-            actions={!canApply ? <ProBadge /> : null}
-            description="Apply the validated player movements, drawings and instructions to the active Studio board. Undo restores the previous setup."
-          />
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Button type="button" onClick={applyBoardActions} data-apply-board-actions="">
-              {t('Apply to Board')} ({boardActions.length})
-            </Button>
-            {canUndo ? (
-              <Button type="button" variant="secondary" onClick={undoBoardActions} data-undo-board-actions="">
-                {t('Undo')}
-              </Button>
-            ) : null}
-          </div>
-          {applyOutcome ? (
-            <p role="status" className="mt-3 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11.5px] leading-5 text-ink-muted">
-              {describeApplyOutcome(applyOutcome, language)}
-            </p>
+      {tab === 'overview' && (
+        <>
+          {boardActions.length ? (
+            <Card className="p-5 sm:p-6" data-analysis-board-actions="">
+              <SectionHeader
+                eyebrow="Pro AI upgrade"
+                title="Apply to Board"
+                headingLevel="h2"
+                actions={!canApply ? <ProBadge /> : null}
+                description="Apply the validated player movements, drawings and instructions to the active Studio board. Undo restores the previous setup."
+              />
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <Button type="button" onClick={applyBoardActions} data-apply-board-actions="">
+                  {t('Apply to Board')} ({boardActions.length})
+                </Button>
+                {canUndo ? (
+                  <Button type="button" variant="secondary" onClick={undoBoardActions} data-undo-board-actions="">
+                    {t('Undo')}
+                  </Button>
+                ) : null}
+              </div>
+              {applyOutcome ? (
+                <p role="status" className="mt-3 rounded-lg border border-line bg-canvas/40 px-3 py-2 text-[11.5px] leading-5 text-ink-muted">
+                  {describeApplyOutcome(applyOutcome, language)}
+                </p>
+              ) : null}
+            </Card>
           ) : null}
-        </Card>
-      ) : null}
+        </>
+      )}
     </div>
   )
 }

@@ -155,6 +155,8 @@ describe('Share Link client and server flow', () => {
     expect(body).not.toHaveProperty('created_by')
     expect(reader.calls).toHaveLength(1)
     expect(reader.calls[0]!.url).toContain(`/rest/v1/shared_boards?select=id,payload,created_at,expires_at&id=eq.${SHARE_ID}`)
+    // GET must use the service role key so RLS cannot hide a valid public share.
+    expect(reader.calls[0]!.headers.get('authorization')).toBe('Bearer service-secret')
   })
 
   it('exposes typed errors for the shared UI', () => {

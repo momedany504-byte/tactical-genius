@@ -215,6 +215,20 @@ const MAX_SUMMARY = 8000
 const MAX_FIELD = 2000
 const MAX_LIST = 60
 
+/** Strips leaked UUIDs from coach-facing prose so player references stay as `#<shirtNumber> <name> (<role>)`. */
+const UUID_PATTERN = /#?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
+
+/** Strips raw normalized coordinates (e.g. `x: 0.05, y: 0.5` or `(0.05, 0.5)`) from coach-facing prose. */
+const RAW_COORD_PATTERN = /\(?\s*x\s*:\s*0?\.\d+\s*,\s*y\s*:\s*0?\.\d+\s*\)?|\(\s*0?\.\d+\s*,\s*0?\.\d+\s*\)/g
+
+function stripLeakedUuids(text: string): string {
+  return text.replace(UUID_PATTERN, '').replace(/[ \t]+/g, ' ').trim()
+}
+
+function stripRawCoords(text: string): string {
+  return text.replace(RAW_COORD_PATTERN, ' ').replace(/[ \t]+/g, ' ').trim()
+}
+
 /**
  * Neutral filler for a missing or blank subordinate text field. Providers
  * occasionally omit one principle or one list-item field; a safe placeholder
@@ -238,7 +252,7 @@ function readText(
     throw new Error(`${path}.${key} must be a non-empty string.`)
   }
   if (value.length > max) throw new Error(`${path}.${key} is too long.`)
-  return value.trim()
+  return stripLeakedUuids(stripRawCoords(value.trim()))
 }
 
 /**
@@ -358,7 +372,7 @@ function optionalTexts<K extends string>(record: Record<string, unknown>, keys: 
   const result: Partial<Record<K, string>> = {}
   for (const key of keys) {
     const value = record[key]
-    if (typeof value === 'string' && value.trim() && value.length <= MAX_FIELD) result[key] = value.trim()
+    if (typeof value === 'string' && value.trim() && value.length <= MAX_FIELD) result[key] = stripLeakedUuids(stripRawCoords(value.trim()))
   }
   return result
 }
@@ -553,6 +567,12 @@ export function validateTacticalAnalysisOutput(
   if (mode === 'counter-tactic' && !counter_tactic?.length) throw new Error('counter_tactic must contain at least one counter-adjustment.')
   if (mode === 'transition-audit' && !transition_audit?.length) throw new Error('transition_audit must contain at least one transition finding.')
   if (mode === 'drill-generator' && !drill) throw new Error('drill is required for the Drill Generator.')
+  // Transitions are coach-critical: never render the placeholder for either field.
+  for (const key of transitionKeys) {
+    if (principles_of_play.transitions[key] === DEFAULT_ANALYSIS_TEXT) {
+      throw new Error(`principles_of_play.transitions.${key} must be a meaningful non-empty string.`)
+    }
+  }
   return {
     executive_summary,
     principles_of_play,

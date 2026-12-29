@@ -149,63 +149,49 @@ async function createShare(request: Request, env: ShareEnvironment, fetcher: typ
 async function readShare(request: Request, env: ShareEnvironment, fetcher: typeof fetch): Promise<Response> {
   const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
-  const anonKey = env.SUPABASE_ANON_KEY?.trim()
-  // The public GET path does not depend on a service role: the migration
-  // grants anon SELECT through the unexpired-row RLS policy. Requiring the
-  // service key here only added another way for a valid token to fail.
-  if (!baseUrl || (!serviceKey && !anonKey)) return json({ error: 'share_not_configured' }, 503)
+  // GET uses the service role so RLS cannot hide a valid, unexpired public
+  // share. The shared_board_select_public policy grants anon SELECT, but
+  // relying on anon can surface false `not_found` when RLS is mis-scoped.
+  if (!baseUrl || !serviceKey) return json({ error: 'share_not_configured' }, 503)
   const id = normalizeShareId(new URL(request.url).searchParams.get('id'))
   if (!SHARE_ID.test(id)) return json({ error: 'invalid_share_id' }, 400)
-  // POST needs the service role so it can bypass RLS after server-side Pro
-  // verification. GET is deliberately public: the shared_board_select_public
-  // policy already limits anon reads to unexpired rows. Trying the service role
-  // first keeps private/pre-migration setups working, then falls back to the
-  // public client so a missing/mis-scoped server secret cannot turn an existing
-  // public share into a false `not_found`.
-  const keys = [...new Set([serviceKey, anonKey].filter((key): key is string => Boolean(key)))]
-  if (!keys.length) return json({ error: 'share_not_configured' }, 503)
   const endpoint = `${baseUrl}/rest/v1/shared_boards?select=id,payload,created_at,expires_at&id=eq.${encodeURIComponent(id)}&limit=1`
-  let row: Record<string, unknown> | null = null
   let lastUnavailable = false
-  let sawReadableResponse = false
-  for (const key of keys) {
-    for (const headers of readHeaderVariants(key)) {
-      let response: Response
-      try {
-        response = await fetcher(endpoint, { headers, cache: 'no-store' })
-      } catch {
-        lastUnavailable = true
-        continue
-      }
-      if (!response.ok) {
-        lastUnavailable = true
-        continue
-      }
-      let body: unknown
-      try {
-        body = await response.json()
-      } catch {
-        lastUnavailable = true
-        continue
-      }
-      const candidate = Array.isArray(body) ? body[0] : null
-      sawReadableResponse = true
-      if (isRecord(candidate)) {
-        row = candidate
-        break
-      }
-      // A successful empty array means this client cannot see a matching row;
-      // try the other configured client/header form before answering 404.
+  for (const headers of readHeaderVariants(serviceKey)) {
+    let response: Response
+    try {
+      response = await fetcher(endpoint, { headers, cache: 'no-store' })
+    } catch {
+      lastUnavailable = true
+      continue
     }
-    if (row) break
+    if (!response.ok) {
+      lastUnavailable = true
+      continue
+    }
+    let body: unknown
+    try {
+      body = await response.json()
+    } catch {
+      lastUnavailable = true
+      continue
+    }
+    const candidate = Array.isArray(body) ? body[0] : null
+    if (isRecord(candidate)) {
+      const expiresAt = typeof candidate.expires_at === 'string' ? Date.parse(candidate.expires_at) : Number.NaN
+      if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return json({ error: 'not_found' }, 404)
+      if (!isValidSharedBoardPayload(candidate.payload)) return json({ error: 'not_found' }, 404)
+      return json({
+        id: candidate.id,
+        payload: candidate.payload,
+        createdAt: candidate.created_at ?? null,
+        expiresAt: candidate.expires_at ?? null,
+      })
+    }
+    // A successful empty array means the row does not exist.
+    return json({ error: 'not_found' }, 404)
   }
-  if (!isRecord(row)) return lastUnavailable && !sawReadableResponse
-    ? json({ error: 'share_unavailable' }, 502)
-    : json({ error: 'not_found' }, 404)
-  const expiresAt = typeof row.expires_at === 'string' ? Date.parse(row.expires_at) : Number.NaN
-  if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return json({ error: 'not_found' }, 404)
-  if (!isValidSharedBoardPayload(row.payload)) return json({ error: 'not_found' }, 404)
-  return json({ id: row.id, payload: row.payload, createdAt: row.created_at ?? null, expiresAt: row.expires_at ?? null })
+  return lastUnavailable ? json({ error: 'share_unavailable' }, 502) : json({ error: 'not_found' }, 404)
 }
 
 export async function handleShareBoardsRequest(

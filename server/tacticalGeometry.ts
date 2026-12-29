@@ -422,7 +422,7 @@ export function computeTacticalGeometry(payload: AnalysisPayload): TacticalGeome
 export function describeTacticalGeometry(report: TacticalGeometryReport): string {
   const team = (side: 'home' | 'away'): string => {
     const item = report.teams[side]
-    return `${side}: widthAxis (y, touchline-to-touchline) span ${item.widthAxisMeters}m (${item.assessments.width}); lengthAxis (x, goal-to-goal) span ${item.lengthAxisMeters}m (${item.assessments.depth}); compactness ${item.compactnessMeters ?? 'n/a'}m; defence→midfield gap along lengthAxis ${item.lineGapDefenseToMidfieldMeters ?? 'n/a'}m (${item.assessments.defensiveLineGap}); midfield→attack gap along lengthAxis ${item.lineGapMidfieldToAttackMeters ?? 'n/a'}m (${item.assessments.midfieldLineGap}); rest defence ${item.restDefense.behindBall} behind the ball (needs ${report.rules.idealRestDefensePlayers}; ${item.restDefense.meetsFormatMinimum ? 'adequate' : 'exposed'}); lanes along widthAxis LF/LHS/C/RHS/RF ${LANES.map((lane) => item.lanes[lane]).join('/')}.`
+    return `${side}: across the pitch width span ${item.widthAxisMeters}m (${item.assessments.width}); along the pitch length span ${item.lengthAxisMeters}m (${item.assessments.depth}); compactness ${item.compactnessMeters ?? 'n/a'}m; defence→midfield gap along the pitch length ${item.lineGapDefenseToMidfieldMeters ?? 'n/a'}m (${item.assessments.defensiveLineGap}); midfield→attack gap along the pitch length ${item.lineGapMidfieldToAttackMeters ?? 'n/a'}m (${item.assessments.midfieldLineGap}); rest defence ${item.restDefense.behindBall} behind the ball (needs ${report.rules.idealRestDefensePlayers}; ${item.restDefense.meetsFormatMinimum ? 'adequate' : 'exposed'}); lanes across the pitch width LF/LHS/C/RHS/RF ${LANES.map((lane) => item.lanes[lane]).join('/')}.`
   }
   const lanes = LANES.map((lane) => {
     const value = report.overloads.globalLanes[lane]
@@ -433,7 +433,7 @@ export function describeTacticalGeometry(report: TacticalGeometryReport): string
     ? report.keyframeTransitions.map((item) => `frame ${item.fromFrame}→${item.toFrame}: ${item.transition}, avg recovery ${item.averageRecoveryDistanceMeters}m, max ${item.maxRecoveryDistanceMeters}m, def→mid gap ${item.defenseToMidfieldGapMeters ?? 'n/a'}m, exposed ${item.mostExposedLane ?? 'n/a'} / ${item.exposedChannel ?? 'n/a'}`).join('; ')
     : 'no keyframe pairs supplied.'
   return [
-    `Format: ${report.matchFormat}; pitch ${report.pitch.lengthMeters}m × ${report.pitch.widthMeters}m. Axis contract: lengthAxis = x, goal-to-goal (${report.axes.lengthAxis.pitchMeters}m); widthAxis = y, touchline-to-touchline (${report.axes.widthAxis.pitchMeters}m). Format rules: ${report.rules.notes}`,
+    `Format: ${report.matchFormat}; pitch ${report.pitch.lengthMeters}m × ${report.pitch.widthMeters}m. Along the pitch length = goal-to-goal axis (${report.pitch.lengthMeters}m); across the pitch width = touchline-to-touchline axis (${report.pitch.widthMeters}m). Format rules: ${report.rules.notes}`,
     team('home'),
     team('away'),
     `Lane numerical balance (home v away): ${lanes}.`,
