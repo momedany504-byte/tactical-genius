@@ -485,11 +485,11 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
 
   const contentLength = Number(request.headers.get('content-length') ?? 0)
   if (contentLength > BODY_LIMIT) return json({ error: 'payload_too_large' }, 413)
-  let payload: unknown
+  let payload: AnalysisPayload
   try {
     const body = await readBodyWithinLimit(request, BODY_LIMIT)
     if (body === null) return json({ error: 'payload_too_large' }, 413)
-    payload = JSON.parse(body)
+    payload = JSON.parse(body) as AnalysisPayload
   } catch { return json({ error: 'invalid_json' }, 400) }
   if (!validateAnalysisRequestPayload(payload)) return json({ error: 'unsupported_payload' }, 400)
 
@@ -508,45 +508,53 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   // admins bypass it. Guests have no server-side workspace membership and no
   // bearer token to forward, so any org-scoped request is denied.
   if (payload.organizationId && !isAdmin) {
-    if (!userId || !anonKey) {
-      console.error(`[analyze] Workspace access denied: no userId or anonKey for org-scoped request`, {
-        userId,
-        hasAnonKey: Boolean(anonKey),
-        organizationId: payload.organizationId,
-      })
-      return json({ error: 'workspace_access_denied' }, 403)
-    }
-    let accessResponse: Response
-    try {
-      accessResponse = await fetcher(`${baseUrl}/rest/v1/rpc/tg_can_analyze_workspace`, {
-        method: 'POST',
-        headers: { apikey: anonKey, 'content-type': 'application/json' },
-        body: JSON.stringify({ target_organization: payload.organizationId }),
-      })
-    } catch { return json({ error: 'authorization_unavailable' }, 502) }
-    if (!accessResponse.ok) {
-      console.error(`[analyze] Workspace RPC failed: HTTP ${accessResponse.status} for org ${payload.organizationId}`, {
-        organizationId: payload.organizationId,
-        status: accessResponse.status,
-        serviceKey,
-      })
-      return json({ error: 'workspace_access_denied' }, accessResponse.status >= 500 ? 502 : 403)
-    }
-    let allowed: unknown
-    try { allowed = await accessResponse.json() } catch {
-      console.error(`[analyze] Workspace RPC response parse failed for org ${payload.organizationId}`, {
+    // Post-auth mode: guests have no auth session. Ignore organizationId and
+    // serve as a normal guest/VIP request instead of rejecting with 403.
+    if (!userId) {
+      console.error(`[analyze] Ignoring organizationId for post-auth guest request`, {
         organizationId: payload.organizationId,
         serviceKey,
       })
-      return json({ error: 'workspace_access_denied' }, 403)
-    }
-    if (allowed !== true) {
-      console.error(`[analyze] Workspace access denied: org ${payload.organizationId} not authorized for user ${userId}`, {
-        organizationId: payload.organizationId,
-        userId,
-        serviceKey,
-      })
-      return json({ error: 'workspace_access_denied' }, 403)
+    } else {
+      if (!anonKey) {
+        console.error(`[analyze] Workspace access denied: no anonKey for org-scoped request`, {
+          userId,
+          organizationId: payload.organizationId,
+        })
+        return json({ error: 'workspace_access_denied' }, 403)
+      }
+      let accessResponse: Response
+      try {
+        accessResponse = await fetcher(`${baseUrl}/rest/v1/rpc/tg_can_analyze_workspace`, {
+          method: 'POST',
+          headers: { apikey: anonKey, 'content-type': 'application/json' },
+          body: JSON.stringify({ target_organization: payload.organizationId }),
+        })
+      } catch { return json({ error: 'authorization_unavailable' }, 502) }
+      if (!accessResponse.ok) {
+        console.error(`[analyze] Workspace RPC failed: HTTP ${accessResponse.status} for org ${payload.organizationId}`, {
+          organizationId: payload.organizationId,
+          status: accessResponse.status,
+          serviceKey,
+        })
+        return json({ error: 'workspace_access_denied' }, accessResponse.status >= 500 ? 502 : 403)
+      }
+      let allowed: unknown
+      try { allowed = await accessResponse.json() } catch {
+        console.error(`[analyze] Workspace RPC response parse failed for org ${payload.organizationId}`, {
+          organizationId: payload.organizationId,
+          serviceKey,
+        })
+        return json({ error: 'workspace_access_denied' }, 403)
+      }
+      if (allowed !== true) {
+        console.error(`[analyze] Workspace access denied: org ${payload.organizationId} not authorized for user ${userId}`, {
+          organizationId: payload.organizationId,
+          userId,
+          serviceKey,
+        })
+        return json({ error: 'workspace_access_denied' }, 403)
+      }
     }
   }
 

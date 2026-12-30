@@ -296,15 +296,16 @@ describe('POST /api/analyze queue handler', () => {
     // No Supabase Auth call for POST /api/analyze any more.
     expect(backend.calls.some((call) => call.url.endsWith('/auth/v1/user'))).toBe(false)
 
-    // An org-scoped request without a signed-in user is denied (no RPC call, no auth check).
+    // An org-scoped request without a signed-in user is served as a guest
+    // (organizationId is ignored in post-auth mode, no RPC call made).
     const payload = makePayload({ organizationId: '11111111-1111-4111-8111-111111111111' })
-    const denied = await handleAnalysisRequest(
+    const served = await handleAnalysisRequest(
       analyzeRequest(payload, { 'content-type': 'application/json', authorization: 'Bearer admin-token' }),
       env({ ADMIN_PRIORITY_EMAILS: ' ops@example.com , BOSS@example.com ' }),
       backend.fetcher,
     )
-    expect(denied.status).toBe(403)
-    expect(await denied.json()).toEqual({ error: 'workspace_access_denied' })
+    expect(served.status).toBe(202)
+    expect(await served.json()).toMatchObject({ job_id: 'job-123', remaining_today: 2, remaining_guest: 2, limit: 3 })
     expect(backend.calls.some((call) => call.url.includes('/rpc/tg_can_analyze_workspace'))).toBe(false)
   })
 
@@ -320,21 +321,21 @@ describe('POST /api/analyze queue handler', () => {
     expect(backend.calls.some((call) => call.method === 'POST')).toBe(false)
   })
 
-  it('denies org-scoped requests without a signed-in user; guests cannot access workspaces', async () => {
-    // Signed-in user with denied workspace: no RPC call is made any more (no auth),
-    // so the request is denied before reaching the workspace RPC.
+  it('serves org-scoped requests as guest when not signed in', async () => {
+    // POST /api/analyze no longer does auth, so org-scoped requests are served
+    // as guests regardless of authorization header (organizationId ignored).
     const denied = mockBackend({ user: defaultUser, workspaceAllowed: false })
     const payload = makePayload({ organizationId: '11111111-1111-4111-8111-111111111111' })
-    const response = await handleAnalysisRequest(analyzeRequest(payload, { 'content-type': 'application/json', authorization: 'Bearer user-token' }), env(), denied.fetcher)
-    expect(response.status).toBe(403)
-    expect(await response.json()).toEqual({ error: 'workspace_access_denied' })
+    const deniedResponse = await handleAnalysisRequest(analyzeRequest(payload, { 'content-type': 'application/json', authorization: 'Bearer user-token' }), env(), denied.fetcher)
+    expect(deniedResponse.status).toBe(202)
+    expect(await deniedResponse.json()).toMatchObject({ job_id: 'job-123', remaining_today: 2, remaining_guest: 2, limit: 3 })
     expect(denied.calls.some((call) => call.url.includes('/rpc/'))).toBe(false)
-    expect(denied.calls.some((call) => call.method === 'POST' && call.url.includes('analysis_queue'))).toBe(false)
+    expect(denied.calls.some((call) => call.method === 'POST' && call.url.includes('analysis_queue'))).toBe(true)
 
-    // Guest without org-scoped request: denied, no RPC call.
+    // Guest with org-scoped request: served as guest (organizationId ignored in post-auth mode).
     const guest = mockBackend()
     const guestResponse = await handleAnalysisRequest(analyzeRequest(payload), env(), guest.fetcher)
-    expect(guestResponse.status).toBe(403)
+    expect(guestResponse.status).toBe(202)
     expect(guest.calls.some((call) => call.url.includes('/rpc/'))).toBe(false)
   })
 
