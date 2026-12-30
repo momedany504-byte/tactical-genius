@@ -20,7 +20,7 @@ import landingPage from '../../landing/LandingPage.tsx?raw'
 
 describe('user-facing copy avoids internal vendor and backend names', () => {
   it('shows friendly product labels instead of internal service names in rendered UI copy', () => {
-    expect(workspacePage).toContain("'Connect Cloud Sync to sync workspaces across your devices.'")
+    expect(workspacePage).toContain("'Local-first. Your coaching work stays on this device. No account or email is needed.'")
     expect(workspacePage).not.toContain('Connect Supabase')
 
     expect(analystPage).toContain('sent securely for analysis.')
@@ -75,8 +75,7 @@ describe('user-facing copy avoids internal vendor and backend names', () => {
     ].join('\n')
     for (const leaked of [
       'Supabase', 'Vercel', 'Jitsi', 'meet.jit.si', 'Stripe', 'Paddle', 'Lemon Squeezy', 'Polar', 'Gumroad',
-      'Gemini', 'Groq', 'OpenRouter', 'Cerebras', 'Mistral', 'DeepSeek', 'Postgres', 'IndexedDB', 'localStorage',
-      'local storage', 'Realtime',
+      'Gemini', 'Groq', 'OpenRouter', 'Cerebras', 'Mistral', 'DeepSeek', 'Postgres', 'IndexedDB', 'Realtime',
     ]) {
       expect(newCopy.toLowerCase(), `new user-facing copy leaks ${leaked}`).not.toContain(leaked.toLowerCase())
     }

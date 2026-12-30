@@ -21,6 +21,7 @@ const FORMAT_PARAMS = ['11-a-side', '7-a-side', '5-a-side'] as const
 export const ANALYTICS_EVENTS = [
   'open_studio',
   'install_app_click',
+  'download_app_click',
   'pwa_installed',
   'share_app',
   'social_click',
@@ -45,6 +46,7 @@ export interface AnalyticsEventParams {
 export interface AnalyticsEventMap {
   open_studio: { source?: string }
   install_app_click: { source?: string }
+  download_app_click: { source?: string; platform?: string }
   pwa_installed: Record<string, never>
   share_app: { surface?: string }
   social_click: { platform: SocialPlatform }

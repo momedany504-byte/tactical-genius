@@ -1,0 +1,13 @@
+[package]
+name = "tactical-genius"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+tauri = { version = "2", features = ["api-all"] }
+
+[build-dependencies]
+
+[profile.release]
+lto = true
+opt-level = "z"

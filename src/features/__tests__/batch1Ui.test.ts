@@ -26,16 +26,21 @@ describe('Batch 1 local-first UI boundaries', () => {
     expect(appRoutes).not.toContain('live-lecture/LiveLecturePage')
   })
 
-  it('keeps a calm low-key Sign In / Account entry and hides Create Account while admin-only', () => {
-    expect(topbar).toContain('data-account-link=""')
-    expect(topbar).toContain("'/workspace?mode=sign-in'")
-    expect(topbar).toContain("t(session ? 'Account' : 'Sign in')")
-    expect(topbar).not.toContain('Create account')
-    expect(sidebarContent).toContain("CLOUD_SYNC_MODE !== 'admin_only'")
-    expect(sidebarContent).toContain("t('Sign in')")
-    expect(sidebarContent).toContain("t('Create account')")
-    expect(workspacePage).toContain('adminOnlyMode && !capabilities.isAdmin && capabilities.pro !== true')
-    expect(workspacePage).toContain("t('Projects stay saved on this device while cross-device sync is coming soon.')")
+  it('has no sign-in / sign-up entry anywhere in the shell (local-first only)', () => {
+    expect(topbar).not.toContain('data-account-link=""')
+    expect(topbar).not.toContain("'/workspace?mode=sign-in'")
+    expect(topbar).not.toContain("t(session ? 'Account' : 'Sign in')")
+    expect(topbar).not.toContain('Sign in')
+    expect(sidebarContent).not.toContain("CLOUD_SYNC_MODE !== 'admin_only'")
+    expect(sidebarContent).not.toContain("t('Sign in')")
+    expect(sidebarContent).not.toContain("t('Create account')")
+    expect(workspacePage).not.toContain('useCapabilities')
+    expect(workspacePage).not.toContain('signIn')
+    expect(workspacePage).not.toContain('signUp')
+    expect(workspacePage).not.toContain('adminOnlyMode')
+    // Device ID is shown instead of an account email.
+    expect(workspacePage).toContain('Device ID')
+    expect(workspacePage).toContain('tg:device:id')
   })
 
   it('shows the calm Saved-on-this-device badge in Studio and Dashboard headers and an export .json save-failure warning', () => {

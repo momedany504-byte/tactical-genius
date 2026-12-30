@@ -1,0 +1,130 @@
+name: Build native apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Android APK (Capacitor)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Setup Java (Android SDK requires JDK 17+)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Capacitor and add Android platform
+        run: |
+          npx cap add android
+          npx cap copy android
+
+      - name: Build Android APK (debug)
+        working-directory: ./android
+        run: ./gradlew assembleDebug
+
+      - name: Rename APK artifact
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+             tactical-genius-android.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tactical-genius-android-apk
+          path: tactical-genius-android.apk
+          retention-days: 30
+
+      - name: Attach APK to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: tactical-genius-android.apk
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: false
+
+  build-windows:
+    name: Windows Installer (Tauri v2)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
+
+      - name: Initialize Tauri (if missing)
+        run: |
+          if not exist src-tauri\Cargo.toml (npx tauri init)
+
+      - name: Build Windows NSIS + MSI installers
+        run: npx tauri build
+
+      - name: Locate installer artifacts
+        id: locate
+        shell: pwsh
+        run: |
+          $items = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi -File
+          $items | ForEach-Object { Write-Output "::set-output name=installer::$($_.FullName)" }
+
+      - name: Rename installer artifacts
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi -File | ForEach-Object {
+            $dest = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath $_.Name
+            Copy-Item -Path $_.FullName -Destination $dest
+          }
+
+      - name: Upload Windows installers as artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tactical-genius-windows-installers
+          path: '*.{exe,msi}'
+          retention-days: 30
+
+      - name: Attach installers to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: '*.{exe,msi}'
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: false

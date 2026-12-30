@@ -11,6 +11,7 @@
  *
  * GET `?usage=1` mirrors remaining quota; GET `?job_id=` polls a guest's job.
  */
+import { createHash } from 'node:crypto'
 import { ANALYSIS_MATCH_FORMATS, ANALYSIS_MODES, ANALYST_MODES } from '../src/domain/analysis.js'
 import type { AnalysisEquipmentSummary, AnalysisMode, AnalysisPayload, AnalysisMatchFormat, AnalysisSimulationSummary, TacticalFact } from '../src/domain/analysis.js'
 import { EQUIPMENT_TYPES } from '../src/domain/equipment.js'
@@ -256,6 +257,35 @@ export function validateAnalysisRequestPayload(value: unknown): value is Analysi
   if (value.simulationSummary !== undefined && !validSimulationSummary(value.simulationSummary)) return false
   if (value.keyframes !== undefined && !validKeyframes(value.keyframes)) return false
   return true
+}
+
+/**
+ * Verifies a VIP token against gift_codes.redeemed_token_hash. Only codes
+ * that have been redeemed (used_at is not null) count; the stored hash is
+ * compared against the SHA-256 of the presented token.
+ */
+async function verifyVipToken(
+  token: string,
+  env: AnalysisEnvironment,
+  fetcher: typeof fetch,
+): Promise<boolean> {
+  const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (!baseUrl || !serviceKey || !token) return false
+  const hashed = createHash('sha256').update(token).digest('hex')
+  let response: Response
+  try {
+    response = await fetcher(
+      `${baseUrl}/rest/v1/gift_codes?select=id&redeemed_token_hash=eq.${encodeURIComponent(hashed)}&used_at=not.is.null&limit=1`,
+      { headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` }, cache: 'no-store' },
+    )
+  } catch {
+    return false
+  }
+  if (!response.ok) return false
+  let rows: unknown[]
+  try { rows = await response.json() } catch { return false }
+  return Array.isArray(rows) && rows.length > 0
 }
 
 async function readRows(response: Response): Promise<unknown[]> {
@@ -513,12 +543,23 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     } catch { /* A malformed cached row is ignored and a fresh job is enqueued. */ }
   }
 
+  // VIP token (from a redeemed gift code) bypasses all AI rate limits.
+  let vipValid = false
+  if (!isAdmin) {
+    const vipToken = request.headers.get('x-vip-token')
+    if (vipToken) {
+      vipValid = await verifyVipToken(vipToken, env, fetcher)
+    }
+  }
+
   let priority = 2
   let remainingGuest: number | null = null
   let quotaIdentity: QuotaIdentity | null = null
   let quotaSource: 'pro' | 'pack' | null = null
 
-  if (isAdmin) {
+  if (vipValid) {
+    priority = 0
+  } else if (isAdmin) {
     priority = 0
   } else if (userId && entitlement?.pro) {
     if (entitlement.monthlyRemaining <= 0) {

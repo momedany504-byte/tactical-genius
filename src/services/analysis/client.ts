@@ -70,9 +70,15 @@ export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSi
   }
   let response: Response
   try {
+    let vipToken: string | null = null
+    try { vipToken = typeof window !== 'undefined' ? window.localStorage.getItem('tg:vip:token') : null } catch { /* best effort */ }
     response = await fetch(analysisEndpoint(), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(session ? { authorization: `Bearer ${session.access_token}` } : {}) },
+      headers: {
+        'content-type': 'application/json',
+        ...(session ? { authorization: `Bearer ${session.access_token}` } : {}),
+        ...(vipToken ? { 'x-vip-token': vipToken } : {}),
+      },
       body: JSON.stringify(authorizedPayload),
       cache: 'no-store',
       // Guests receive a signed HttpOnly device cookie from the analysis response.

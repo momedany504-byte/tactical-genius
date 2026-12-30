@@ -18,6 +18,7 @@ const ID_PREFIXES = {
   note: 'nte',
   link: 'lnk',
   clip: 'clp',
+  device: 'dev',
 } as const
 
 export type IdKind = keyof typeof ID_PREFIXES

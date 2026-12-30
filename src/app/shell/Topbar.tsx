@@ -1,6 +1,6 @@
-import { useState, useSyncExternalStore } from 'react'
-import { Link, useLocation } from 'react-router-dom'
-import { ChevronDown, Info, LogIn, Menu, UserRound } from 'lucide-react'
+import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { ChevronDown, Info, Menu } from 'lucide-react'
 import { DropdownMenu } from '@/components/ui/DropdownMenu'
 import type { DropdownMenuItem } from '@/components/ui/DropdownMenu'
 import { IconButton } from '@/components/ui/IconButton'
@@ -10,7 +10,6 @@ import { AboutBuildDialog } from './AboutBuildDialog'
 import { useLanguage } from '@/services/localization'
 import { trackEvent } from '@/lib/analytics'
 import { LocalSaveBadge } from '@/features/project-files/LocalSaveStatus'
-import { readCloudSession, subscribeCloudSession } from '@/services/cloud/session'
 
 interface TopbarProps {
   onOpenNav: () => void
@@ -21,7 +20,6 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
   const location = useLocation()
   const [aboutOpen, setAboutOpen] = useState(false)
   const { language, setLanguage, t } = useLanguage()
-  const session = useSyncExternalStore(subscribeCloudSession, readCloudSession, readCloudSession)
   const activeModule = getModuleByPath(location.pathname)
   const groupLabel = activeModule ? getNavGroup(activeModule.group).label : 'Workspace'
   const pageLabel = activeModule ? getModuleLabel(activeModule, language) : 'Page not found'
@@ -64,16 +62,6 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
 
         <div className="flex shrink-0 items-center gap-2">
           <LocalSaveBadge className="hidden sm:inline-flex" />
-
-          <Link
-            to={session ? '/workspace' : '/workspace?mode=sign-in'}
-            data-account-link=""
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface/70 px-2.5 text-[12px] font-semibold text-ink-muted transition-colors hover:text-ink"
-          >
-            {session ? <UserRound className="size-3.5" strokeWidth={1.9} aria-hidden="true" /> : <LogIn className="size-3.5" strokeWidth={1.9} aria-hidden="true" />}
-            <span className="hidden sm:inline">{t(session ? 'Account' : 'Sign in')}</span>
-            <span className="sr-only sm:hidden">{t(session ? 'Account' : 'Sign in')}</span>
-          </Link>
 
           <button type="button" onClick={() => {
             const next = language === 'en' ? 'ar' : 'en'

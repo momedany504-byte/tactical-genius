@@ -16,6 +16,7 @@ import { InstallAppButton } from '@/components/pwa/InstallAppButton'
 import { getButtonClassName } from '@/components/ui/buttonStyles'
 import { BRAND } from '@/config/brand'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
+import { isNativeApp } from '@/lib/api'
 import { trackEvent } from '@/lib/analytics'
 import { cn } from '@/lib/cn'
 import { setLanguage, useLanguage } from '@/services/localization'
@@ -290,12 +291,6 @@ export function LandingPage() {
             >
               {language === 'en' ? 'العربية' : 'English'}
             </button>
-            <Link
-              to="/workspace"
-              className="inline-flex h-9 items-center rounded-lg px-2.5 text-[11.5px] font-semibold text-ink-muted transition-colors hover:bg-white/[0.04] hover:text-ink sm:px-3 sm:text-[12px]"
-            >
-              {t('Sign in')}
-            </Link>
           </nav>
         </div>
       </header>
@@ -351,6 +346,40 @@ export function LandingPage() {
                 </Link>
                 <InstallAppButton source="landing_hero" />
               </div>
+
+              {!isNativeApp() ? (
+                <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                  <p className="mt-0.5 shrink-0 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle">
+                    Download app
+                  </p>
+                  <a
+                    href="https://github.com/momedany504-byte/tactical-genius/releases/latest"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={getButtonClassName({
+                      variant: 'secondary',
+                      size: 'sm',
+                      className: 'min-w-[9rem]',
+                    })}
+                    onClick={() => trackEvent('download_app_click', { source: 'landing_hero', platform: 'web' })}
+                  >
+                    {t('Download Android APK')}
+                  </a>
+                  <a
+                    href="https://github.com/momedany504-byte/tactical-genius/releases/latest"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={getButtonClassName({
+                      variant: 'secondary',
+                      size: 'sm',
+                      className: 'min-w-[9rem]',
+                    })}
+                    onClick={() => trackEvent('download_app_click', { source: 'landing_hero', platform: 'web' })}
+                  >
+                    {t('Download Windows Installer')}
+                  </a>
+                </div>
+              ) : null}
 
               <p className="mt-5 flex items-start gap-2 text-[11.5px] leading-5 text-ink-subtle">
                 <ShieldCheck className="mt-px size-4 shrink-0 text-turf-300" strokeWidth={1.8} aria-hidden="true" />
