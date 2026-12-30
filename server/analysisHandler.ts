@@ -314,15 +314,26 @@ async function fetchUsageRows(
   baseUrl: string,
   serviceKey: string,
   query: string,
+  tableName = 'analysis_queue',
 ): Promise<unknown[] | null> {
   try {
-    const response = await fetcher(`${baseUrl}/rest/v1/analysis_queue?${query}`, {
+    const response = await fetcher(`${baseUrl}/rest/v1/${tableName}?${query}`, {
       headers: serviceHeaders(serviceKey),
       cache: 'no-store',
     })
-    if (!response.ok) return null
+    if (!response.ok) {
+      console.error(`[analyze] ${tableName} query failed with HTTP ${response.status}: ${response.statusText}`, {
+        tableName,
+        query: query.slice(0, 300),
+      })
+      return null
+    }
     return await readRows(response)
-  } catch {
+  } catch (error) {
+    console.error(`[analyze] ${tableName} query failed: ${error instanceof Error ? error.message : error}`, {
+      tableName,
+      query: query.slice(0, 300),
+    })
     return null
   }
 }
@@ -445,7 +456,7 @@ async function handleAnalysisRead(
     fetcher,
     baseUrl,
     serviceKey,
-    `select=id&device_hash=eq.${encodeURIComponent(deviceHash)}&status=eq.completed&limit=${GUEST_LIMIT + 1}`,
+    `select=id&guest_device_hash=eq.${encodeURIComponent(deviceHash)}&status=eq.completed&limit=${GUEST_LIMIT + 1}`,
   )
   if (!rows) {
     console.error(`[analyze] No completed analysis rows found for device_hash=${deviceHash}`, { userId, serviceKey })
@@ -516,7 +527,10 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
       `${baseUrl}/rest/v1/analysis_queue?select=id,user_id,status,provider_used,result,created_at,updated_at&payload_hash=eq.${payloadHash}&status=eq.completed&result=not.is.null&order=updated_at.desc&limit=1`,
       { headers: serviceAuth, cache: 'no-store' },
     )
-    if (!cacheResponse.ok) return json({ error: 'queue_unavailable' }, 502)
+    if (!cacheResponse.ok) {
+    console.error(`[analyze] Cache lookup failed with HTTP ${cacheResponse.status}: ${cacheResponse.statusText}`, { payloadHash, serviceKey })
+    return json({ error: 'queue_unavailable' }, 502)
+  }
     cachedRows = await readRows(cacheResponse)
   } catch { return json({ error: 'queue_unavailable' }, 502) }
   const cached = cachedRows[0]
@@ -575,19 +589,28 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     const responseHeaders = cookieHeaders(setCookie)
     const baseQuery = 'select=id'
     const device = encodeURIComponent(deviceHash)
-    const completedQuery = `${baseQuery}&device_hash=eq.${device}&status=eq.completed&limit=${GUEST_LIMIT + 1}`
+    const completedQuery = `${baseQuery}&guest_device_hash=eq.${device}&status=eq.completed&limit=${GUEST_LIMIT + 1}`
     const activeSince = encodeURIComponent(new Date(now.getTime() - GUEST_ACTIVE_WINDOW_MS).toISOString())
-    const activeQuery = `${baseQuery}&device_hash=eq.${device}&status=eq.pending&created_at=gte.${activeSince}&limit=1`
+    const activeQuery = `${baseQuery}&guest_device_hash=eq.${device}&status=eq.pending&created_at=gte.${activeSince}&limit=1`
     const ip = encodeURIComponent(ipHash)
     const ipWindowSince = encodeURIComponent(new Date(now.getTime() - GUEST_IP_WINDOW_MS).toISOString())
-    const ipWindowQuery = `${baseQuery}&ip_hash=eq.${ip}&status=eq.completed&completed_at=gte.${ipWindowSince}&limit=${GUEST_IP_WINDOW_LIMIT + 1}`
+    const ipWindowQuery = `${baseQuery}&guest_ip_hash=eq.${ip}&status=eq.completed&updated_at=gte.${ipWindowSince}&limit=${GUEST_IP_WINDOW_LIMIT + 1}`
     const burstSince = encodeURIComponent(new Date(now.getTime() - GUEST_IP_BURST_WINDOW_MS).toISOString())
-    const burstQuery = `${baseQuery}&ip_hash=eq.${ip}&created_at=gte.${burstSince}&limit=${GUEST_IP_BURST_LIMIT + 1}`
+    const burstQuery = `${baseQuery}&guest_ip_hash=eq.${ip}&updated_at=gte.${burstSince}&limit=${GUEST_IP_BURST_LIMIT + 1}`
 
     const queries = [completedQuery, activeQuery]
     if (guest) queries.push(ipWindowQuery, burstQuery)
     const results = await Promise.all(queries.map((query) => fetchUsageRows(fetcher, baseUrl, serviceKey, query)))
-    if (results.some((rows) => rows === null)) return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+    if (results.some((rows) => rows === null)) {
+    console.error(`[analyze] One or more quota queries returned null`, {
+      serviceKey,
+      completedQuery: completedQuery.slice(0, 200),
+      activeQuery: activeQuery.slice(0, 200),
+      ipWindowQuery: ipWindowQuery.slice(0, 200),
+      burstQuery: burstQuery.slice(0, 200),
+    })
+    return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+  }
     const completed = results[0]!.length
     const active = results[1]!.length
     const ipWindow = guest ? results[2]!.length : 0
