@@ -69,45 +69,45 @@ jobs:
           tag_name: ${{ github.ref_name }}
           generate_release_notes: false
 
-    build-windows:
-      name: Windows Installer (Tauri v2)
-      runs-on: windows-latest
-      steps:
-        - name: Checkout repository
-          uses: actions/checkout@v4
+  build-windows:
+    name: Windows Installer (Tauri v2)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-        - name: Setup Node.js
-          uses: actions/setup-node@v4
-          with:
-            node-version: '22'
-            cache: 'npm'
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
 
-        - name: Install dependencies
-          run: npm ci
+      - name: Install dependencies
+        run: npm ci
 
-        - name: Build web app
-          run: npm run build
+      - name: Build web app
+        run: npm run build
 
-        - name: Install Rust toolchain
-          uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-        - name: Install Tauri CLI
-          run: npm install -g @tauri-apps/cli@2
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
 
-        - name: Initialize Tauri (if missing)
-          shell: pwsh
-          run: |
-            if (-not (Test-Path "src-tauri\Cargo.toml")) { npx tauri init }
+      - name: Initialize Tauri (if missing)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "src-tauri\Cargo.toml")) { npx tauri init }
 
-        - name: Build Windows NSIS + MSI installers
-          run: npx tauri build
+      - name: Build Windows NSIS + MSI installers
+        run: npx tauri build
 
-        - name: Locate installer artifacts
-          id: locate
-          shell: pwsh
-          run: |
-            $items = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi -File
-            $items | ForEach-Object { Add-Content -Path $env:GITHUB_OUTPUT -Value ("installer=" + $_.FullName) }
+      - name: Locate installer artifacts
+        id: locate
+        shell: pwsh
+        run: |
+          $items = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi -File
+          $items | ForEach-Object { Add-Content -Path $env:GITHUB_OUTPUT -Value ("installer=" + $_.FullName) }
 
       - name: Rename installer artifacts
         shell: pwsh
@@ -117,21 +117,21 @@ jobs:
             Copy-Item -Path $_.FullName -Destination $dest -Force
           }
 
-        - name: Upload Windows installers as artifacts
-          uses: actions/upload-artifact@v4
-          with:
-            name: tactical-genius-windows-installers
-            path: |
-              *.exe
-              *.msi
-            retention-days: 30
+      - name: Upload Windows installers as artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tactical-genius-windows-installers
+          path: |
+            *.exe
+            *.msi
+          retention-days: 30
 
-        - name: Attach installers to release (tags only)
-          if: startsWith(github.ref, 'refs/tags/v')
-          uses: softprops/action-gh-release@v2
-          with:
-            files: |
-              *.exe
-              *.msi
-            tag_name: ${{ github.ref_name }}
-            generate_release_notes: false
+      - name: Attach installers to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            *.exe
+            *.msi
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: false
