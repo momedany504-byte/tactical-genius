@@ -1,11 +1,24 @@
 import { useState, useEffect } from 'react'
-import { BadgeCheck, Key, ShieldCheck } from 'lucide-react'
+import { BadgeCheck, Download, Key, ShieldCheck } from 'lucide-react'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useLanguage } from '@/services/localization'
+import { getButtonClassName } from '@/components/ui/buttonStyles'
+import { isNativeApp } from '@/lib/api'
+import { RELEASES_URL } from '@/features/download/DownloadAppCard'
 import { BrandKitCard } from './BrandKitCard'
+
+/** User-facing copy for each server error code. Keys never leak internals. */
+const REDEEM_ERROR_MESSAGES: Record<string, string> = {
+  gift_not_found: 'Gift code not found. Check for look-alike characters — lowercase L (l) vs one (1), and O vs zero (0).',
+  gift_used: 'This gift code has already been redeemed. Each code works once only.',
+  invalid_code: 'That does not look like a valid gift code. Copy it exactly as issued.',
+  invalid_request: 'That does not look like a valid gift code. Copy it exactly as issued.',
+  gift_not_configured: 'Gift redemption is not available right now. Please try again later.',
+  gift_unavailable: 'Gift redemption is temporarily unavailable. Please try again.',
+}
 
 /**
  * Local-first Club Identity + gift-code redemption.
@@ -43,7 +56,7 @@ export function SettingsPage() {
       })
       const body = await response.json().catch(() => null) as { ok?: boolean; token?: string; error?: string; message?: string } | null
       if (!response.ok || body?.ok !== true) {
-        setRedeemMessage(body?.error || body?.message || 'The gift code could not be redeemed.')
+        setRedeemMessage(REDEEM_ERROR_MESSAGES[body?.error ?? ''] ?? 'The gift code could not be redeemed.')
         return
       }
       setRedeemCode('')
@@ -99,6 +112,26 @@ export function SettingsPage() {
             ) : null}
           </div>
         </Card>
+
+        {!isNativeApp() ? (
+          <Card className="p-5 sm:p-6" data-settings-download="">
+            <div className="flex items-center gap-2">
+              <Download className="size-4 text-turf-300" strokeWidth={1.8} aria-hidden="true" />
+              <h2 className="text-[15px] font-semibold text-ink">{t('Download the app')}</h2>
+            </div>
+            <p className="mt-1 text-[11px] leading-5 text-ink-muted">
+              {t('Runs 100% offline with automatic local saving once installed.')}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
+                {t('Android (.apk)')}
+              </a>
+              <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
+                {t('Windows (.exe)')}
+              </a>
+            </div>
+          </Card>
+        ) : null}
 
         <Card className="p-5 sm:p-6" data-account-local-first="">
           <div className="flex items-center gap-2">

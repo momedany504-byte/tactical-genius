@@ -27,6 +27,8 @@ const messages: Record<string, string> = {
   'Reset view': 'إعادة ضبط العرض', 'Live pitch': 'الملعب المباشر', 'Perspective': 'منظور', 'Official spec': 'مواصفات رسمية',
   'Training spec': 'مواصفات تدريبية', 'Camera presets': 'زوايا الكاميرا', 'Build': 'البناء', 'About this build': 'حول هذا الإصدار',
   'Local mode': 'الوضع المحلي',
+  'Download the app': 'حمّل التطبيق', 'Download App': 'حمّل التطبيق',
+  'Android (.apk)': 'أندرويد (‎.apk‎)', 'Windows (.exe)': 'ويندوز (‎.exe‎)',
   'Your data': 'بياناتك', 'Cloud setup': 'إعداد السحابة', 'Connect Cloud Sync': 'اربط المزامنة السحابية',
   'Online': 'متصل', 'Offline': 'دون اتصال', 'Syncing': 'جارٍ التزامن', 'Synced': 'تمت المزامنة', 'Conflict to resolve': 'تعارض يحتاج إلى حل',
   'Saved on this device': 'محفوظ على هذا الجهاز', 'Syncing changes…': 'جارٍ مزامنة التغييرات…',

@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
 import { runNodeApi } from '../server/vercelRequest.js'
 import {
+  errorCodeOf,
+  isMissingGiftSchema,
   isRecord,
   json,
   readJsonWithinLimit,
@@ -20,6 +22,20 @@ function codeFrom(value: unknown): string | null {
 
 function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex')
+}
+
+/** Maps RPC reason codes to HTTP statuses. Unknown reasons never leak internals. */
+const REASON_STATUS: Record<string, number> = {
+  invalid_request: 400,
+  gift_not_found: 404,
+  gift_used: 409,
+  gift_unavailable: 409,
+}
+
+const KNOWN_REASONS = new Set(Object.keys(REASON_STATUS))
+
+function safeReason(value: unknown): string {
+  return typeof value === 'string' && KNOWN_REASONS.has(value) ? value : 'gift_redeem_failed'
 }
 
 export default async function redeemGift(
@@ -63,20 +79,21 @@ export default async function redeemGift(
       return json({ ok: false, error: 'gift_unavailable' }, 502)
     }
     if (!rpcResponse.ok) {
-      const body = await rpcResponse.json().catch(() => null)
-      const reason = isRecord(body) && typeof body.reason === 'string' ? body.reason : 'gift_unavailable'
-      const statusMap: Record<string, number> = {
-        invalid_request: 400,
-        gift_not_found: 404,
-        gift_used: 409,
-        gift_unavailable: 409,
+      // PostgREST errors (schema not applied, function missing, etc.)
+      const errCode = await errorCodeOf(rpcResponse)
+      if (isMissingGiftSchema(errCode)) {
+        return json({ ok: false, error: 'gift_not_configured' }, 503)
       }
-      return json({ ok: false, error: reason }, statusMap[reason] ?? 409)
+      return json({ ok: false, error: 'gift_unavailable' }, 502)
     }
     let result: unknown
     try { result = await rpcResponse.json() } catch { return json({ ok: false, error: 'gift_redeem_failed' }, 502) }
     if (!isRecord(result) || result.ok !== true) {
-      return json({ ok: false, error: 'gift_redeem_failed' }, 502)
+      // The RPC answers 200 with { ok:false, reason } for every business
+      // outcome (not found, already used, …). Surface the real reason instead
+      // of collapsing everything into a generic failure.
+      const reason = safeReason(isRecord(result) ? result.reason : null)
+      return json({ ok: false, error: reason }, REASON_STATUS[reason] ?? 502)
     }
 
     return json({ ok: true, token }, 200)

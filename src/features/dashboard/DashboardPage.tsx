@@ -5,6 +5,7 @@ import { FormatSpecExplorer } from '@/features/formats/FormatSpecExplorer'
 import { DashboardHero } from './DashboardHero'
 import { SessionLibraryCard } from './SessionLibraryCard'
 import { LocalSaveBadge } from '@/features/project-files/LocalSaveStatus'
+import { DownloadAppCard } from '@/features/download/DownloadAppCard'
 
 export function DashboardPage() {
   useDocumentTitle()
@@ -16,6 +17,8 @@ export function DashboardPage() {
           <LocalSaveBadge />
         </div>
         <DashboardHero />
+
+        <DownloadAppCard />
 
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,0.9fr)] xl:items-start">
           <section
