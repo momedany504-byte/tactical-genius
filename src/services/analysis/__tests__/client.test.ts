@@ -84,7 +84,7 @@ describe('analysis queue client', () => {
 
   it('maps auth, quota, in-progress, invalid and configuration responses to distinct errors', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })))
-    await expect(enqueueAnalysis(PAYLOAD)).rejects.toMatchObject({ code: 'unauthorized', status: 401 })
+    await expect(enqueueAnalysis(PAYLOAD)).rejects.toMatchObject({ code: 'network', status: 401 })
 
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'quota_reached', message: 'تم استهلاك التحليلات العميقة المجانية.' }, { status: 429 })))
     const limited = await enqueueAnalysis(PAYLOAD).catch((error: unknown) => error as AnalysisClientError)

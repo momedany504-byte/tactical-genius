@@ -90,7 +90,6 @@ export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSi
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new AnalysisClientError('Analysis is not available right now. Please try again in a moment.', 'network')
   }
-  if (response.status === 401) throw new AnalysisClientError('Sign in to request a tactical analysis.', 'unauthorized', 401)
   if (response.status === 404 || response.status === 501 || response.status === 503) {
     throw new AnalysisClientError('Analysis is not available yet. Please check back later.', 'not-configured', response.status)
   }
