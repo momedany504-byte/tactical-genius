@@ -62,7 +62,11 @@ export async function enqueueAnalysis(payload: AnalysisPayload, signal?: AbortSi
   const cached = readCachedAnalysis(currentLocalScope(), payloadHash)
   if (cached) return { job_id: cached.analysisId, remaining_today: null, cached_record: cached }
   const session = readCloudSession()
-  const organizationId = session ? getSelectedCloudWorkspace() : undefined
+  let organizationId: string | undefined
+if (session?.user?.id) {
+  const workspaceId = getSelectedCloudWorkspace()
+  if (workspaceId) organizationId = workspaceId
+}
   const authorizedPayload: AnalysisPayload = {
     ...payload,
     ...(organizationId ? { organizationId } : {}),

@@ -515,6 +515,7 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
         organizationId: payload.organizationId,
         serviceKey,
       })
+      delete payload.organizationId
     } else {
       if (!anonKey) {
         console.error(`[analyze] Workspace access denied: no anonKey for org-scoped request`, {

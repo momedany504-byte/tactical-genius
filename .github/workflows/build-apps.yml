@@ -107,7 +107,7 @@ jobs:
         shell: pwsh
         run: |
           $items = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi -File
-          $items | ForEach-Object { Write-Output "::set-output name=installer::$($_.FullName)" }
+          $items | ForEach-Object { Add-Content -Path $env:GITHUB_OUTPUT -Value ("installer=" + $_.FullName) }
 
       - name: Rename installer artifacts
         shell: pwsh
@@ -121,13 +121,17 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tactical-genius-windows-installers
-          path: '*.{exe,msi}'
+          path: |
+            *.exe
+            *.msi
           retention-days: 30
 
       - name: Attach installers to release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: '*.{exe,msi}'
+          files: |
+            *.exe
+            *.msi
           tag_name: ${{ github.ref_name }}
           generate_release_notes: false
