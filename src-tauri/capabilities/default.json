@@ -1,8 +1,12 @@
-{
-  "core": {
-    "window": [
-      "allow-set-fullscreen",
-      "allow-is-fullscreen"
-    ]
-  }
+﻿{
+    "core":  {
+                 "window":  [
+                                "allow-set-fullscreen",
+                                "allow-is-fullscreen"
+                            ]
+             },
+    "identifier":  "default",
+    "windows":  [
+                    "main"
+                ]
 }

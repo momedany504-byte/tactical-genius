@@ -42,9 +42,14 @@ jobs:
 
       - name: Ensure Android platform is ready
         run: |
-          if [ ! -d "android" ]; then npx cap add android; fi
-          npx cap copy android
-
+          if [ ! -f "android/gradlew" ]; then
+            if [ -d "android/app/src/main/res" ]; then cp -r android/app/src/main/res /tmp/android-res-backup; fi
+            rm -rf android
+            npx cap add android
+            if [ -d "/tmp/android-res-backup" ]; then cp -r /tmp/android-res-backup/* android/app/src/main/res/ && rm -rf /tmp/android-res-backup; fi
+          fi
+          npx cap sync android
+          chmod +x android/gradlew
       - name: Build Android APK (debug)
         working-directory: ./android
         run: ./gradlew assembleDebug
