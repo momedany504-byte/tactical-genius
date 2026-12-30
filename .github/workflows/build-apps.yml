@@ -109,16 +109,13 @@ jobs:
             $items = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi -File
             $items | ForEach-Object { Add-Content -Path $env:GITHUB_OUTPUT -Value ("installer=" + $_.FullName) }
 
-        - name: Rename installer artifacts
       - name: Rename installer artifacts
-          shell: pwsh
-          run: |
-          Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe -File | ForEach-Object {
-              $dest = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath "tactical-genius-windows-setup.exe"
-              Copy-Item -Path $_.FullName -Destination $dest
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe -File | Select-Object -First 1 | ForEach-Object {
+            $dest = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath "tactical-genius-windows-setup.exe"
+            Copy-Item -Path $_.FullName -Destination $dest -Force
           }
-              Copy-Item -Path $_.FullName -Destination $dest_android
-            }
 
         - name: Upload Windows installers as artifacts
           uses: actions/upload-artifact@v4
