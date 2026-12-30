@@ -93,8 +93,9 @@ jobs:
         run: npm install -g @tauri-apps/cli@2
 
       - name: Initialize Tauri (if missing)
+        shell: pwsh
         run: |
-          if not exist src-tauri\Cargo.toml (npx tauri init)
+          if (-not (Test-Path "src-tauri\Cargo.toml")) { npx tauri init }
 
       - name: Build Windows NSIS + MSI installers
         run: npx tauri build

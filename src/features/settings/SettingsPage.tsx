@@ -120,14 +120,14 @@ export function SettingsPage() {
               <h2 className="text-[15px] font-semibold text-ink">{t('Download the app')}</h2>
             </div>
             <p className="mt-1 text-[11px] leading-5 text-ink-muted">
-              {t('Runs 100% offline with automatic local saving once installed.')}
+              {t('Get the full Tactical Genius experience on your device — smooth, fast, and always ready with automatic local saving.')}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
-                {t('Android (.apk)')}
+                {t('Download for Android')}
               </a>
               <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
-                {t('Windows (.exe)')}
+                {t('Download for Windows')}
               </a>
             </div>
           </Card>

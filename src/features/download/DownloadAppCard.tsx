@@ -27,12 +27,8 @@ export function DownloadAppCard() {
           <Download className="size-4 text-turf-300" strokeWidth={1.8} aria-hidden="true" />
           <h2 className="text-[15px] font-semibold text-ink">{t('Download the app')}</h2>
         </div>
-        {/* Bilingual by design: both languages always shown, each in its own direction. */}
         <p className="mt-1.5 max-w-2xl text-[12px] leading-6 text-ink-muted">
-          <span data-user-content="">Runs 100% offline with automatic local saving once installed.</span>{' '}
-          <span className="text-ink-subtle" dir="rtl" lang="ar" data-user-content="">
-            يعمل 100% دون اتصال مع حفظ تلقائي محلي بعد التثبيت.
-          </span>
+          {t('Get the full Tactical Genius experience on your device — smooth, fast, and always ready with automatic local saving.')}
         </p>
         <div className="mt-4 flex flex-wrap gap-2.5">
           <a
@@ -42,7 +38,7 @@ export function DownloadAppCard() {
             className={getButtonClassName({ variant: 'primary', size: 'md' })}
           >
             <Smartphone className="size-4" strokeWidth={2} aria-hidden="true" />
-            {t('Android (.apk)')}
+            {t('Download for Android')}
           </a>
           <a
             href={RELEASES_URL}
@@ -51,7 +47,7 @@ export function DownloadAppCard() {
             className={getButtonClassName({ variant: 'secondary', size: 'md' })}
           >
             <Monitor className="size-4" strokeWidth={2} aria-hidden="true" />
-            {t('Windows (.exe)')}
+            {t('Download for Windows')}
           </a>
         </div>
       </div>
