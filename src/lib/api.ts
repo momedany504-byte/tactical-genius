@@ -8,18 +8,21 @@
  * or breaking the app.
  *
  * Native detection: Capacitor exposes `window.Capacitor`; Tauri exposes the
- * `__TAURI__` global (and `window.__TAURI__`). Neither is present in a plain
- * browser build, so downloads/links render normally there.
+ * `__TAURI__` global (and `window.__TAURI__`), plus `__TAURI_INTERNALS__` on
+ * Tauri v2. Neither is present in a plain browser build, so downloads/links
+ * render normally there.
  */
 
 export const DEFAULT_API_BASE_URL = 'https://tactical-genius.vercel.app'
 
 export function isNativeApp(): boolean {
   if (typeof window === 'undefined') return false
-  return Boolean(
-    (window as unknown as { Capacitor?: unknown; __TAURI__?: unknown }).Capacitor ||
-      (window as unknown as { __TAURI__?: unknown }).__TAURI__,
-  )
+  const win = window as unknown as {
+    Capacitor?: unknown
+    __TAURI__?: unknown
+    __TAURI_INTERNALS__?: unknown
+  }
+  return Boolean(win.Capacitor || win.__TAURI__ || win.__TAURI_INTERNALS__)
 }
 
 /** Resolves the API base URL used by cloud features. */

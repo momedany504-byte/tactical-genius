@@ -1,0 +1,8 @@
+{
+  "core": {
+    "window": [
+      "allow-set-fullscreen",
+      "allow-is-fullscreen"
+    ]
+  }
+}

@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { ChevronDown, Info, Menu } from 'lucide-react'
+import { Maximize2, ChevronDown, Info, Menu } from 'lucide-react'
 import { DropdownMenu } from '@/components/ui/DropdownMenu'
 import type { DropdownMenuItem } from '@/components/ui/DropdownMenu'
 import { IconButton } from '@/components/ui/IconButton'
@@ -10,6 +10,7 @@ import { AboutBuildDialog } from './AboutBuildDialog'
 import { useLanguage } from '@/services/localization'
 import { trackEvent } from '@/lib/analytics'
 import { LocalSaveBadge } from '@/features/project-files/LocalSaveStatus'
+import { isNativeApp } from '@/lib/api'
 
 interface TopbarProps {
   onOpenNav: () => void
@@ -19,10 +20,29 @@ interface TopbarProps {
 export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
   const location = useLocation()
   const [aboutOpen, setAboutOpen] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
   const { language, setLanguage, t } = useLanguage()
   const activeModule = getModuleByPath(location.pathname)
   const groupLabel = activeModule ? getNavGroup(activeModule.group).label : 'Workspace'
   const pageLabel = activeModule ? getModuleLabel(activeModule, language) : 'Page not found'
+
+  const toggleFullscreen = () => {
+    const next = !fullscreen;
+    if (isNativeApp()) {
+      const win = (window as any).__TAURI__?.get_current_window?.()
+      if (win?.set_fullscreen) {
+        win.set_fullscreen(next);
+      }
+    } else if (typeof document !== 'undefined') {
+      const el = document.documentElement;
+      if (next) {
+        el.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    }
+    setFullscreen(next);
+  };
 
   const buildMenuItems: readonly DropdownMenuItem[] = [
     {
@@ -32,7 +52,18 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
       icon: Info,
       onSelect: () => setAboutOpen(true),
     },
-  ]
+  ];
+
+    useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F11') {
+        e.preventDefault();
+        toggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   return (
     <>
@@ -73,6 +104,14 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
             {language === 'en' ? 'العربية' : 'English'}
           </button>
 
+          <IconButton
+            label={fullscreen ? 'Exit fullscreen' : 'Toggle fullscreen'}
+            icon={Maximize2}
+            size="sm"
+            onClick={toggleFullscreen}
+            aria-pressed={fullscreen}
+          />
+
           <DropdownMenu
             label="Build menu"
             align="right"
@@ -91,5 +130,5 @@ export function Topbar({ onOpenNav, navOpen }: TopbarProps) {
 
       <AboutBuildDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </>
-  )
+  );
 }

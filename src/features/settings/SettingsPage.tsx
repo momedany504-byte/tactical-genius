@@ -1,16 +1,11 @@
 import { useState, useEffect } from 'react'
-import { BadgeCheck, Download, Key, ShieldCheck } from 'lucide-react'
+import { BadgeCheck, Key, ShieldCheck } from 'lucide-react'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useLanguage } from '@/services/localization'
-import { getButtonClassName } from '@/components/ui/buttonStyles'
-import { isNativeApp } from '@/lib/api'
 import { BrandKitCard } from './BrandKitCard'
-
-const WINDOWS_URL = 'https://github.com/momedany504-byte/tactical-genius/releases/latest/download/tactical-genius-windows-setup.exe'
-const ANDROID_URL = 'https://github.com/momedany504-byte/tactical-genius/releases/latest/download/tactical-genius-android.apk'
 
 /** User-facing copy for each server error code. Keys never leak internals. */
 const REDEEM_ERROR_MESSAGES: Record<string, string> = {
@@ -114,26 +109,6 @@ export function SettingsPage() {
             ) : null}
           </div>
         </Card>
-
-        {!isNativeApp() ? (
-          <Card className="p-5 sm:p-6" data-settings-download="">
-            <div className="flex items-center gap-2">
-              <Download className="size-4 text-turf-300" strokeWidth={1.8} aria-hidden="true" />
-              <h2 className="text-[15px] font-semibold text-ink">{t('Download the app')}</h2>
-            </div>
-            <p className="mt-1 text-[11px] leading-5 text-ink-muted">
-              {t('Get the full Tactical Genius experience on your device — smooth, fast, and always ready with automatic local saving.')}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <a href={ANDROID_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
-                {t('Download for Android')}
-              </a>
-              <a href={WINDOWS_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
-                {t('Download for Windows')}
-              </a>
-            </div>
-          </Card>
-        ) : null}
 
         <Card className="p-5 sm:p-6" data-account-local-first="">
           <div className="flex items-center gap-2">
