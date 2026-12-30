@@ -40,12 +40,10 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Capacitor and add Android platform
-        - name: Ensure Android platform is ready
-            run: |
-                if [ ! -d "android" ]; then npx cap add android; fi
-            npx cap copy android
-            npx cap copy android
+      - name: Ensure Android platform is ready
+        run: |
+          if [ ! -d "android" ]; then npx cap add android; fi
+          npx cap copy android
 
       - name: Build Android APK (debug)
         working-directory: ./android
