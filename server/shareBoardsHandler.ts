@@ -10,7 +10,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import { verifyBearerIdentity } from './adminAuth.js'
-import { isValidSharedBoardPayload, MAX_SHARED_PAYLOAD_CHARS, validateSharedBoardPayload } from '../src/services/share/sharePayload.js'
+import { MAX_SHARED_PAYLOAD_CHARS, validateSharedBoardPayload } from '../src/services/share/sharePayload.js'
 import type { SharedBoardPayload } from '../src/services/share/sharePayload.js'
 
 export interface ShareEnvironment {
@@ -168,10 +168,18 @@ async function readShare(request: Request, env: ShareEnvironment, fetcher: typeo
     if (isRecord(candidate)) {
       const expiresAt = typeof candidate.expires_at === 'string' ? Date.parse(candidate.expires_at) : Number.NaN
       if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return json({ error: 'expired' }, 410)
-      if (!isValidSharedBoardPayload(candidate.payload)) return json({ error: 'not_found' }, 404)
+      let validated: SharedBoardPayload
+      try {
+        validated = validateSharedBoardPayload(candidate.payload)
+      } catch (error) {
+        return json(
+          { error: 'invalid_payload', reason: error instanceof Error ? error.message : 'invalid snapshot payload' },
+          422,
+        )
+      }
       return json({
         id: candidate.id,
-        payload: candidate.payload,
+        payload: validated,
         createdAt: candidate.created_at ?? null,
         expiresAt: candidate.expires_at ?? null,
       })

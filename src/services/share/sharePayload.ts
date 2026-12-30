@@ -3,7 +3,7 @@
  * and rendered by the standalone `/share/:id` route. It intentionally strips
  * player photos and free-form squad notes before anything leaves the device.
  */
-import { MATCH_FORMAT_IDS, isBrandLogoDataUrl, isBrandLogoUrl, isKitPatternId } from '../../domain/index.js'
+import { MATCH_FORMAT_IDS, createPitchConfiguration, isBrandLogoDataUrl, isBrandLogoUrl, isKitPatternId } from '../../domain/index.js'
 import type { KitPatternId, MatchFormatId, MatchweekPlayerBrief, SessionWorkspace, Squad, TacticalSession } from '../../domain/index.js'
 import { validateWorkspaceSnapshot } from '../persistence/validation.js'
 
@@ -215,6 +215,14 @@ export function isValidSharedBoardPayload(value: unknown): value is SharedBoardP
  * workspace/drawing/keyframe data, unsupported formats, oversized notes and
  * absolute image URLs instead of rendering untrusted content.
  */
+  function normalizeOfficialWorkspacePitch(workspace: Record<string, unknown>): void {
+    if (!MATCH_FORMAT_IDS.includes(workspace.format as MatchFormatId)) return
+    const pitch = workspace.pitch
+    if (!pitch || typeof pitch !== 'object' || Array.isArray(pitch)) return
+    if ((pitch as { standard?: unknown }).standard !== 'official') return
+    workspace.pitch = createPitchConfiguration(workspace.format as MatchFormatId, { standard: 'official' })
+  }
+
 export function validateSharedBoardPayload(value: unknown): SharedBoardPayload {
   if (!isRecord(value)) throw new Error('Share payload must be an object.')
   if (value.schemaVersion !== SHARED_BOARD_SCHEMA_VERSION) throw new Error('Unsupported share snapshot version.')
@@ -240,7 +248,9 @@ export function validateSharedBoardPayload(value: unknown): SharedBoardPayload {
     throw new Error('Too many keyframes for a share link.')
   }
   try {
-    validateWorkspaceSnapshot(value.workspace)
+    const workspaceRecord = value.workspace as Record<string, unknown>
+    normalizeOfficialWorkspacePitch(workspaceRecord)
+    validateWorkspaceSnapshot(workspaceRecord)
   } catch {
     throw new Error('Invalid shared workspace snapshot.')
   }
