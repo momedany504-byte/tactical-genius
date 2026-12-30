@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { useClampedPosition } from '@/hooks/useClampedPosition'
 
 export interface PopoverMenuProps {
   /** Accessible name and tooltip for the menu trigger. */
@@ -15,7 +16,8 @@ export interface PopoverMenuProps {
 
 /**
  * Compact, dismissible toolbar menu. It closes on outside pointer input and
- * Escape, restores trigger focus, and renders above the pitch without clipping.
+ * Escape, restores trigger focus, and stays clamped inside the viewport on
+ * every screen width (in both LTR and RTL) instead of clipping off an edge.
  */
 export function PopoverMenu({
   label,
@@ -30,6 +32,13 @@ export function PopoverMenu({
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
+  const { contentRef: menuRef, style: menuStyle } = useClampedPosition<HTMLDivElement>({
+    open,
+    anchorRef: triggerRef,
+    align,
+    ownerRef: rootRef,
+    gap: 8,
+  })
 
   useEffect(() => {
     if (!open) return
@@ -76,12 +85,13 @@ export function PopoverMenu({
       </button>
       {open ? (
         <div
+          ref={menuRef}
           id={menuId}
           role="menu"
           aria-label={label}
+          style={menuStyle}
           className={cn(
             'tg-dropdown-in absolute top-[calc(100%+0.4rem)] z-50 grid min-w-[220px] gap-0.5 rounded-xl border border-line-strong bg-[#0f1814] p-1.5 shadow-panel',
-            align === 'end' ? 'end-0' : 'start-0',
             menuClassName,
           )}
         >

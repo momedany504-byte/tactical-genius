@@ -4,6 +4,7 @@ import { clamp, EQUIPMENT_CATEGORIES, EQUIPMENT_ITEM_INFO, EQUIPMENT_TYPES_BY_CA
 import type { EquipmentType } from '@/domain'
 import { cn } from '@/lib/cn'
 import { useLanguage } from '@/services/localization'
+import { useClampedPosition } from '@/hooks/useClampedPosition'
 import { selectEditingWorkspace, useStudioStore } from '@/store'
 import { EQUIPMENT_CATEGORY_ICONS, EQUIPMENT_COLOR_SWATCHES, EQUIPMENT_DRAG_COLOR_MIME, EQUIPMENT_DRAG_MIME, EQUIPMENT_TYPE_ICONS } from './equipmentUi'
 
@@ -13,7 +14,14 @@ export function EquipmentPalette({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false)
   const [placementColor, setPlacementColor] = useState<string>(EQUIPMENT_COLOR_SWATCHES[0])
   const rootRef = useRef<HTMLDivElement>(null)
+  const toggleRef = useRef<HTMLButtonElement>(null)
   const count = useStudioStore((state) => selectEditingWorkspace(state).equipment?.length ?? 0)
+  const { contentRef: paletteRef, style: paletteStyle } = useClampedPosition<HTMLDivElement>({
+    open,
+    anchorRef: toggleRef,
+    ownerRef: rootRef,
+    gap: 8,
+  })
   const addEquipment = useStudioStore((state) => state.addEquipment)
   const setEquipmentColor = useStudioStore((state) => state.setEquipmentColor)
   const clearEquipment = useStudioStore((state) => state.clearEquipment)
@@ -51,6 +59,7 @@ export function EquipmentPalette({ compact = false }: { compact?: boolean }) {
 
   return <div ref={rootRef} className="relative shrink-0" data-training-equipment="">
     <button
+      ref={toggleRef}
       type="button"
       data-training-equipment-toggle=""
       aria-haspopup="dialog"
@@ -67,10 +76,12 @@ export function EquipmentPalette({ compact = false }: { compact?: boolean }) {
       <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} strokeWidth={1.9} aria-hidden="true" />
     </button>
     {open ? <div
+      ref={paletteRef}
+      style={paletteStyle}
       role="dialog"
       aria-label={t('Training Equipment')}
       data-equipment-palette=""
-      className="absolute start-0 top-[calc(100%+0.45rem)] z-40 max-h-[min(70vh,540px)] w-[min(92vw,360px)] overflow-y-auto rounded-xl border border-line-strong bg-surface p-3 shadow-panel"
+      className="absolute top-[calc(100%+0.45rem)] z-40 max-h-[min(70vh,540px)] w-[min(92vw,360px)] overflow-y-auto rounded-xl border border-line-strong bg-surface p-3 shadow-panel"
     >
       <div className="flex items-start justify-between gap-2">
         <div>

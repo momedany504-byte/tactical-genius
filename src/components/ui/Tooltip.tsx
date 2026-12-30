@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/cn'
@@ -19,6 +19,8 @@ interface TooltipPosition {
 }
 
 const GAP = 8
+/** Minimum padding kept between a clamped tooltip and any viewport edge. */
+const PAD = 8
 
 /**
  * Lightweight visual tooltip rendered in a portal with fixed positioning so it
@@ -27,8 +29,59 @@ const GAP = 8
  */
 export function Tooltip({ content, side = 'top', children, className }: TooltipProps) {
   const triggerRef = useRef<HTMLSpanElement>(null)
+  const tooltipRef = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<TooltipPosition | null>(null)
+
+  const clampPlacement = useCallback(
+    (current: TooltipPosition): TooltipPosition => {
+      const element = tooltipRef.current
+      const trigger = triggerRef.current
+      if (!element || !trigger) return current
+      const rect = element.getBoundingClientRect()
+      const width = rect.width
+      const height = rect.height
+      if (width <= 0 || height <= 0) return current
+      const viewportWidth = window.innerWidth
+      const viewportHeight = window.innerHeight
+      const triggerRect = trigger.getBoundingClientRect()
+      let { top, left } = current
+
+      if (side === 'top' || side === 'bottom') {
+        // Horizontally centered on the trigger: clamp the centre point.
+        left = Math.min(Math.max(left, PAD + width / 2), viewportWidth - PAD - width / 2)
+        if (side === 'top') {
+          // style.top is the box's bottom edge.
+          let topY = triggerRect.top - height - GAP
+          if (topY < PAD) topY = triggerRect.bottom + GAP
+          topY = Math.min(Math.max(topY, PAD), viewportHeight - PAD)
+          top = topY + height
+        } else {
+          // style.top is the box's top edge.
+          let topY = triggerRect.bottom + GAP
+          if (topY + height > viewportHeight - PAD) topY = triggerRect.top - height - GAP
+          topY = Math.min(Math.max(topY, PAD), viewportHeight - PAD - height)
+          top = topY
+        }
+      } else if (side === 'left') {
+        // style.left is the box's right edge.
+        let x = triggerRect.left - width - GAP
+        if (x < PAD) x = triggerRect.right + GAP
+        x = Math.min(Math.max(x, PAD), viewportWidth - PAD - width)
+        left = x + width
+        top = Math.min(Math.max(top, PAD + height / 2), viewportHeight - PAD - height / 2)
+      } else {
+        // style.left is the box's left edge.
+        let x = triggerRect.right + GAP
+        if (x + width > viewportWidth - PAD) x = triggerRect.left - width - GAP
+        x = Math.min(Math.max(x, PAD), viewportWidth - PAD - width)
+        left = x
+        top = Math.min(Math.max(top, PAD + height / 2), viewportHeight - PAD - height / 2)
+      }
+      return { top, left }
+    },
+    [side],
+  )
 
   const show = useCallback(() => {
     const element = triggerRef.current
@@ -45,6 +98,14 @@ export function Tooltip({ content, side = 'top', children, className }: TooltipP
   }, [side])
 
   const hide = useCallback(() => setOpen(false), [])
+
+  useLayoutEffect(() => {
+    if (!open || !position) return
+    const clamped = clampPlacement(position)
+    setPosition((current) =>
+      current && (current.top !== clamped.top || current.left !== clamped.left) ? clamped : current,
+    )
+  }, [open, position, clampPlacement])
 
   useEffect(() => {
     if (!open) return
@@ -84,6 +145,7 @@ export function Tooltip({ content, side = 'top', children, className }: TooltipP
       {open && position
         ? createPortal(
             <span
+              ref={tooltipRef}
               role="tooltip"
               aria-hidden="true"
               style={{

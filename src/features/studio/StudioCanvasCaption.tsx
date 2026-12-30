@@ -15,7 +15,7 @@ export function StudioCanvasCaption() {
   return (
     <div data-pitch-caption="" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[10px] leading-4 text-ink-subtle">
       {hint ? <span className="min-w-0 text-ink-muted">{t(hint)}</span> : null}
-      <span className="ms-auto whitespace-nowrap" data-drawing-count={drawingCount}>
+      <span className="min-w-0 ms-auto truncate" data-drawing-count={drawingCount}>
         {t('Up to 200 drawings; zones support 64 corners.')} · {drawingCount} {t('drawings')}
       </span>
     </div>

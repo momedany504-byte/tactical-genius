@@ -142,7 +142,7 @@ export function EditorToolbar() {
               className={cn(toolbarMenuItemClassName, tool === item.id && 'bg-turf-400/10 text-turf-100')}
             >
               {Icon ? <Icon className="size-3.5 shrink-0" strokeWidth={1.9} aria-hidden="true" /> : null}
-              <span className="min-w-0 flex-1">{t(item.label)}</span>
+              <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
               <kbd className="font-mono text-[9px] opacity-60">{item.key}</kbd>
             </button>
           })}

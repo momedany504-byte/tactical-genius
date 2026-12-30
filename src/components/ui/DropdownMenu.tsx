@@ -3,6 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { useClampedPosition } from '@/hooks/useClampedPosition'
 
 export interface DropdownMenuItem {
   id: string
@@ -41,6 +42,13 @@ export function DropdownMenu({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const itemRefs = useRef<Array<HTMLElement | null>>([])
   const menuId = useId()
+  const { contentRef: menuRef, style: menuStyle } = useClampedPosition<HTMLDivElement>({
+    open,
+    anchorRef: triggerRef,
+    align: align === 'right' ? 'end' : 'start',
+    ownerRef: rootRef,
+    gap: 8,
+  })
 
   useEffect(() => {
     if (!open) return
@@ -125,13 +133,14 @@ export function DropdownMenu({
 
       {open ? (
         <div
+          ref={menuRef}
           id={menuId}
           role="menu"
           aria-label={label}
+          style={menuStyle}
           onKeyDown={handleMenuKeyDown}
           className={cn(
             'tg-dropdown-in absolute top-[calc(100%+8px)] z-50 min-w-[236px] overflow-hidden rounded-xl border border-line-strong bg-[#0f1814] p-1.5 shadow-panel',
-            align === 'right' ? 'right-0' : 'left-0',
           )}
         >
           {items.map((item, index) => {

@@ -112,8 +112,8 @@ export function StudioExportMenu() {
         {projectFile.input}
       </>}
     </PopoverMenu>
-    {error ? <p role="alert" className="fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel">{error}</p> : null}
-    {projectFile.message ? <p role={projectFile.message.tone === 'error' ? 'alert' : 'status'} className={projectFile.message.tone === 'error' ? 'fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel' : 'fixed bottom-4 end-4 z-[100] max-w-sm rounded-lg border border-turf-400/30 bg-[#0c2118] px-3 py-2 text-[11px] text-turf-200 shadow-panel'}>{projectFile.message.text}</p> : null}
+    {error ? <p role="alert" className="fixed bottom-4 end-4 z-[100] max-w-[calc(100vw-2rem)] rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel">{error}</p> : null}
+    {projectFile.message ? <p role={projectFile.message.tone === 'error' ? 'alert' : 'status'} className={projectFile.message.tone === 'error' ? 'fixed bottom-4 end-4 z-[100] max-w-[calc(100vw-2rem)] rounded-lg border border-red-300/30 bg-[#21100f] px-3 py-2 text-[11px] text-red-200 shadow-panel' : 'fixed bottom-4 end-4 z-[100] max-w-[calc(100vw-2rem)] rounded-lg border border-turf-400/30 bg-[#0c2118] px-3 py-2 text-[11px] text-turf-200 shadow-panel'}>{projectFile.message.text}</p> : null}
     {drillOpen ? <DrillCardDialog language={language} onClose={() => setDrillOpen(false)} isPro /> : null}
     {matchDayOpen ? <MatchDayPackDialog open onClose={() => setMatchDayOpen(false)} /> : null}
   </div>
