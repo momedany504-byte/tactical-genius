@@ -41,9 +41,11 @@ jobs:
           packages: platform-tools
 
       - name: Install Capacitor and add Android platform
-        run: |
-          npx cap add android
-          npx cap copy android
+        - name: Ensure Android platform is ready
+            run: |
+                if [ ! -d "android" ]; then npx cap add android; fi
+            npx cap copy android
+            npx cap copy android
 
       - name: Build Android APK (debug)
         working-directory: ./android
@@ -110,12 +112,13 @@ jobs:
           $items | ForEach-Object { Add-Content -Path $env:GITHUB_OUTPUT -Value ("installer=" + $_.FullName) }
 
       - name: Rename installer artifacts
+    - name: Rename installer artifacts
         shell: pwsh
         run: |
-          Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi -File | ForEach-Object {
-            $dest = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath "tactical-genius-windows-setup.exe" # Windows
+        Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe -File | ForEach-Object {
+            $dest = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath "tactical-genius-windows-setup.exe"
             Copy-Item -Path $_.FullName -Destination $dest
-            $dest_android = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath "tactical-genius-android.apk" # Android
+        }
             Copy-Item -Path $_.FullName -Destination $dest_android
           }
 
