@@ -383,10 +383,21 @@ async function handleAnalysisRead(
         `${baseUrl}/rest/v1/analysis_queue?select=id,user_id,status,priority,attempts,provider_used,result,error_message,created_at,updated_at&id=eq.${jobId}&${ownership}&limit=1`,
         { headers: serviceHeaders(serviceKey), cache: 'no-store' },
       )
-    } catch { return json({ error: 'queue_unavailable' }, 502) }
-    if (!response.ok) return json({ error: 'queue_unavailable' }, 502)
+    } catch (error) {
+      console.error(`[analyze] Queue read failed: ${error instanceof Error ? error.message : error}`, { jobId, userId, serviceKey })
+      return json({ error: 'queue_unavailable' }, 502)
+    }
+    if (!response.ok) {
+      console.error(`[analyze] Queue read failed with HTTP ${response.status}: ${response.statusText}`, { jobId, userId, serviceKey })
+      return json({ error: 'queue_unavailable' }, 502)
+    }
     let rows: unknown[]
-    try { rows = await readRows(response) } catch { return json({ error: 'queue_unavailable' }, 502) }
+    try {
+      rows = await readRows(response)
+    } catch (error) {
+      console.error(`[analyze] Failed to read queue rows: ${error instanceof Error ? error.message : error}`, { jobId, userId, serviceKey })
+      return json({ error: 'queue_unavailable' }, 502)
+    }
     const row = rows[0]
     if (!isRecord(row)) return json({ error: 'not_found' }, 404)
     return json({ row })
@@ -436,7 +447,10 @@ async function handleAnalysisRead(
     serviceKey,
     `select=id&device_hash=eq.${encodeURIComponent(deviceHash)}&status=eq.completed&limit=${GUEST_LIMIT + 1}`,
   )
-  if (!rows) return json({ error: 'queue_unavailable' }, 502, cookieHeaders(setCookie))
+  if (!rows) {
+    console.error(`[analyze] No completed analysis rows found for device_hash=${deviceHash}`, { userId, serviceKey })
+    return json({ error: 'queue_unavailable' }, 502, cookieHeaders(setCookie))
+  }
   const remaining = Math.max(0, GUEST_LIMIT - rows.length)
   return json({ remaining_guest: remaining, remaining_today: remaining, limit: GUEST_LIMIT, isAdmin: false }, 200, cookieHeaders(setCookie))
 }
@@ -610,12 +624,61 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
       }),
       cache: 'no-store',
     })
-  } catch { return json({ error: 'queue_unavailable' }, 502, responseHeaders) }
-  if (!insertResponse.ok) return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+  } catch (error) {
+    console.error(`[analyze] Failed to create analysis queue: ${error instanceof Error ? error.message : error}`, {
+      user_id: userId,
+      payload_hash: payloadHash,
+      serviceKey,
+      env: {
+        SUPABASE_URL: env.SUPABASE_URL,
+        SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY,
+        SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
+      }
+    })
+    return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+  }
+  if (!insertResponse.ok) {
+    console.error(`[analyze] InsertResponse not OK: ${insertResponse.status} ${insertResponse.statusText}`, {
+      user_id: userId,
+      payload_hash: payloadHash,
+      serviceKey,
+      env: {
+        SUPABASE_URL: env.SUPABASE_URL,
+        SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY,
+        SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
+      }
+    })
+    return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+  }
   let inserted: unknown
-  try { inserted = await insertResponse.json() } catch { return json({ error: 'queue_unavailable' }, 502, responseHeaders) }
+  try { inserted = await insertResponse.json() } catch (error) {
+    console.error(`[analyze] Failed to parse insertResponse JSON: ${error instanceof Error ? error.message : error}`, {
+      user_id: userId,
+      payload_hash: payloadHash,
+      serviceKey,
+      env: {
+        SUPABASE_URL: env.SUPABASE_URL,
+        SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY,
+        SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
+      }
+    })
+    return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+  }
   const row = Array.isArray(inserted) ? inserted[0] : inserted
-  if (!isRecord(row) || !textWithin(row.id, 200)) return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+  if (!isRecord(row) || !textWithin(row.id, 200)) {
+    console.error(`[analyze] Invalid insert response row: ${JSON.stringify(row)}`, {
+      user_id: userId,
+      user_email: email,
+      payload_hash: payloadHash,
+      serviceKey,
+      env: {
+        SUPABASE_URL: env.SUPABASE_URL,
+        SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY,
+        SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
+      }
+    })
+    return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+  }
 
   if (quotaIdentity) {
     let usageResponse: Response
@@ -626,7 +689,18 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
         body: JSON.stringify({ job_id: row.id, device_hash: quotaIdentity.deviceHash, ip_hash: quotaIdentity.ipHash, status: 'pending' }),
         cache: 'no-store',
       })
-    } catch {
+    } catch (error) {
+      console.error(`[analyze] Failed to record guest analysis usage: ${error instanceof Error ? error.message : error}`, {
+        job_id: row.id,
+        device_hash: quotaIdentity.deviceHash,
+        ip_hash: quotaIdentity.ipHash,
+        serviceKey,
+        env: {
+          SUPABASE_URL: env.SUPABASE_URL,
+          SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY,
+          SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
+        }
+      })
       await fetcher(`${baseUrl}/rest/v1/analysis_queue?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE', headers: serviceAuth }).catch(() => undefined)
       return json({ error: 'queue_unavailable' }, 502, responseHeaders)
     }
@@ -634,6 +708,17 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
       // Never leave an uncounted job behind if its persistent quota entry could not be created.
       await fetcher(`${baseUrl}/rest/v1/analysis_queue?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE', headers: serviceAuth }).catch(() => undefined)
       if (usageResponse.status === 409) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409, responseHeaders)
+      console.error(`[analyze] UsageResponse not OK: ${usageResponse.status} ${usageResponse.statusText}`, {
+        job_id: row.id,
+        device_hash: quotaIdentity.deviceHash,
+        ip_hash: quotaIdentity.ipHash,
+        serviceKey,
+        env: {
+          SUPABASE_URL: env.SUPABASE_URL,
+          SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY,
+          SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
+        }
+      })
       return json({ error: 'queue_unavailable' }, 502, responseHeaders)
     }
   }
