@@ -7,8 +7,10 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useLanguage } from '@/services/localization'
 import { getButtonClassName } from '@/components/ui/buttonStyles'
 import { isNativeApp } from '@/lib/api'
-import { RELEASES_URL } from '@/features/download/DownloadAppCard'
 import { BrandKitCard } from './BrandKitCard'
+
+const WINDOWS_URL = 'https://github.com/momedany504-byte/tactical-genius/releases/latest/download/tactical-genius-windows-setup.exe'
+const ANDROID_URL = 'https://github.com/momedany504-byte/tactical-genius/releases/latest/download/tactical-genius-android.apk'
 
 /** User-facing copy for each server error code. Keys never leak internals. */
 const REDEEM_ERROR_MESSAGES: Record<string, string> = {
@@ -123,10 +125,10 @@ export function SettingsPage() {
               {t('Get the full Tactical Genius experience on your device — smooth, fast, and always ready with automatic local saving.')}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
+              <a href={ANDROID_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
                 {t('Download for Android')}
               </a>
-              <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
+              <a href={WINDOWS_URL} target="_blank" rel="noopener noreferrer" className={getButtonClassName({ variant: 'secondary', size: 'sm' })}>
                 {t('Download for Windows')}
               </a>
             </div>

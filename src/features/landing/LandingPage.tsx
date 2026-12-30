@@ -353,7 +353,7 @@ export function LandingPage() {
                     Download app
                   </p>
                   <a
-                    href="https://github.com/momedany504-byte/tactical-genius/releases/latest"
+                    href="https://github.com/momedany504-byte/tactical-genius/releases/latest/download/tactical-genius-android.apk"
                     target="_blank"
                     rel="noopener noreferrer"
                     className={getButtonClassName({
@@ -366,7 +366,7 @@ export function LandingPage() {
                     {t('Download Android APK')}
                   </a>
                   <a
-                    href="https://github.com/momedany504-byte/tactical-genius/releases/latest"
+                    href="https://github.com/momedany504-byte/tactical-genius/releases/latest/download/tactical-genius-windows-setup.exe"
                     target="_blank"
                     rel="noopener noreferrer"
                     className={getButtonClassName({

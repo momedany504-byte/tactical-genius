@@ -113,8 +113,10 @@ jobs:
         shell: pwsh
         run: |
           Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi -File | ForEach-Object {
-            $dest = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath $_.Name
+            $dest = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath "tactical-genius-windows-setup.exe" # Windows
             Copy-Item -Path $_.FullName -Destination $dest
+            $dest_android = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath "tactical-genius-android.apk" # Android
+            Copy-Item -Path $_.FullName -Destination $dest_android
           }
 
       - name: Upload Windows installers as artifacts
