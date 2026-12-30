@@ -472,8 +472,16 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   const origin = request.headers.get('origin')
   let allowedOrigin: string
   try { allowedOrigin = env.APP_ORIGIN ? new URL(env.APP_ORIGIN).origin : new URL(request.url).origin }
-  catch { return json({ error: 'origin_not_allowed' }, 403) }
-  if (origin && origin !== allowedOrigin) return json({ error: 'origin_not_allowed' }, 403)
+  catch {
+    console.error(`[analyze] Origin parsing failed: APP_ORIGIN=${env.APP_ORIGIN}, url=${request.url}`, {
+      env: { APP_ORIGIN: env.APP_ORIGIN },
+    })
+    return json({ error: 'origin_not_allowed' }, 403)
+  }
+  if (origin && origin !== allowedOrigin) {
+    console.error(`[analyze] Origin not allowed: origin=${origin}, allowedOrigin=${allowedOrigin}`, { origin, allowedOrigin })
+    return json({ error: 'origin_not_allowed' }, 403)
+  }
 
   const contentLength = Number(request.headers.get('content-length') ?? 0)
   if (contentLength > BODY_LIMIT) return json({ error: 'payload_too_large' }, 413)
@@ -500,7 +508,14 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   // admins bypass it. Guests have no server-side workspace membership and no
   // bearer token to forward, so any org-scoped request is denied.
   if (payload.organizationId && !isAdmin) {
-    if (!userId || !anonKey) return json({ error: 'workspace_access_denied' }, 403)
+    if (!userId || !anonKey) {
+      console.error(`[analyze] Workspace access denied: no userId or anonKey for org-scoped request`, {
+        userId,
+        hasAnonKey: Boolean(anonKey),
+        organizationId: payload.organizationId,
+      })
+      return json({ error: 'workspace_access_denied' }, 403)
+    }
     let accessResponse: Response
     try {
       accessResponse = await fetcher(`${baseUrl}/rest/v1/rpc/tg_can_analyze_workspace`, {
@@ -509,10 +524,30 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
         body: JSON.stringify({ target_organization: payload.organizationId }),
       })
     } catch { return json({ error: 'authorization_unavailable' }, 502) }
-    if (!accessResponse.ok) return json({ error: 'workspace_access_denied' }, accessResponse.status >= 500 ? 502 : 403)
+    if (!accessResponse.ok) {
+      console.error(`[analyze] Workspace RPC failed: HTTP ${accessResponse.status} for org ${payload.organizationId}`, {
+        organizationId: payload.organizationId,
+        status: accessResponse.status,
+        serviceKey,
+      })
+      return json({ error: 'workspace_access_denied' }, accessResponse.status >= 500 ? 502 : 403)
+    }
     let allowed: unknown
-    try { allowed = await accessResponse.json() } catch { return json({ error: 'workspace_access_denied' }, 403) }
-    if (allowed !== true) return json({ error: 'workspace_access_denied' }, 403)
+    try { allowed = await accessResponse.json() } catch {
+      console.error(`[analyze] Workspace RPC response parse failed for org ${payload.organizationId}`, {
+        organizationId: payload.organizationId,
+        serviceKey,
+      })
+      return json({ error: 'workspace_access_denied' }, 403)
+    }
+    if (allowed !== true) {
+      console.error(`[analyze] Workspace access denied: org ${payload.organizationId} not authorized for user ${userId}`, {
+        organizationId: payload.organizationId,
+        userId,
+        serviceKey,
+      })
+      return json({ error: 'workspace_access_denied' }, 403)
+    }
   }
 
   const serviceAuth = serviceHeaders(serviceKey)
