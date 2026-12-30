@@ -316,7 +316,7 @@ async function fetchUsageRows(
   query: string,
 ): Promise<unknown[] | null> {
   try {
-    const response = await fetcher(`${baseUrl}/rest/v1/guest_analysis_usage?${query}`, {
+    const response = await fetcher(`${baseUrl}/rest/v1/analysis_queue?${query}`, {
       headers: serviceHeaders(serviceKey),
       cache: 'no-store',
     })
@@ -460,45 +460,27 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   } catch { return json({ error: 'invalid_json' }, 400) }
   if (!validateAnalysisRequestPayload(payload)) return json({ error: 'unsupported_payload' }, 400)
 
-  const authorization = request.headers.get('authorization')
   const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
   const anonKey = env.SUPABASE_ANON_KEY?.trim()
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   if (!baseUrl || !serviceKey) return json({ error: 'analysis_not_configured' }, 503)
 
+  // No Supabase Auth session is required: guests use a signed device cookie,
+  // and gift-code VIP tokens bypass all AI rate limits.
   let userId: string | null = null
   let email = ''
   let isAdmin = false
-  let entitlement: EntitlementSnapshot | null = null
-  if (authorization) {
-    const check = await verifyBearerIdentity(authorization, env, fetcher)
-    if (!check.ok) {
-      if (check.reason === 'unavailable') return json({ error: 'authentication_unavailable' }, 502)
-      if (check.reason === 'not_configured') return json({ error: 'analysis_not_configured' }, 503)
-      return json({ error: 'unauthorized' }, 401)
-    }
-    userId = check.identity.userId
-    email = check.identity.email
-    isAdmin = Boolean(email) && adminPriorityEmails(env).has(email)
-    if (userId && !isAdmin) {
-      const lookup = await readAccountEntitlement(env, userId, fetcher)
-      entitlement = deriveEntitlementSnapshot(lookup.row, {
-        userId,
-        isAdmin: false,
-        sessionId: check.identity.sessionId,
-      })
-    }
-  }
 
   // Preserve workspace authorization for workspace-scoped requests; platform
-  // admins bypass it. Guests have no server-side workspace membership.
+  // admins bypass it. Guests have no server-side workspace membership and no
+  // bearer token to forward, so any org-scoped request is denied.
   if (payload.organizationId && !isAdmin) {
     if (!userId || !anonKey) return json({ error: 'workspace_access_denied' }, 403)
     let accessResponse: Response
     try {
       accessResponse = await fetcher(`${baseUrl}/rest/v1/rpc/tg_can_analyze_workspace`, {
         method: 'POST',
-        headers: { apikey: anonKey, authorization: authorization!, 'content-type': 'application/json' },
+        headers: { apikey: anonKey, 'content-type': 'application/json' },
         body: JSON.stringify({ target_organization: payload.organizationId }),
       })
     } catch { return json({ error: 'authorization_unavailable' }, 502) }
@@ -559,44 +541,6 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
 
   if (vipValid) {
     priority = 0
-  } else if (isAdmin) {
-    priority = 0
-  } else if (userId && entitlement?.pro) {
-    if (entitlement.monthlyRemaining <= 0) {
-      return json({
-        error: 'quota_reached',
-        message: QUOTA_REACHED_MESSAGE[payload.language],
-        limit: entitlement.monthlyLimit,
-        remaining_guest: 0,
-        plan: 'pro',
-      }, 429)
-    }
-    quotaSource = 'pro'
-    priority = 1
-    let activeResponse: Response
-    try {
-      activeResponse = await fetcher(
-        `${baseUrl}/rest/v1/analysis_queue?select=id&user_id=eq.${encodeURIComponent(userId)}&status=in.(pending,processing)&created_at=gte.${encodeURIComponent(new Date(now.getTime() - GUEST_ACTIVE_WINDOW_MS).toISOString())}&limit=1`,
-        { headers: serviceAuth, cache: 'no-store' },
-      )
-    } catch { return json({ error: 'queue_unavailable' }, 502) }
-    if (!activeResponse.ok) return json({ error: 'queue_unavailable' }, 502)
-    let activeRows: unknown[]
-    try { activeRows = await readRows(activeResponse) } catch { return json({ error: 'queue_unavailable' }, 502) }
-    if (activeRows.length > 0) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409)
-  } else if (userId && entitlement && entitlement.packCredits > 0) {
-    quotaSource = 'pack'
-    let activeResponse: Response
-    try {
-      activeResponse = await fetcher(
-        `${baseUrl}/rest/v1/analysis_queue?select=id&user_id=eq.${encodeURIComponent(userId)}&status=in.(pending,processing)&created_at=gte.${encodeURIComponent(new Date(now.getTime() - GUEST_ACTIVE_WINDOW_MS).toISOString())}&limit=1`,
-        { headers: serviceAuth, cache: 'no-store' },
-      )
-    } catch { return json({ error: 'queue_unavailable' }, 502) }
-    if (!activeResponse.ok) return json({ error: 'queue_unavailable' }, 502)
-    let activeRows: unknown[]
-    try { activeRows = await readRows(activeResponse) } catch { return json({ error: 'queue_unavailable' }, 502) }
-    if (activeRows.length > 0) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409)
   } else {
     const ipHash = hashClientIp(requestClientIp(request))
     let deviceHash: string
@@ -696,11 +640,8 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
 
   return json({
     job_id: row.id,
-    remaining_today: quotaSource
-      ? Math.max(0, (quotaSource === 'pro' ? entitlement?.monthlyRemaining ?? 0 : entitlement?.packCredits ?? 0) - 1)
-      : remainingGuest,
-    remaining_guest: quotaSource ? null : remainingGuest,
-    limit: quotaSource === 'pro' ? entitlement?.monthlyLimit ?? null : quotaSource === 'pack' ? null : GUEST_LIMIT,
-    ...(quotaSource ? { plan: quotaSource, quota_source: quotaSource } : {}),
+    remaining_today: remainingGuest,
+    remaining_guest: remainingGuest,
+    limit: GUEST_LIMIT,
   }, 202, responseHeaders)
 }

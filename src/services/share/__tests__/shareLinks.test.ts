@@ -108,7 +108,7 @@ describe('Share Link client and server flow', () => {
         expect.objectContaining({ method: 'POST', body: JSON.stringify({ payload }) }),
       )
       // No authorization header is sent when auth is not required.
-      const init = fetchMock.mock.calls[0]?.[1] as Record<string, unknown> | undefined
+      const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit] | undefined)?.[1]
       expect(init?.headers).not.toHaveProperty('authorization')
     } finally {
       vi.unstubAllGlobals()

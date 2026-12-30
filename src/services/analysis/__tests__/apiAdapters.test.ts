@@ -110,8 +110,11 @@ function createBackend(options: { provider?: () => Response | Promise<Response> 
         insertedPayload = (body as { payload?: unknown } | null)?.payload ?? insertedPayload
         return Response.json([{ id: 'job-1', ...(body as Record<string, unknown>) }], { status: 201 })
       }
-      if (method === 'GET' && url.includes('status=eq.pending')) {
+      if (method === 'GET' && url.includes('status=eq.pending') && url.includes('order=')) {
         return Response.json([{ id: 'job-1', priority: 0, status: 'pending', attempts: 0, payload: insertedPayload }])
+      }
+      if (method === 'GET' && url.includes('status=eq.pending')) {
+        return Response.json([])
       }
       if (method === 'PATCH' && url.includes('status=eq.pending')) {
         return Response.json([{ id: 'job-1', priority: 0, status: 'processing', attempts: 1, payload: insertedPayload }])
@@ -119,6 +122,10 @@ function createBackend(options: { provider?: () => Response | Promise<Response> 
       if (method === 'PATCH') return new Response(null, { status: 204 })
       if (method === 'GET') return Response.json([])
       return new Response('unexpected queue request', { status: 500 })
+    }
+    if (url.startsWith(`${BASE}/rest/v1/guest_analysis_usage`)) {
+      if (method === 'POST') return Response.json([{ id: 'usage-1' }], { status: 201 })
+      return new Response('unexpected usage request', { status: 500 })
     }
     if (url.startsWith(`${BASE}/rest/v1/provider_health`)) {
       if (method === 'GET') return Response.json([])
@@ -219,12 +226,13 @@ describe('Vercel function adapters', () => {
 
     const captured = await result
     expect(captured.statusCode).toBe(202)
-    expect(JSON.parse(captured.body.toString('utf8'))).toEqual({ job_id: 'job-1', remaining_today: null, remaining_guest: null, limit: 3 })
+    expect(JSON.parse(captured.body.toString('utf8'))).toEqual({ job_id: 'job-1', remaining_today: 2, remaining_guest: 2, limit: 3 })
 
     const insertIndex = backend.calls.findIndex((call) => call.method === 'POST' && call.url === `${BASE}/rest/v1/analysis_queue`)
     const pendingReadIndex = backend.calls.findIndex((call) => call.method === 'GET' && call.url.includes('status=eq.pending'))
     expect(insertIndex).toBeGreaterThan(-1)
-    expect(pendingReadIndex).toBeGreaterThan(insertIndex)
+    expect(pendingReadIndex).toBeGreaterThan(-1)
+    expect(pendingReadIndex).toBeLessThan(insertIndex)
     const update = backend.calls.find((call) => call.method === 'PATCH' && call.url === `${BASE}/rest/v1/analysis_queue?id=eq.job-1`)
     expect(update?.body).toMatchObject({ status: 'completed', provider_used: 'gemini' })
   })
@@ -254,7 +262,7 @@ describe('Vercel function adapters', () => {
 
     const captured = await result
     expect(captured.statusCode).toBe(202)
-    expect(JSON.parse(captured.body.toString('utf8'))).toEqual({ job_id: 'job-1', remaining_today: null, remaining_guest: null, limit: 3 })
+    expect(JSON.parse(captured.body.toString('utf8'))).toEqual({ job_id: 'job-1', remaining_today: 2, remaining_guest: 2, limit: 3 })
     expect(waitUntil).toHaveBeenCalledTimes(1)
     expect(tasks).toHaveLength(1)
     expect(backend.calls.some((call) => call.method === 'PATCH' && call.url === `${BASE}/rest/v1/analysis_queue?id=eq.job-1`)).toBe(false)

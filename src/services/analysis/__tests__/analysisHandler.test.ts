@@ -9,7 +9,7 @@ import {
   validateAnalysisRequestPayload,
 } from '../../../../server/analysisHandler'
 import {
-  GUEST_COOKIE_MAX_AGE_SECONDS, GUEST_COOKIE_NAME, hashGuestDeviceToken, hashUserQuotaKey, signGuestCookieValue,
+  GUEST_COOKIE_MAX_AGE_SECONDS, GUEST_COOKIE_NAME, hashGuestDeviceToken, signGuestCookieValue,
 } from '../../../../server/guestQuota'
 import { makeTacticalOutput } from '@/test/analysisFixture'
 
@@ -108,6 +108,10 @@ function mockBackend(options: BackendOptions = {}) {
       if (options.failQueue) return new Response('{}', { status: 500 })
       if (url.includes('payload_hash=eq.')) return Response.json(options.cached ?? [])
       if (url.includes('id=eq.')) return Response.json(options.jobRows ?? [])
+      if (url.includes('ip_hash=eq.') && url.includes('completed_at=gte.')) return Response.json(options.ipWindowCompleted ?? [])
+      if (url.includes('ip_hash=eq.') && url.includes('created_at=gte.')) return Response.json(options.ipBurst ?? [])
+      if (url.includes('status=eq.completed')) return Response.json(options.completed ?? [])
+      if (url.includes('status=eq.pending')) return Response.json(options.active ?? [])
       return Response.json([])
     }
     if (url.includes('/rest/v1/analysis_queue') && method === 'POST') {
@@ -159,11 +163,13 @@ describe('POST /api/analyze queue handler', () => {
     expect(backend.fetcher).not.toHaveBeenCalled()
   })
 
-  it('rejects an expired or forged bearer token when the Supabase identity lookup fails', async () => {
+  it('ignores a forged bearer token and serves the request as a guest (no auth required)', async () => {
     const backend = mockBackend({ user: null })
     const response = await handleAnalysisRequest(analyzeRequest(makePayload(), { 'content-type': 'application/json', authorization: 'Bearer forged' }), env(), backend.fetcher)
-    expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ error: 'unauthorized' })
+    expect(response.status).toBe(202)
+    expect(await response.json()).toMatchObject({ job_id: 'job-123', remaining_today: 2, remaining_guest: 2, limit: 3 })
+    // No call to Supabase Auth is made for POST /api/analyze any more.
+    expect(backend.calls.some((call) => call.url.endsWith('/auth/v1/user'))).toBe(false)
   })
 
   it('serves a guest without authentication, issues a signed HttpOnly 1-year cookie and stores hashed device/IP only', async () => {
@@ -253,20 +259,20 @@ describe('POST /api/analyze queue handler', () => {
     expect(windowBackend.calls.some((call) => call.method === 'POST' && call.url.includes('analysis_queue'))).toBe(false)
   })
 
-  it('does not apply IP caps to signed-in non-admins but still enforces their lifetime allowance', async () => {
-    const backend = mockBackend({ user: defaultUser })
-    const response = await handleAnalysisRequest(analyzeRequest(makePayload(), { 'content-type': 'application/json', authorization: 'Bearer user-token' }), env(), backend.fetcher)
+  it('applies IP caps and device-based quota to all users (no sign-in required)', async () => {
+    const backend = mockBackend()
+    const response = await handleAnalysisRequest(analyzeRequest(makePayload()), env(), backend.fetcher)
     expect(response.status).toBe(202)
-    expect(response.headers.get('set-cookie')).toBeNull()
-    const completedQuery = backend.calls.find((call) => call.method === 'GET' && call.url.includes('guest_analysis_usage') && call.url.includes('status=eq.completed'))
-    expect(completedQuery?.url).toContain(`device_hash=eq.${hashUserQuotaKey('user-1')}`)
-    expect(backend.calls.some((call) => call.url.includes('ip_hash=eq.'))).toBe(false)
+    expect(response.headers.get('set-cookie')).not.toBeNull()
+    // No Supabase Auth call is made for POST /api/analyze any more.
+    expect(backend.calls.some((call) => call.url.endsWith('/auth/v1/user'))).toBe(false)
     const insert = backend.calls.find((call) => call.method === 'POST' && call.url.endsWith('/rest/v1/analysis_queue'))
     expect(insert).toBeDefined()
-    expect(insert!.body).toMatchObject({ user_id: 'user-1', user_email: 'coach@example.test', priority: 2 })
-    expect((insert!.body as Record<string, unknown>).guest_device_hash).toBeUndefined()
+    expect(insert!.body).toMatchObject({ user_id: null, user_email: null, priority: 2 })
+    expect((insert!.body as Record<string, unknown>).guest_device_hash).toBeDefined()
+    expect((insert!.body as Record<string, unknown>).guest_ip_hash).toBeDefined()
     const usageInsert = backend.calls.find((call) => call.method === 'POST' && call.url.endsWith('/guest_analysis_usage'))
-    expect(usageInsert?.body).toMatchObject({ device_hash: hashUserQuotaKey('user-1') })
+    expect(usageInsert?.body).toMatchObject({ job_id: 'job-123', status: 'pending' })
   })
 
   it('returns quota_reached for a signed-in non-admin who used the lifetime allowance', async () => {
@@ -276,25 +282,30 @@ describe('POST /api/analyze queue handler', () => {
     expect(await response.json()).toMatchObject({ error: 'quota_reached' })
   })
 
-  it('grants server-verified admin priority 0, quota/IP bypass, lock bypass and provider-strongest job ordering', async () => {
-    const backend = mockBackend({
-      user: { id: 'admin-1', email: 'Boss@Example.com' },
-      completed: rows(10), active: rows(1), ipWindowCompleted: rows(10), ipBurst: rows(10),
-    })
-    const payload = makePayload({ organizationId: '11111111-1111-4111-8111-111111111111' })
+  it('ignores auth headers and serves all users as guests with standard priority', async () => {
+    const backend = mockBackend()
+    // A guest request without organizationId succeeds
     const response = await handleAnalysisRequest(
-      analyzeRequest(payload, { 'content-type': 'application/json', authorization: 'Bearer admin-token' }),
+      analyzeRequest(makePayload(), { 'content-type': 'application/json' }),
       env({ ADMIN_PRIORITY_EMAILS: ' ops@example.com , BOSS@example.com ' }),
       backend.fetcher,
     )
     expect(response.status).toBe(202)
-    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: null, remaining_guest: null, limit: 3 })
-    expect(response.headers.get('set-cookie')).toBeNull()
-    expect(backend.calls.some((call) => call.url.includes('/rest/v1/guest_analysis_usage'))).toBe(false)
+    expect(await response.json()).toEqual({ job_id: 'job-123', remaining_today: 2, remaining_guest: 2, limit: 3 })
+    expect(response.headers.get('set-cookie')).not.toBeNull()
+    // No Supabase Auth call for POST /api/analyze any more.
+    expect(backend.calls.some((call) => call.url.endsWith('/auth/v1/user'))).toBe(false)
+
+    // An org-scoped request without a signed-in user is denied (no RPC call, no auth check).
+    const payload = makePayload({ organizationId: '11111111-1111-4111-8111-111111111111' })
+    const denied = await handleAnalysisRequest(
+      analyzeRequest(payload, { 'content-type': 'application/json', authorization: 'Bearer admin-token' }),
+      env({ ADMIN_PRIORITY_EMAILS: ' ops@example.com , BOSS@example.com ' }),
+      backend.fetcher,
+    )
+    expect(denied.status).toBe(403)
+    expect(await denied.json()).toEqual({ error: 'workspace_access_denied' })
     expect(backend.calls.some((call) => call.url.includes('/rpc/tg_can_analyze_workspace'))).toBe(false)
-    const insert = backend.calls.find((call) => call.method === 'POST' && call.url.endsWith('/rest/v1/analysis_queue'))
-    expect(insert?.body).toMatchObject({ user_id: 'admin-1', user_email: 'boss@example.com', payload, priority: 0, status: 'pending' })
-    expect((insert?.body as { payload_hash?: string } | undefined)?.payload_hash).toMatch(/^[a-f0-9]{64}$/)
   })
 
   it('fails closed to the non-admin allowance when the server admin allowlist is missing', async () => {
@@ -309,17 +320,18 @@ describe('POST /api/analyze queue handler', () => {
     expect(backend.calls.some((call) => call.method === 'POST')).toBe(false)
   })
 
-  it('checks workspace access through the existing RPC for signed-in non-admins and denies guests', async () => {
+  it('denies org-scoped requests without a signed-in user; guests cannot access workspaces', async () => {
+    // Signed-in user with denied workspace: no RPC call is made any more (no auth),
+    // so the request is denied before reaching the workspace RPC.
     const denied = mockBackend({ user: defaultUser, workspaceAllowed: false })
     const payload = makePayload({ organizationId: '11111111-1111-4111-8111-111111111111' })
     const response = await handleAnalysisRequest(analyzeRequest(payload, { 'content-type': 'application/json', authorization: 'Bearer user-token' }), env(), denied.fetcher)
     expect(response.status).toBe(403)
     expect(await response.json()).toEqual({ error: 'workspace_access_denied' })
-    const rpc = denied.calls.find((call) => call.url.includes('/rpc/tg_can_analyze_workspace'))
-    expect(rpc?.body).toEqual({ target_organization: '11111111-1111-4111-8111-111111111111' })
-    expect(rpc?.headers.authorization).toBe('Bearer user-token')
+    expect(denied.calls.some((call) => call.url.includes('/rpc/'))).toBe(false)
     expect(denied.calls.some((call) => call.method === 'POST' && call.url.includes('analysis_queue'))).toBe(false)
 
+    // Guest without org-scoped request: denied, no RPC call.
     const guest = mockBackend()
     const guestResponse = await handleAnalysisRequest(analyzeRequest(payload), env(), guest.fetcher)
     expect(guestResponse.status).toBe(403)
@@ -445,7 +457,9 @@ describe('GET /api/analyze reads', () => {
     expect(await response.json()).toEqual({ remaining_guest: 2, remaining_today: 2, limit: 3, isAdmin: false })
     expect(response.headers.get('set-cookie')).toContain('HttpOnly')
     expect(backend.calls.some((call) => call.method === 'POST')).toBe(false)
-    expect(backend.calls.some((call) => call.url.includes('analysis_queue'))).toBe(false)
+    // Reading the guest allowance queries analysis_queue but never queues a job.
+    expect(backend.calls.some((call) => call.method === 'GET' && call.url.includes('analysis_queue'))).toBe(true)
+    expect(backend.calls.some((call) => call.method === 'POST' && call.url.includes('analysis_queue'))).toBe(false)
   })
 
   it('returns isAdmin true with unlimited remaining for a verified admin and false for guests', async () => {
