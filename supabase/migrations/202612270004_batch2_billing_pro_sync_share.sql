@@ -70,10 +70,12 @@ create table if not exists public.billing_transactions (
 );
 
 -- Read-only shared boards. ids are unguessable server-generated URL tokens.
+-- created_by is nullable text (anonymous device id or null) since the platform
+-- is post-auth and no longer references auth.users.
 create table if not exists public.shared_boards (
   id text primary key check (id ~ '^[A-Za-z0-9_-]{16,128}$'),
   payload jsonb not null check (jsonb_typeof(payload) = 'object'),
-  created_by uuid not null references auth.users(id) on delete cascade,
+  created_by text,
   created_at timestamptz not null default now(),
   expires_at timestamptz
 );
@@ -363,7 +365,7 @@ revoke all on table public.shared_boards from public, anon, authenticated;
 
 -- Share links are deliberately public by unguessable id, read-only and filtered
 -- by expiry in RLS. Inserts/deletes are done only by the server endpoint using
--- the service-role key after verifying an active Pro entitlement.
+-- the service-role key; no auth session or Pro entitlement is required.
 create policy shared_board_select_public on public.shared_boards
   for select to anon, authenticated
   using (expires_at is null or expires_at > now());

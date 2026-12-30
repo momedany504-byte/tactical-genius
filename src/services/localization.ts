@@ -1197,7 +1197,6 @@ Object.assign(messages, {
   'AI overlay cleared from the board. Your saved drawings are unchanged.': 'تم مسح طبقة الذكاء الاصطناعي من اللوحة. رسوماتك المحفوظة لم تتغير.',
   'Could not keep the overlay as drawings — the board may have reached its drawing limit.': 'تعذّر الاحتفاظ بالطبقة كرسومات — ربما وصلت اللوحة إلى الحد الأقصى للرسومات.',
   'The deep analysis could not be completed. Please try again when you are ready.': 'تعذّر إكمال التحليل العميق. حاول مرة أخرى عندما تكون جاهزاً.',
-  'Your session has expired. Sign in again.': 'انتهت صلاحية جلستك. سجّل الدخول مرة أخرى.',
   "You've used all analyses in your current plan.": 'لقد استخدمت جميع التحليلات المتاحة في خطتك الحالية.',
   'Tactical Genius': 'Tactical Genius',
 })

@@ -98,7 +98,7 @@ const CLIENT_ERROR_KEYS: Record<AnalysisClientError['code'], string> = {
   'not-configured': 'Analysis is not available yet. Please check back later.',
   network: 'Analysis is not available right now. Please try again in a moment.',
   invalid: 'The analysis request could not be accepted. Please review your setup and try again.',
-  unauthorized: 'Your session has expired. Sign in again.',
+  unauthorized: 'Analysis is not available right now. Please try again later.',
   'quota-reached': "You've used all analyses in your current plan.",
   'in-progress': 'An analysis is already pending for your account. Please wait for it to finish.',
   'rate-limit': 'Too many requests for now. Please wait a moment and try again.',

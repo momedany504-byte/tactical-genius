@@ -1,9 +1,8 @@
-import { readCloudSession } from '@/services/cloud/session'
 import { validateSharedBoardPayload } from './sharePayload'
 import type { SharedBoardPayload } from './sharePayload'
 
 export class ShareLinkError extends Error {
-  readonly code: 'unauthorized' | 'missing_config' | 'db_error' | 'not_found' | 'expired' | 'network' | 'invalid' | 'unavailable'
+  readonly code: 'missing_config' | 'db_error' | 'not_found' | 'expired' | 'network' | 'invalid' | 'unavailable'
   readonly status: number | null
   constructor(code: ShareLinkError['code'], message: string, status: number | null = null) {
     super(message)
@@ -24,15 +23,13 @@ async function readError(response: Response): Promise<string> {
   return ''
 }
 
-/** Creates a read-only link. The server re-checks the user's active Pro entitlement. */
+/** Creates a read-only link. No sign-in is required; the platform is offline-first. */
 export async function createShareLink(payload: SharedBoardPayload): Promise<{ id: string; url: string; expiresAt: string | null }> {
-  const session = readCloudSession()
-  if (!session?.access_token) throw new ShareLinkError('unauthorized', 'Sign in to create a share link.', 401)
   let response: Response
   try {
     response = await fetch('/api/share-boards', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}` },
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ payload }),
       cache: 'no-store',
       credentials: 'omit',
@@ -43,7 +40,6 @@ export async function createShareLink(payload: SharedBoardPayload): Promise<{ id
   }
   if (!response.ok) {
     const code = await readError(response)
-    if (response.status === 401) throw new ShareLinkError('unauthorized', 'Your session expired. Sign in again.', 401)
     if (code === 'missing_config') throw new ShareLinkError('missing_config', 'Share links are not configured on the server yet.', 503)
     if (response.status === 400 || response.status === 413) throw new ShareLinkError('invalid', 'This board snapshot cannot be shared. Try reducing the snapshot or notes.', response.status)
     throw new ShareLinkError('db_error', 'Share links are unavailable right now. Please try again.', response.status)

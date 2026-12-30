@@ -5,7 +5,6 @@ import { ShareLinkError, createShareLink, fetchSharedBoard } from '../shareLinks
 import { handleShareBoardsRequest } from '../../../../server/shareBoardsHandler'
 
 const BASE = 'https://supabase.example.test'
-const USER_ID = '11111111-1111-4111-8111-111111111111'
 const SHARE_ID = 'a'.repeat(24)
 
 function setup() {
@@ -43,7 +42,6 @@ function serverFetcher(entitlement: Record<string, unknown> | null) {
     const headers = new Headers(init?.headers)
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
     calls.push({ url, method, body, headers })
-    if (url === `${BASE}/auth/v1/user`) return Response.json({ id: USER_ID, email: 'coach@example.test' })
     if (url.includes('/rest/v1/account_entitlements?')) return Response.json(entitlement ? [entitlement] : [])
     if (url === `${BASE}/rest/v1/shared_boards` && method === 'POST') return new Response(null, { status: 201 })
     if (url.startsWith(`${BASE}/rest/v1/shared_boards?select=`)) {
@@ -97,9 +95,24 @@ describe('Share Link client and server flow', () => {
     }
   })
 
-  it('requires a signed-in session before creating a share link', async () => {
+  it('creates a share link without requiring a sign-in session', async () => {
     const { payload } = setup()
-    await expect(createShareLink(payload)).rejects.toMatchObject({ code: 'unauthorized' })
+    const fetchMock = vi.fn(async () =>
+      Response.json({ id: 'abcd1234efgh5678', url: 'https://tg.example.test/share/abcd1234efgh5678', expiresAt: null }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      await expect(createShareLink(payload)).resolves.toMatchObject({ id: expect.any(String) })
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/share-boards',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ payload }) }),
+      )
+      // No authorization header is sent when auth is not required.
+      const init = fetchMock.mock.calls[0]?.[1] as Record<string, unknown> | undefined
+      expect(init?.headers).not.toHaveProperty('authorization')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('creates a share link for any signed-in coach — the platform is free, no Pro gate', async () => {
@@ -122,7 +135,7 @@ describe('Share Link client and server flow', () => {
     const insert = free.calls.find((call) => call.url.endsWith('/rest/v1/shared_boards') && call.method === 'POST')
     expect(insert).toBeDefined()
     expect(insert!.headers.get('authorization')).toBe('Bearer service-secret')
-    expect(insert!.body).toMatchObject({ payload, created_by: USER_ID })
+    expect(insert!.body).toMatchObject({ payload, created_by: null })
     expect(insert!.body).toHaveProperty('expires_at', createdBody.expiresAt)
   })
 

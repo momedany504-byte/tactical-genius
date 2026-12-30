@@ -1,15 +1,14 @@
 /**
- * Server-verified Share Link API.
+ * Share Link API — offline-first, no sign-in required.
  *
- * POST `/api/share-boards` requires a valid Supabase session; the platform is
- * 100% free, so no Pro entitlement is checked any more. The service-role key
- * writes the validated, already-public snapshot. GET is the public read path
- * for the standalone `/share/:id` and `/brief/:shareId` pages and never exposes
- * `created_by`. Distinct error codes: `missing_config`, `db_error`,
+ * POST `/api/share-boards` creates a read-only share snapshot for anyone to
+ * view at `/share/:id`. The platform is 100% free, so no auth session or Pro
+ * entitlement is checked. The service-role key writes the validated snapshot.
+ * GET is the public read path for `/share/:id` and `/brief/:shareId` and never
+ * exposes `created_by`. Distinct error codes: `missing_config`, `db_error`,
  * `not_found`, `expired`.
  */
 import { randomBytes } from 'node:crypto'
-import { verifyBearerIdentity } from './adminAuth.js'
 import { MAX_SHARED_PAYLOAD_CHARS, validateSharedBoardPayload } from '../src/services/share/sharePayload.js'
 import type { SharedBoardPayload } from '../src/services/share/sharePayload.js'
 
@@ -17,7 +16,6 @@ export interface ShareEnvironment {
   SUPABASE_URL?: string
   SUPABASE_ANON_KEY?: string
   SUPABASE_SERVICE_ROLE_KEY?: string
-  ADMIN_PRIORITY_EMAILS?: string
   APP_ORIGIN?: string
 }
 
@@ -105,14 +103,6 @@ async function createShare(request: Request, env: ShareEnvironment, fetcher: typ
   const baseUrl = env.SUPABASE_URL?.trim().replace(/\/$/, '')
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   if (!baseUrl || !serviceKey) return json({ error: 'missing_config' }, 503)
-  const identity = await verifyBearerIdentity(request.headers.get('authorization'), env, fetcher)
-  if (!identity.ok) {
-    if (identity.reason === 'unavailable') return json({ error: 'authentication_unavailable' }, 502)
-    if (identity.reason === 'not_configured') return json({ error: 'missing_config' }, 503)
-    return json({ error: 'unauthorized' }, 401)
-  }
-  // The platform is 100% free: any signed-in coach may create a share link.
-  // No Pro entitlement is required any more.
 
   const rawLength = Number(request.headers.get('content-length') ?? 0)
   if (rawLength > BODY_LIMIT) return json({ error: 'payload_too_large' }, 413)
@@ -129,7 +119,7 @@ async function createShare(request: Request, env: ShareEnvironment, fetcher: typ
     insertResponse = await fetcher(`${baseUrl}/rest/v1/shared_boards`, {
       method: 'POST',
       headers: serviceHeaders(serviceKey, { 'content-type': 'application/json', prefer: 'return=minimal' }),
-      body: JSON.stringify({ id, payload: parsed.payload, created_by: identity.identity.userId, expires_at: expiresAt }),
+      body: JSON.stringify({ id, payload: parsed.payload, created_by: null, expires_at: expiresAt }),
       cache: 'no-store',
     })
   } catch { return json({ error: 'db_error' }, 502) }

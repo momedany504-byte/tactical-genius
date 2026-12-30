@@ -57,9 +57,6 @@ export interface ShareLinkButtonProps {
 function errorMessage(error: unknown, language: 'en' | 'ar'): string {
   const copy = COPY[language]
   if (error instanceof ShareLinkError) {
-    if (error.code === 'unauthorized') {
-      return language === 'ar' ? 'انتهت جلستك. سجّل الدخول مرة أخرى.' : 'Your session expired. Sign in again.'
-    }
     return copy.error
   }
   return copy.error

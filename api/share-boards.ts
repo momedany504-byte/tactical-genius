@@ -31,7 +31,6 @@ export default async function shareBoards(request: IncomingMessage, response: Se
     SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
-    ADMIN_PRIORITY_EMAILS: process.env.ADMIN_PRIORITY_EMAILS,
     APP_ORIGIN: process.env.APP_ORIGIN,
   })
   response.statusCode = result.status
