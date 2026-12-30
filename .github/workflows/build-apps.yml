@@ -48,6 +48,7 @@ jobs:
             npx cap add android
             if [ -d "/tmp/android-res-backup" ]; then cp -r /tmp/android-res-backup/* android/app/src/main/res/ && rm -rf /tmp/android-res-backup; fi
           fi
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
           npx cap sync android
           chmod +x android/gradlew
       - name: Build Android APK (debug)
