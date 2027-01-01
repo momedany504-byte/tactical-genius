@@ -37,7 +37,6 @@ export function AppRoutes() {
       {/* Standalone legal pages: reachable logged out, outside the workspace shell and the landing gate. */}
       <Route path="privacy" element={<LegalPage document="privacy" />} />
       <Route path="terms" element={<LegalPage document="terms" />} />
-      <Route path="refund" element={<LegalPage document="refund" />} />
       {/* The platform is free: the retired pricing page and email-gift activation flow
           no longer exist. Old links redirect home instead of crashing. */}
       <Route path="pricing" element={<Navigate to="/" replace />} />

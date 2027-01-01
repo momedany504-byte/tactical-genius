@@ -36,7 +36,6 @@ describe('local-first root routing', () => {
   it('recognises the three standalone legal routes', () => {
     expect(isLegalPath('/privacy')).toBe(true)
     expect(isLegalPath('/terms')).toBe(true)
-    expect(isLegalPath('/refund')).toBe(true)
     expect(isLegalPath('/privacy/')).toBe(false)
     expect(isLegalPath('/')).toBe(false)
     expect(isLegalPath('/studio')).toBe(false)

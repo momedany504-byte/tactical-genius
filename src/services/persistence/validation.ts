@@ -90,7 +90,7 @@ const tacticalLayer: Validator = (value, path) => {
 }
 const brandKit: Validator = (value, path) => {
   shape({
-    teamName: text(120, 1), primaryColor: colour, secondaryColor: colour, coachName: optional(text(120)),
+    teamName: text(120, 1), primaryColor: colour, secondaryColor: colour, coachName: optional(text(120)), cardTemplate: optional(choice(['classic', 'dark-minimal', 'matchday'])), contactInstagram: optional(text(200)), contactWhatsapp: optional(text(200)),
     logoDataUrl: optional(nullable((logo, logoPath) => {
       if (!isBrandLogoDataUrl(logo)) fail(logoPath, 'expected a downscaled PNG Data URL')
     })),

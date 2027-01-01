@@ -119,9 +119,6 @@ export function SiteFooter({ variant = 'landing', className }: SiteFooterProps) 
           <Link to="/terms" className={LINK_CLASS}>
             {t('Terms of Service')}
           </Link>
-          <Link to="/refund" className={LINK_CLASS}>
-            {t('Refund Policy')}
-          </Link>
           {contact ? (
             <a
               href={contact.href}

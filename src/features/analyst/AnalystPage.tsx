@@ -41,6 +41,7 @@ import {
 } from '@/services/analysis/history'
 import { buildAnalysisPayload, DEFAULT_ANALYSIS_MODE, linkedTeamPrinciples } from '@/services/analysis/payload'
 import { writeGuestQuotaMirror } from '@/services/analysis/quota'
+import { QuotaBadge } from './QuotaBadge'
 import { buildQueuedAnalysisResult } from '@/services/analysis/validation'
 import { useAnalysisContext } from '@/services/analysis/analysisContext'
 import type { ApplyBoardActionSkipReasons } from '@/services/analysis/applyBoardActions'
@@ -203,7 +204,7 @@ export function AnalystPage() {
       const payloadHash = await hashAnalysisPayload(payload)
       const receipt = await enqueueAnalysis(payload)
       if (typeof receipt.remaining_guest === 'number') {
-        writeGuestQuotaMirror(receipt.remaining_guest)
+        writeGuestQuotaMirror(receipt.remaining_guest); window.dispatchEvent(new Event('tg:quota-updated'))
       }
       if (receipt.cached_record) {
         const record = receipt.cached_record
@@ -223,7 +224,7 @@ export function AnalystPage() {
       setStage(1)
       if (error instanceof AnalysisClientError) {
         if (error.code === 'quota-reached') {
-          if (!hasPaidAnalysisAccess) writeGuestQuotaMirror(0)
+          if (!hasPaidAnalysisAccess) writeGuestQuotaMirror(0); window.dispatchEvent(new Event('tg:quota-updated'))
           setMessage({ key: "You've used all analyses in your current plan." })
         } else if ((error.code === 'in-progress' || error.code === 'rate-limit') && error.message) {
           setMessage({ text: error.message })
@@ -252,6 +253,7 @@ export function AnalystPage() {
   return (
     <div className="mx-auto w-full max-w-[1240px] px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
       <div className="space-y-5 sm:space-y-6">
+        <div className="flex justify-end"><QuotaBadge isAdmin={entitlement.isAdmin} isPro={entitlement.pro} /></div>
         <PageHeader
           eyebrow={t('Intelligence · grounded analysis')}
           title={t('Tactical Operations Room')}

@@ -125,9 +125,6 @@ export function AppShell() {
               <Link to="/terms" className="transition-colors hover:text-ink">
                 {t('Terms of Service')}
               </Link>
-              <Link to="/refund" className="transition-colors hover:text-ink">
-                {t('Refund Policy')}
-              </Link>
               <span className="font-mono text-[10px] uppercase tracking-[0.12em]">
                 v{BRAND.version}
               </span>

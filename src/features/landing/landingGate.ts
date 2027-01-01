@@ -30,7 +30,7 @@ export function resolveRootDeepLink(search: string, hash = ''): string | null {
 
 /** Dedicated legal pages that stand alone outside the workspace shell. */
 export function isLegalPath(pathname: string): boolean {
-  return pathname === '/privacy' || pathname === '/terms' || pathname === '/refund'
+  return pathname === '/privacy' || pathname === '/terms'
 }
 
 /** The marketing page lives at /welcome and never gates the workspace root. */
