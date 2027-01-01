@@ -87,6 +87,19 @@ export function AppShell() {
     main.scrollIntoView({ block: 'start' })
   }
 
+  const shareApp = async () => {
+    const url = `${window.location.origin}/`
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: BRAND.name, url })
+        return
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+      }
+    }
+    await navigator.clipboard?.writeText(url)
+  }
+
   return (
     <div className="min-h-dvh bg-canvas text-ink lg:flex">
       <a
@@ -119,7 +132,7 @@ export function AppShell() {
             <span>
               © 2026 <bdi>{BRAND.name}</bdi>
             </span>
-            {/* The platform is free: the footer keeps only the legal links and version. */}
+            {/* The platform is free: the footer keeps the legal links, the Share App action and the version. */}
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <Link to="/privacy" className="transition-colors hover:text-ink">
                 {t('Privacy Policy')}
@@ -127,6 +140,9 @@ export function AppShell() {
               <Link to="/terms" className="transition-colors hover:text-ink">
                 {t('Terms of Service')}
               </Link>
+              <button type="button" onClick={() => void shareApp()} className="transition-colors hover:text-ink">
+                {t('Share App')}
+              </button>
               <span className="font-mono text-[10px] uppercase tracking-[0.12em]">
                 v{BRAND.version}
               </span>

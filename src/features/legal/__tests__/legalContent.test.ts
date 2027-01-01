@@ -5,7 +5,7 @@ import type { LegalDocument, LegalDocumentId, LegalLanguage } from '../legalCont
 
 const ARABIC = /[\u0600-\u06FF]/
 const LANGUAGES: readonly LegalLanguage[] = ['en', 'ar']
-const DOCUMENT_IDS: readonly LegalDocumentId[] = ['privacy', 'terms', 'refund']
+const DOCUMENT_IDS: readonly LegalDocumentId[] = ['privacy', 'terms']
 
 function allText(document: LegalDocument): string[] {
   return document.sections.flatMap((section) => [
@@ -101,7 +101,7 @@ const BANNED_JARGON_IN_COPY = [
 ] as const
 
 describe('bilingual legal content', () => {
-  it('covers the nine privacy topics, twelve terms topics and six refund topics with stable anchors', () => {
+  it('covers the nine privacy topics and eleven terms topics with stable anchors', () => {
     expect(LEGAL_DOCUMENTS.en.privacy.sections.map((section) => section.id)).toEqual([
       'introduction',
       'information-we-collect',
@@ -125,17 +125,9 @@ describe('bilingual legal content', () => {
       'availability-and-warranty',
       'liability-and-indemnification',
       'changes-and-contact',
-      'refund-policy',
     ])
     expect(LEGAL_DOCUMENTS.en.privacy.sections).toHaveLength(9)
-    expect(LEGAL_DOCUMENTS.en.terms.sections).toHaveLength(12)
-    expect(LEGAL_DOCUMENTS.en.refund.sections.map((section) => section.id)).toEqual([
-      'paid-plans', 'what-your-plan-includes', 'failed-analyses-protection',
-      'cancellation', 'refund-eligibility', 'request-a-refund',
-    ])
-    expect(LEGAL_DOCUMENTS.ar.refund.sections.map((section) => section.id)).toEqual(
-      LEGAL_DOCUMENTS.en.refund.sections.map((section) => section.id),
-    )
+    expect(LEGAL_DOCUMENTS.en.terms.sections).toHaveLength(11)
   })
 
   it('drops the live-lecture section and the retired conduct section while keeping privacy numbering and data intact', () => {
@@ -154,7 +146,7 @@ describe('bilingual legal content', () => {
       expect(termsIds).not.toContain('live-lecture-conduct')
       expect(termsIds).toContain('acceptable-use')
       expect(new Set(termsIds).size).toBe(termsIds.length)
-      expect(termsIds.at(-1)).toBe('refund-policy')
+      expect(termsIds.at(-1)).toBe('changes-and-contact')
     }
     expect(LEGAL_DOCUMENTS.en.terms.sections.find((section) => section.id === 'acceptable-use')?.title).toBe('Acceptable Use')
     expect(LEGAL_DOCUMENTS.ar.terms.sections.find((section) => section.id === 'acceptable-use')?.title).toBe('الاستخدام المقبول')
@@ -214,8 +206,8 @@ describe('bilingual legal content', () => {
     // Caps include the live-billing and Pro-only Cloud Sync / Share Links
     // disclosures added after the Early Access legal copy.
     const caps: Record<LegalLanguage, Record<LegalDocumentId, number>> = {
-      en: { privacy: 5_200, terms: 5_600, refund: 3_500 },
-      ar: { privacy: 4_700, terms: 5_000, refund: 3_500 },
+      en: { privacy: 5_200, terms: 5_600 },
+      ar: { privacy: 4_700, terms: 5_000 },
     }
     for (const language of LANGUAGES) {
       for (const id of DOCUMENT_IDS) {
@@ -247,49 +239,6 @@ describe('bilingual legal content', () => {
       expect(termsContact.map((section) => section.id)).toEqual(['changes-and-contact'])
       expect(LEGAL_DOCUMENTS[language].privacy.sections.at(-1)?.contact).toBe(true)
       expect(LEGAL_DOCUMENTS[language].terms.sections.some((section) => section.contact)).toBe(true)
-    }
-  })
-
-  it('ships the standalone Refund & Cancellation Policy with live-billing and current plan terms', () => {
-    for (const language of LANGUAGES) {
-      const refund = LEGAL_DOCUMENTS[language].refund
-      expect(refund.title).toMatch(language === 'ar' ? /الاسترجاع/ : /Refund/)
-      expect(refund.lastUpdatedLabel).toBe(language === 'ar' ? 'ديسمبر 2026' : 'December 2026')
-      const text = fullText(refund)
-      const paidPlans = sectionText(refund, 'paid-plans')
-      const included = sectionText(refund, 'what-your-plan-includes')
-      expect(text).toContain(PRICING.pack.priceLabel)
-      expect(text).toContain(PRICING.pro.priceLabel)
-      expect(text).toContain(String(PRICING.pack.analyses))
-      expect(text).toContain(String(PRICING.pro.analyses))
-      expect(text).toContain(String(FREE_PLAN.lifetimeAnalyses))
-      expect(text).toContain('14')
-      expect(text).toContain(language === 'ar' ? 'خلال 14 يوماً' : 'within 14 days')
-      expect(text).toContain('5–10')
-      expect(text.toLowerCase()).not.toContain('academy')
-      // Live-billing wording replaced the Early Access / upcoming-checkout copy.
-      expect(paidPlans).toMatch(language === 'ar' ? /أصبح الدفع للباقات المدفوعة متاحاً/ : /Paid checkout is available/)
-      expect(paidPlans).toMatch(language === 'ar' ? /عند الدفع/ : /billed at checkout/)
-      expect(paidPlans).toMatch(language === 'ar' ? /JSON/ : /JSON export\/import/)
-      expect(included).toContain('Pro')
-      expect(included).toMatch(language === 'ar' ? /لا تشمل المزامنة السحابية أو روابط المشاركة/ : /not Cloud Sync or Share Links/)
-      expect(sectionText(refund, 'cancellation')).toMatch(
-        language === 'ar' ? /حتى نهاية الفترة المدفوعة الحالية/ : /until the end of the current paid period/,
-      )
-      for (const stale of [
-        'early access',
-        'no payments are currently collected',
-        'when paid checkout opens',
-        'upcoming paid',
-        'الدخول المبكر',
-        'لا يتم تحصيل',
-        'عند فتح الدفع',
-        'الباقات الرقمية المدفوعة القادمة',
-      ]) {
-        expect(text.toLowerCase(), `${language} refund still says "${stale}"`).not.toContain(stale.toLowerCase())
-      }
-      expect(refund.sections.find((section) => section.id === 'request-a-refund')?.refundContact).toBe(true)
-      expect(LEGAL_DOCUMENTS[language].terms.sections.find((section) => section.id === 'refund-policy')?.refundLink).toBe(true)
     }
   })
 
@@ -384,7 +333,6 @@ describe('bilingual legal content', () => {
     expect(liability).toContain('one hundred United States dollars')
     expect(liability).toContain('indemnify')
     expect(sectionText(terms, 'changes-and-contact')).toContain('Last updated')
-    expect(sectionText(terms, 'refund-policy')).toContain('billing, cancellations and refunds')
 
     // Arabic mirrors the same key product promises.
     expect(sectionText(privacyAr, 'information-we-collect')).toContain('بيانات الشراء والفوترة')

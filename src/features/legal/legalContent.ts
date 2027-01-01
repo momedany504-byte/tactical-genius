@@ -12,7 +12,7 @@
 
 import { FREE_PLAN, PRICING } from '@/config/pricing'
 
-export type LegalDocumentId = 'privacy' | 'terms' | 'refund'
+export type LegalDocumentId = 'privacy' | 'terms'
 export type LegalLanguage = 'en' | 'ar'
 
 export interface LegalSection {
@@ -25,10 +25,6 @@ export interface LegalSection {
   closing?: readonly string[]
   /** Render the current contact channels from the central config below the copy. */
   contact?: boolean
-  /** Render the standalone Refund Policy cross-link. */
-  refundLink?: boolean
-  /** Render the official support email, or a visible pre-launch placeholder when it is not configured. */
-  refundContact?: boolean
 }
 
 export interface LegalDocument {
@@ -346,12 +342,6 @@ const termsEnglish: LegalDocument = {
         'If any provision is invalid or unenforceable, the rest remain in full force. Questions about these Terms can go through the channels below.',
       ],
     },
-    {
-      id: 'refund-policy',
-      title: 'Refund & Cancellation Policy',
-      refundLink: true,
-      paragraphs: ['Paid plans, billing, cancellations and refunds are covered by our standalone Refund & Cancellation Policy.'],
-    },
   ],
 }
 
@@ -467,130 +457,10 @@ const termsArabic: LegalDocument = {
         'إذا كان أي حكم باطلاً أو غير قابل للتنفيذ، ظلت الأحكام المتبقية سارية. ويمكن إرسال الأسئلة عن هذه الشروط عبر قنوات التواصل أدناه.',
       ],
     },
-    {
-      id: 'refund-policy',
-      title: 'سياسة الاسترجاع والإلغاء',
-      refundLink: true,
-      paragraphs: ['تخضع الباقات المدفوعة والفوترة والإلغاء والاسترداد لسياسة الاسترجاع والإلغاء المستقلة، ويمكنك قراءة التفاصيل عبر الرابط أدناه.'],
-    },
-  ],
-}
-
-const refundEnglish: LegalDocument = {
-  id: 'refund',
-  title: 'Refund & Cancellation Policy',
-  summary: 'How paid plans, billing, cancellations and refunds work.',
-  lastUpdated: LEGAL_LAST_UPDATED,
-  lastUpdatedLabel: 'December 2026',
-  // Early Access → live billing: the former status and upcoming-plan sections
-  // now describe paid checkout as available.
-  sections: [
-    {
-      id: 'paid-plans',
-      title: 'Paid Plans and Billing',
-      paragraphs: [
-        `Paid checkout is available. Purchases are billed at checkout. The Free/Guest workspace remains free and local-first, with ${FREE_PLAN.lifetimeAnalyses} lifetime deep AI analyses and JSON export/import.`,
-        `The paid plans are the one-time ${PRICING.pack.name} Pack (${PRICING.pack.priceLabel} — ${PRICING.pack.analyses} AI analysis credits) and the monthly Pro subscription (${PRICING.pro.priceLabel}/month — ${PRICING.pro.analyses} AI analyses per month). The prices and limits shown on the pricing page at checkout apply.`,
-      ],
-    },
-    {
-      id: 'what-your-plan-includes',
-      title: 'What Your Plan Includes',
-      paragraphs: [
-        `The one-time ${PRICING.pack.name} Pack unlocks Pro output tools but not Cloud Sync or Share Links. Pro adds Cloud Sync across devices, read-only Share Links and all Pro output and AI features. Cloud Sync is available only on the Pro subscription (and owner/admin access).`,
-      ],
-    },
-    {
-      id: 'failed-analyses-protection',
-      title: 'Failed Analyses Protection',
-      paragraphs: [
-        'Failed, timed-out or interrupted deep analyses never deduct from your allowance or reduce the deep analyses available to you.',
-      ],
-    },
-    {
-      id: 'cancellation',
-      title: 'Cancellation (Pro Monthly)',
-      paragraphs: [
-        'You may cancel Pro at any time before renewal. Cancellation stops future renewals immediately and keeps your access active until the end of the current paid period.',
-      ],
-    },
-    {
-      id: 'refund-eligibility',
-      title: 'Refund Eligibility',
-      paragraphs: [
-        'You may request a full refund within 14 days of purchase if the plan or pack has not been meaningfully used (no or minimal deep analyses consumed), or for duplicate charges or unresolved technical faults that prevent access.',
-        'Once digital analysis credits have been substantially consumed, purchases are generally non-refundable. This does not limit any mandatory consumer rights under applicable law.',
-      ],
-    },
-    {
-      id: 'request-a-refund',
-      title: 'How to Request a Refund & Timing',
-      refundContact: true,
-      paragraphs: [
-        'To request a refund, contact support with your account email and purchase details. Approved refunds are returned to the original payment method, typically within 5–10 business days depending on your card issuer or bank.',
-      ],
-    },
-  ],
-}
-
-const refundArabic: LegalDocument = {
-  id: 'refund',
-  title: 'سياسة الاسترجاع والإلغاء',
-  summary: 'كيف تعمل الباقات المدفوعة والفوترة والإلغاء والاسترداد.',
-  lastUpdated: LEGAL_LAST_UPDATED,
-  lastUpdatedLabel: 'ديسمبر 2026',
-  // Early Access → live billing: the old status/upcoming-plan sections now
-  // describe paid checkout as available.
-  sections: [
-    {
-      id: 'paid-plans',
-      title: 'الباقات المدفوعة والفوترة',
-      paragraphs: [
-        `أصبح الدفع للباقات المدفوعة متاحاً الآن، وتُحصّل قيمة المشتريات عند الدفع. وتبقى مساحة العمل المجانية/للضيف مجانية ومحلية أولاً، مع ${FREE_PLAN.lifetimeAnalyses} تحليلات ذكاء اصطناعي عميقة على مدى الاستخدام وتصدير/استيراد JSON.`,
-        `الباقات المدفوعة هي باقة الدفع حسب الاستخدام لمرة واحدة (${PRICING.pack.priceLabel} — ${PRICING.pack.analyses} رصيد تحليل بالذكاء الاصطناعي) واشتراك Pro الشهري (${PRICING.pro.priceLabel}/شهر — ${PRICING.pro.analyses} تحليل ذكاء اصطناعي شهرياً). تسري الأسعار والحدود المعروضة في صفحة الأسعار عند الدفع.`,
-      ],
-    },
-    {
-      id: 'what-your-plan-includes',
-      title: 'ما تتضمنه باقتك',
-      paragraphs: [
-        `تفتح باقة الدفع حسب الاستخدام لمرة واحدة أدوات مخرجات Pro، لكنها لا تشمل المزامنة السحابية أو روابط المشاركة. ويضيف Pro المزامنة السحابية عبر الأجهزة وروابط المشاركة للقراءة فقط وجميع مخرجات Pro ومزايا الذكاء الاصطناعي. والمزامنة السحابية متاحة فقط في اشتراك Pro (ولأصحاب صلاحية المالك/المسؤول).`,
-      ],
-    },
-    {
-      id: 'failed-analyses-protection',
-      title: 'حماية التحليلات الفاشلة',
-      paragraphs: [
-        'التحليلات العميقة التي تفشل أو تنتهي مهلتها أو تُقاطع لا تُخصم أبداً من رصيدك أو تقلل التحليلات المتاحة لك.',
-      ],
-    },
-    {
-      id: 'cancellation',
-      title: 'الإلغاء (اشتراك Pro الشهري)',
-      paragraphs: [
-        'يمكنك إلغاء Pro في أي وقت قبل التجديد. يوقف الإلغاء التجديدات المستقبلية فوراً ويُبقي وصولك نشطاً حتى نهاية الفترة المدفوعة الحالية.',
-      ],
-    },
-    {
-      id: 'refund-eligibility',
-      title: 'أهلية الاسترداد',
-      paragraphs: [
-        'يمكنك طلب استرداد كامل خلال 14 يوماً من الشراء إذا لم تُستخدم الباقة أو الرصيد استخداماً جوهرياً (لم يُستهلك أي تحليل أو استُهلك الحد الأدنى)، أو في حال الخصم المكرر أو الأعطال التقنية غير المحلولة التي تمنع الوصول.',
-        'بعد استهلاك أرصدة التحليلات الرقمية بشكل جوهري، تصبح المشتريات غير قابلة للاسترداد عموماً. لا يحد ذلك من أي حقوق استهلاكية إلزامية بموجب القانون المعمول به.',
-      ],
-    },
-    {
-      id: 'request-a-refund',
-      title: 'كيفية طلب الاسترداد والتوقيت',
-      refundContact: true,
-      paragraphs: [
-        'لمعرفة كيفية طلب الاسترداد: تواصل مع الدعم مع بريد حسابك وتفاصيل الشراء. تُعاد المبالغ المستردة المعتمدة إلى وسيلة الدفع الأصلية، عادةً خلال 5–10 أيام عمل حسب جهة إصدار البطاقة أو البنك.',
-      ],
-    },
   ],
 }
 
 export const LEGAL_DOCUMENTS: Record<LegalLanguage, Record<LegalDocumentId, LegalDocument>> = {
-  en: { privacy: privacyEnglish, terms: termsEnglish, refund: refundEnglish },
-  ar: { privacy: privacyArabic, terms: termsArabic, refund: refundArabic },
+  en: { privacy: privacyEnglish, terms: termsEnglish },
+  ar: { privacy: privacyArabic, terms: termsArabic },
 }

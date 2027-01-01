@@ -863,7 +863,7 @@ Object.assign(messages, {
 })
 
 
-// Batch 1: local-first launch, admin-only sync, Early Access, Refund Policy,
+// Batch 1: local-first launch, admin-only sync, Early Access,
 // Club Brand Kit, Set-Piece Playbook, tactical layers and Local Engineering Analysis.
 Object.assign(messages, {
   "Saved on this device": "محفوظ تلقائياً على جهازك",
@@ -956,9 +956,6 @@ Object.assign(messages, {
   "Pro layer: drag from the player or anchor toward the direction and range of the blocked passing lane. Adjust angle, direction and range in the inspector.": "طبقة Pro: اسحب من اللاعب أو نقطة الارتكاز باتجاه ومدى مسار التمرير المحجوب. عدّل الزاوية والاتجاه والمدى من لوحة الخصائص.",
   "This workspace has reached the tactical layer limit. Delete a layer before adding another.": "وصلت مساحة العمل إلى حد الطبقات التكتيكية. احذف طبقة قبل إضافة أخرى.",
   "Add a valid Press Zone polygon with at least three corners, or drag a Cover Shadow from its anchor.": "أضف منطقة ضغط صالحة من ثلاثة أركان على الأقل، أو اسحب ظل تغطية من نقطة ارتكازه.",
-  "Refund Policy": "سياسة الاسترجاع والإلغاء",
-  "Read the Refund & Cancellation Policy": "اقرأ سياسة الاسترجاع والإلغاء",
-  "Refund requests:": "طلبات الاسترداد:",
   "[Support email placeholder — add the official support email before launch]": "[مكان بريد الدعم — يُضاف بريد الدعم الرسمي قبل الإطلاق]",
   "Turn your tactical idea into a living 3D plan. Build it, rehearse it frame by frame, and share it from one coaching workspace.": "حوّل فكرتك التكتيكية إلى خطة حيّة ثلاثية الأبعاد. ابنِها وتدرّب عليها إطاراً بإطار وشاركها من مساحة عمل واحدة.",
   "Export a 30-second video of the simulation or a clean pitch image to share with your squad.": "صدّر فيديو مدته 30 ثانية للمحاكاة أو صورة نظيفة للملعب لمشاركتها مع فريقك.",

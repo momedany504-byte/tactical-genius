@@ -33,7 +33,7 @@ describe('local-first root routing', () => {
     expect(resolveRootDeepLink('?invite=')).toBeNull()
   })
 
-  it('recognises the three standalone legal routes', () => {
+  it('recognises the two standalone legal routes', () => {
     expect(isLegalPath('/privacy')).toBe(true)
     expect(isLegalPath('/terms')).toBe(true)
     expect(isLegalPath('/privacy/')).toBe(false)
