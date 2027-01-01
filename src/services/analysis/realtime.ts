@@ -9,6 +9,16 @@ import { analysisEndpoint } from './client'
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
+/** Thrown when a job-status poll fails with a permanent (4xx) HTTP status. */
+export class AnalysisPollError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+    this.name = 'AnalysisPollError'
+  }
+}
+
 /** Validates the transport shape only; the completed result is schema-validated separately. */
 export function parseAnalysisQueueRow(value: unknown): AnalysisQueueRow | null {
   if (!isRecord(value)) return null
@@ -57,7 +67,7 @@ export async function fetchAnalysisJob(jobId: string, signal?: AbortSignal): Pro
       throw new Error('The analysis status could not be read.')
     }
     if (response.status === 404) return null
-    if (!response.ok) throw new Error('The analysis status could not be read.')
+    if (!response.ok) throw new AnalysisPollError('The analysis status could not be read.', response.status)
     let body: unknown
     try { body = await response.json() } catch { return null }
     return isRecord(body) ? parseAnalysisQueueRow(body.row) : null
@@ -77,7 +87,7 @@ export async function fetchAnalysisJob(jobId: string, signal?: AbortSignal): Pro
     referrerPolicy: 'no-referrer',
     signal,
   })
-  if (!response.ok) throw new Error('The analysis status could not be read.')
+  if (!response.ok) throw new AnalysisPollError('The analysis status could not be read.', response.status)
   const body: unknown = await response.json()
   if (!Array.isArray(body)) return null
   return parseAnalysisQueueRow(body[0])
@@ -214,15 +224,27 @@ export function watchAnalysisJob(jobId: string, handlers: AnalysisJobWatchHandle
     if (disposed || inFlight) return
     const controller = new AbortController()
     inFlight = controller
+    let permanent = false
     try {
       const row = await fetchAnalysisJob(jobId, controller.signal)
       if (!disposed && inFlight === controller) handleRow(row)
-    } catch {
-      if (!disposed && !controller.signal.aborted) handlers.onPollError?.()
+    } catch (error) {
+      if (!disposed && !controller.signal.aborted) {
+        // A 4xx (e.g. invalid_request from a stripped/malformed query) is
+        // permanent: stop polling and surface it instead of spinning forever.
+        if (error instanceof AnalysisPollError) {
+          permanent = error.status >= 400 && error.status < 500
+          if (permanent) handlers.onError?.(error.message)
+          else handlers.onPollError?.()
+        } else {
+          handlers.onPollError?.()
+        }
+      }
     } finally {
       if (inFlight === controller) inFlight = null
-      scheduleNextPoll()
+      if (!permanent) scheduleNextPoll()
     }
+    if (permanent) stop()
   }
 
   if (readCloudSession()?.access_token) {

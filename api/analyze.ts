@@ -29,7 +29,13 @@ export default async function analyze(request: IncomingMessage, response: Server
   const body = hasBody ? Readable.toWeb(request) as ReadableStream<Uint8Array> : undefined
   let url = 'https://vercel.invalid/api/analyze'
   try {
-    url = new URL('/api/analyze', requestOrigin(request)).toString()
+    // Preserve the original request query string (?usage=1, ?job_id=...) so the
+    // analysis handler can distinguish quota reads from job polls. Without it,
+    // both GET ?usage=1 and GET ?job_id= fall into the invalid_request branch.
+    const requestUrl = request.url ?? ''
+    const queryIndex = requestUrl.indexOf('?')
+    const path = queryIndex >= 0 ? `/api/analyze${requestUrl.slice(queryIndex)}` : '/api/analyze'
+    url = new URL(path, requestOrigin(request)).toString()
   } catch {
     /* Keep the placeholder URL when the request origin cannot be parsed. */
   }

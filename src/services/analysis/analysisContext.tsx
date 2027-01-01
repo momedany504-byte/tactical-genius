@@ -76,6 +76,15 @@ export function AnalysisProvider({ children }: AnalysisProviderProps) {
           onFailed()
         }
       },
+      // A permanent poll error (4xx, e.g. invalid_request) stops the watch and
+      // surfaces the failure instead of spinning forever on "in progress".
+      onError: () => {
+        if (settled) return
+        settled = true
+        stopWatchRef.current = null
+        clearJob()
+        onFailed()
+      },
     })
     stopWatchRef.current = stop
   }, [])

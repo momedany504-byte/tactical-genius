@@ -57,6 +57,14 @@ function incomingJsonRequest(body: unknown, headers: Record<string, string>): In
   return request
 }
 
+function incomingGetRequest(url: string, headers: Record<string, string> = {}): IncomingMessage {
+  const request = Readable.from([]) as unknown as IncomingMessage & Readable
+  request.method = 'GET'
+  request.url = url
+  request.headers = headers
+  return request
+}
+
 function samplePayload(): Record<string, unknown> {
   return {
     schemaVersion: 1,
@@ -271,5 +279,56 @@ describe('Vercel function adapters', () => {
     await expect(tasks[0]).resolves.toEqual({ processed: 1, job_id: 'job-1', status: 'completed', provider_used: 'gemini' })
     const update = backend.calls.find((call) => call.method === 'PATCH' && call.url === `${BASE}/rest/v1/analysis_queue?id=eq.job-1`)
     expect(update?.body).toMatchObject({ status: 'completed', provider_used: 'gemini' })
+  })
+
+  it('/api/analyze GET ?usage=1 returns the guest quota mirror (query string preserved)', async () => {
+    stubServerEnv()
+    const backend = createBackend()
+    vi.stubGlobal('fetch', backend.fetcher)
+    const { response, result } = createServerResponse()
+
+    await analyze(incomingGetRequest('/api/analyze?usage=1', { origin: APP_ORIGIN }), response)
+
+    const captured = await result
+    expect(captured.statusCode).toBe(200)
+    expect(JSON.parse(captured.body.toString('utf8'))).toMatchObject({
+      remaining_guest: 3,
+      remaining_today: 3,
+      limit: 3,
+      isAdmin: false,
+    })
+  })
+
+  it('/api/analyze GET ?job_id= with a malformed id still returns 400 invalid_request', async () => {
+    stubServerEnv()
+    const backend = createBackend()
+    vi.stubGlobal('fetch', backend.fetcher)
+    const { response, result } = createServerResponse()
+
+    await analyze(incomingGetRequest('/api/analyze?job_id=not-a-uuid', { origin: APP_ORIGIN }), response)
+
+    const captured = await result
+    expect(captured.statusCode).toBe(400)
+    expect(JSON.parse(captured.body.toString('utf8'))).toEqual({ error: 'invalid_request' })
+  })
+
+  it('/api/analyze GET ?job_id= with a valid uuid gets past the invalid_request check', async () => {
+    stubServerEnv()
+    const backend = createBackend()
+    vi.stubGlobal('fetch', backend.fetcher)
+    const { response, result } = createServerResponse()
+
+    await analyze(
+      incomingGetRequest(
+        '/api/analyze?job_id=11111111-1111-4111-8111-111111111111',
+        { origin: APP_ORIGIN },
+      ),
+      response,
+    )
+
+    const captured = await result
+    // No guest cookie is set, so this is unauthorized *after* the UUID validation
+    // passes — it must never be 400 invalid_request from a dropped query string.
+    expect(captured.statusCode).not.toBe(400)
   })
 })
