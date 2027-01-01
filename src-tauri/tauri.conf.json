@@ -1,7 +1,7 @@
 {
     "$schema":  "https://schemas.tauri.dev/config/2",
     "productName":  "Tactical Genius",
-    "version":  "1.0.7",
+    "version":  "1.0.8",
     "identifier":  "app.tacticalgenius.studio",
     "build":  {
                   "frontendDist":  "../dist",
