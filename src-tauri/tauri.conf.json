@@ -1,7 +1,7 @@
 {
     "$schema":  "https://schemas.tauri.dev/config/2",
     "productName":  "Tactical Genius",
-    "version":  "1.0.11",
+    "version": "1.0.12",
     "identifier":  "app.tacticalgenius.studio",
     "build":  {
                   "frontendDist":  "../dist",
@@ -11,7 +11,7 @@
               },
     "app":  {
                 "security":  {
-                                 "csp":  "default-src \u0027self\u0027; base-uri \u0027self\u0027; object-src \u0027none\u0027; frame-ancestors \u0027none\u0027; form-action \u0027self\u0027; script-src \u0027self\u0027; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; img-src \u0027self\u0027 data: blob: https:; font-src \u0027self\u0027 data:; connect-src \u0027self\u0027 https: wss:; worker-src \u0027self\u0027 blob:"
+                                 "csp":  "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; worker-src 'self' blob:"
                              },
                 "windows":  [
                                 {
