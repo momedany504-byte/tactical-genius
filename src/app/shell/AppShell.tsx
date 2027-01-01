@@ -1,3 +1,4 @@
+import { UpdateBanner } from '@/components/layout/UpdateBanner'
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
@@ -103,6 +104,7 @@ export function AppShell() {
         <Topbar onOpenNav={openMobileNav} navOpen={mobileOpen} />
         <LocalSaveWarning />
 
+        <UpdateBanner />
         <main
           id="main-content"
           ref={mainRef}
