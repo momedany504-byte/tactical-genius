@@ -32,6 +32,9 @@ function formatDate(value: string | null | undefined, language: 'en' | 'ar'): st
 export function AdminGiftPage() {
   const { language, t } = useLanguage()
   const { notify } = useToast()
+  /** Controlled input value — only becomes the authenticated secret on submit. */
+  const [draftSecret, setDraftSecret] = useState('')
+  /** Authenticated secret persisted in sessionStorage. */
   const [secret, setSecret] = useState('')
   const [authenticated, setAuthenticated] = useState(false)
   const [codes, setCodes] = useState<Array<{
@@ -52,7 +55,10 @@ export function AdminGiftPage() {
 
   useEffect(() => {
     const stored = typeof window !== 'undefined' ? window.sessionStorage.getItem(ADMIN_SECRET_STORAGE_KEY) : null
-    if (stored) setSecret(stored)
+    if (stored) {
+      setSecret(stored)
+      setDraftSecret(stored)
+    }
   }, [])
 
   useDocumentTitle(t('Admin — Gift Codes'))
@@ -67,6 +73,7 @@ export function AdminGiftPage() {
       if (res.status === 401) {
         setAuthenticated(false)
         setSecret('')
+        setDraftSecret('')
         try { window.sessionStorage.removeItem(ADMIN_SECRET_STORAGE_KEY) } catch { /* ignore */ }
         notify({ message: t('Session expired. Please sign in again.'), tone: 'error' })
         return
@@ -94,8 +101,9 @@ export function AdminGiftPage() {
     }
   }, [secret, fetchCodes])
 
-  const handleAuthenticate = async () => {
-    const next = secret.trim()
+  const handleAuthenticate = async (event?: React.FormEvent) => {
+    if (event) event.preventDefault()
+    const next = draftSecret.trim()
     if (!next) return
     try {
       const res = await fetch('/api/admin-gift-codes', {
@@ -110,6 +118,7 @@ export function AdminGiftPage() {
         notify({ message: t('Admin access is not configured on this server.'), tone: 'error' })
         return
       }
+      setSecret(next)
       setAuthenticated(true)
       try { window.sessionStorage.setItem(ADMIN_SECRET_STORAGE_KEY, next) } catch { /* ignore */ }
       void fetchCodes()
@@ -120,6 +129,7 @@ export function AdminGiftPage() {
 
   const handleLogout = () => {
     setSecret('')
+    setDraftSecret('')
     setAuthenticated(false)
     setCodes([])
     try { window.sessionStorage.removeItem(ADMIN_SECRET_STORAGE_KEY) } catch { /* ignore */ }
@@ -145,6 +155,7 @@ export function AdminGiftPage() {
       if (res.status === 401) {
         setAuthenticated(false)
         setSecret('')
+        setDraftSecret('')
         try { window.sessionStorage.removeItem(ADMIN_SECRET_STORAGE_KEY) } catch { /* ignore */ }
         notify({ message: t('Session expired. Please sign in again.'), tone: 'error' })
         return
@@ -182,6 +193,7 @@ export function AdminGiftPage() {
       if (res.status === 401) {
         setAuthenticated(false)
         setSecret('')
+        setDraftSecret('')
         try { window.sessionStorage.removeItem(ADMIN_SECRET_STORAGE_KEY) } catch { /* ignore */ }
         notify({ message: t('Session expired. Please sign in again.'), tone: 'error' })
         return
@@ -222,26 +234,25 @@ export function AdminGiftPage() {
           description={t('Enter the admin secret to manage gift codes. The secret is kept only in this browser session.')}
         />
         <Card className="p-5 sm:p-6">
-          <div className="space-y-4">
+          <form onSubmit={handleAuthenticate} className="space-y-4">
             <label className="flex flex-col gap-1.5 text-[12px] font-medium text-ink-muted">
               {t('Admin secret')}
             </label>
             <input
               type="password"
-              value={secret}
-              onChange={(event) => setSecret(event.target.value)}
+              value={draftSecret}
+              onChange={(event) => setDraftSecret(event.target.value)}
               placeholder={t('Enter admin secret')}
               className="h-10 rounded-lg border border-line bg-canvas/70 px-3 text-[13px] text-ink"
-              onKeyDown={(event) => { if (event.key === 'Enter') handleAuthenticate() }}
             />
             <Button
-              disabled={!secret.trim()}
-              onClick={handleAuthenticate}
+              type="submit"
+              disabled={!draftSecret.trim()}
               className="w-full"
             >
               {t('Sign in')}
             </Button>
-          </div>
+          </form>
         </Card>
       </div>
     )
