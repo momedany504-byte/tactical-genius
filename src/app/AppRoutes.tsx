@@ -20,6 +20,7 @@ import { SettingsPage } from '@/features/settings/SettingsPage'
 import { VideoTelestratorPage } from '@/features/telestrator/VideoTelestratorPage'
 import { SharedBoardPage } from '@/features/share/SharedBoardPage'
 import { MatchweekHubPage } from '@/features/matchweek/MatchweekHubPage'
+import { AdminGiftPage } from '@/features/admin/AdminGiftPage'
 
 /**
  * Implemented product modules render inside the shared application shell;
@@ -37,6 +38,8 @@ export function AppRoutes() {
       {/* Standalone legal pages: reachable logged out, outside the workspace shell and the landing gate. */}
       <Route path="privacy" element={<LegalPage document="privacy" />} />
       <Route path="terms" element={<LegalPage document="terms" />} />
+      {/* Admin gift-code management: protected by ADMIN_GIFT_SECRET, outside the workspace shell. */}
+      <Route path="admin/gift" element={<AdminGiftPage />} />
       {/* The platform is free: the retired pricing page and email-gift activation flow
           no longer exist. Old links redirect home instead of crashing. */}
       <Route path="pricing" element={<Navigate to="/" replace />} />

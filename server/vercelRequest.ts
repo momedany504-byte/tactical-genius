@@ -18,6 +18,7 @@ const FORWARDED_HEADERS = new Set([
   'authorization',
   'content-type',
   'origin',
+  'x-admin-secret',
   'x-asset-kind',
   'x-file-name',
   'x-forwarded-for',

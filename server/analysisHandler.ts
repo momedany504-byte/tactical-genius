@@ -273,10 +273,11 @@ async function verifyVipToken(
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   if (!baseUrl || !serviceKey || !token) return false
   const hashed = createHash('sha256').update(token).digest('hex')
+  const nowIso = new Date().toISOString()
   let response: Response
   try {
     response = await fetcher(
-      `${baseUrl}/rest/v1/gift_codes?select=id&redeemed_token_hash=eq.${encodeURIComponent(hashed)}&used_at=not.is.null&limit=1`,
+      `${baseUrl}/rest/v1/gift_codes?select=id&redeemed_token_hash=eq.${encodeURIComponent(hashed)}&used_at=not.is.null&revoked_at=is.null&or=(expires_at.is.null,expires_at.gt.${encodeURIComponent(nowIso)})&limit=1`,
       { headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` }, cache: 'no-store' },
     )
   } catch {
