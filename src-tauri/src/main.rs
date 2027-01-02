@@ -6,7 +6,8 @@ fn main() {
       // The bundled Vite dist is served by Tauri's asset protocol.
       // Cloud features (Share Links, QR, AI Analysis, Gift Redemption) call
       // the live server when online and degrade gracefully offline.
-      let _ = app;
+      let window = app.get_window("main").expect("main window not found");
+      let _ = window.open_devtools();
       Ok(())
     })
     .run(tauri::generate_context!())
