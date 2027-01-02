@@ -155,6 +155,66 @@
       </div>
     </div>
     <div id="root"></div>
+
+    <!-- Inline startup error reporter: runs independently of the Vite bundle
+         so WebView2 errors are visible even if main.tsx fails to load. -->
+    <script>
+    (function () {
+      var splash = document.getElementById('app-splash');
+      var root = document.getElementById('root');
+      var moduleStatus = 'pending';
+      var moduleError = null;
+
+      function showError(msg) {
+        if (!root) return;
+        if (splash) {
+          splash.classList.add('is-leaving');
+          setTimeout(function () {
+            if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+          }, 400);
+        }
+        root.innerHTML = '';
+        var el = document.createElement('div');
+        el.style.cssText =
+          'padding:24px;max-width:420px;margin:0 auto;color:#ffb3b3;background:#0b1411;border:1px solid #334038;font-family:system-ui,sans-serif;font-size:13px;line-height:1.5;white-space:pre-wrap;text-align:left';
+        el.textContent = 'Tactical Genius failed to start\n\n' + msg;
+        root.appendChild(el);
+      }
+
+      window.addEventListener('error', function (event) {
+        moduleError = event.message || String(event.error || 'Unknown error');
+        showError(moduleError);
+      });
+
+      window.addEventListener('unhandledrejection', function (event) {
+        moduleError = String(event.reason || 'Unknown rejection');
+        showError(moduleError);
+      });
+
+      var moduleScript = document.querySelector('script[type="module"][src]');
+      if (moduleScript) {
+        moduleScript.addEventListener('load', function () { moduleStatus = 'loaded'; });
+        moduleScript.addEventListener('error', function () {
+          moduleStatus = 'error';
+          moduleError = 'Module script failed to load';
+          showError(moduleError);
+        });
+      }
+
+      setTimeout(function () {
+        var stillVisible = splash && splash.parentNode &&
+          splash.style.visibility !== 'hidden' && splash.style.opacity !== '0';
+        if (!stillVisible) return;
+        var msg = 'Tactical Genius is stuck on the splash screen.\n\n';
+        msg += 'URL: ' + window.location.href + '\n';
+        msg += 'Module status: ' + moduleStatus + '\n';
+        if (moduleError) msg += 'Error: ' + moduleError + '\n';
+        msg += '\nOpen DevTools Console for more details.';
+        showError(msg);
+      }, 6000);
+    })();
+    </script>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
