@@ -39,7 +39,7 @@ export function AppRoutes() {
       <Route path="privacy" element={<LegalPage document="privacy" />} />
       <Route path="terms" element={<LegalPage document="terms" />} />
       {/* Admin gift-code management: protected by ADMIN_GIFT_SECRET, outside the workspace shell. */}
-      <Route path="admin/gift" element={<AdminGiftPage />} />
+      <Route path="/admin/gift" element={<AdminGiftPage />} />
       {/* The platform is free: the retired pricing page and email-gift activation flow
           no longer exist. Old links redirect home instead of crashing. */}
       <Route path="pricing" element={<Navigate to="/" replace />} />
