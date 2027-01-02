@@ -27,6 +27,18 @@ export interface ServiceWorkerContainerLike {
   addEventListener: (type: string, listener: EventListenerOrEventListenerObject) => void
 }
 
+/** True when running inside Tauri (desktop) or Capacitor (Android WebView). */
+function isTauriOrCapacitor(): boolean {
+  if (typeof window === 'undefined') return false
+  const ua = navigator.userAgent || ''
+  return (
+    '__TAURI_INTERNALS__' in window ||
+    '__TAURI__' in window ||
+    /;\s*wv\)/i.test(ua) ||
+    'Capacitor' in window
+  )
+}
+
 const DISPLAY_MODE_QUERY = '(display-mode: standalone), (display-mode: window-controls-overlay)'
 
 /** True when the current window was launched as an installed app or desktop app window. */
@@ -215,5 +227,38 @@ export function initializePwa(): void {
     trackEvent('pwa_installed')
   })
 
+  // Inside Tauri/WebView2 the Service Worker must never register: a stale SW
+  // from a previous build intercepts /assets/*.js requests and serves the
+  // index.html shell (HTML) instead of the JS bundle, causing
+  // "Unexpected token '<'" on startup. Unregister any SW left over from an
+  // earlier build and clear its caches so users stuck on the old shell recover.
+  if (isTauriOrCapacitor()) {
+    void unregisterServiceWorkerAndClearCaches()
+    return
+  }
+
   if (import.meta.env.PROD && 'serviceWorker' in navigator) void registerServiceWorker()
+}
+
+/** Unregisters the active Service Worker and drops all app caches. */
+async function unregisterServiceWorkerAndClearCaches(): Promise<void> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations()
+    for (const registration of registrations) {
+      await registration.unregister()
+    }
+  } catch {
+    /* Unregistration is best-effort; caches are cleared below regardless. */
+  }
+  try {
+    const cacheNames = await caches.keys()
+    await Promise.all(
+      cacheNames
+        .filter((name) => name.startsWith('tg-shell-') || name.startsWith('tg-static-'))
+        .map((name) => caches.delete(name)),
+    )
+  } catch {
+    /* Cache deletion is best-effort. */
+  }
 }
