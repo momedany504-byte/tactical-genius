@@ -17,6 +17,7 @@ interface NodeRequestWithBody extends IncomingMessage {
 const FORWARDED_HEADERS = new Set([
   'authorization',
   'content-type',
+  'cookie',
   'origin',
   'x-admin-secret',
   'x-asset-kind',

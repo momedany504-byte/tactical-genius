@@ -411,7 +411,25 @@ async function handleAnalysisRead(
       return json({ error: 'queue_unavailable' }, 502)
     }
     const row = rows[0]
-    if (!isRecord(row)) return json({ error: 'not_found' }, 404)
+    if (!isRecord(row)) {
+      // Distinguish between "row doesn't exist" and "row exists but ownership
+      // doesn't match" for debugging guest polling 404s.
+      let rowExists = false
+      try {
+        const existsRes = await fetcher(
+          `${baseUrl}/rest/v1/analysis_queue?select=id&id=eq.${encodeURIComponent(jobId)}&limit=1`,
+          { headers: serviceHeaders(serviceKey), cache: 'no-store' },
+        )
+        if (existsRes.ok) {
+          const existsBody = await existsRes.json()
+          rowExists = Array.isArray(existsBody) && existsBody.length > 0
+        }
+      } catch {
+        /* Best-effort diagnostic only. */
+      }
+      console.error(`[analyze] Job row not matched: job_id=${jobId}, userId=${userId ?? 'guest'}, ownership=${ownership}, rowExists=${rowExists}`)
+      return json({ error: 'not_found' }, 404)
+    }
     return json({ row })
   }
 
