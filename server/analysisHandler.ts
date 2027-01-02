@@ -427,7 +427,10 @@ async function handleAnalysisRead(
       } catch {
         /* Best-effort diagnostic only. */
       }
-      console.error(`[analyze] Job row not matched: job_id=${jobId}, userId=${userId ?? 'guest'}, ownership=${ownership}, rowExists=${rowExists}`)
+      const rowObj = typeof row === 'object' && row !== null ? row : null
+      const rowGuestHash = rowObj ? (rowObj as { guest_device_hash?: unknown }).guest_device_hash : undefined
+      const rowUserId = rowObj ? (rowObj as { user_id?: unknown }).user_id : undefined
+      console.error(`[analyze] Job row not matched: job_id=${jobId}, userId=${userId ?? 'guest'}, rowUserId=${rowUserId ?? 'none'}, ownership=${ownership}, rowGuestHash=${rowGuestHash ?? 'none'}, rowExists=${rowExists}`)
       return json({ error: 'not_found' }, 404)
     }
     return json({ row })

@@ -136,7 +136,6 @@ export async function toWebRequest(
 export async function sendWebResponse(response: ServerResponse, result: Response): Promise<void> {
   response.statusCode = result.status
   result.headers.forEach((value, name) => {
-    if (name.toLowerCase() === 'set-cookie') return
     response.setHeader(name, value)
   })
   response.end(Buffer.from(await result.arrayBuffer()))
