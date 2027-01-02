@@ -5,7 +5,7 @@ export const BRAND = {
   wordmarkBottom: 'GENIUS',
   tagline: 'AI-Powered Football Intelligence',
   platformLabel: 'Football Intelligence Platform',
-  version: '1.0.14',
+  version: '1.0.15',
 } as const
 
 export const APP_DOCUMENT_TITLE = `${BRAND.name} — ${BRAND.platformLabel}`
