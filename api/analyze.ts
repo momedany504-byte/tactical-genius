@@ -19,10 +19,14 @@ export default async function analyze(request: IncomingMessage, response: Server
   const headers = new Headers()
   const authorization = request.headers.authorization
   const contentLength = request.headers['content-length']
+  const cookie = request.headers.cookie
   const origin = request.headers.origin
+  const vipToken = request.headers['x-vip-token']
   if (typeof authorization === 'string') headers.set('authorization', authorization)
   if (typeof contentLength === 'string') headers.set('content-length', contentLength)
+  if (typeof cookie === 'string') headers.set('cookie', cookie)
   if (typeof origin === 'string') headers.set('origin', origin)
+  if (typeof vipToken === 'string') headers.set('x-vip-token', vipToken)
 
   const method = request.method ?? 'GET'
   const hasBody = method !== 'GET' && method !== 'HEAD'
