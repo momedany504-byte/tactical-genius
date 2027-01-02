@@ -8,22 +8,60 @@ import App from '@/app/App'
 import { initializeLocalization } from '@/services/localization'
 import { initializePwa } from '@/lib/pwa'
 
-/** The boot screen is removed as soon as React takes over, or on any boot failure. */
-const splash = document.getElementById('app-splash')
+/** The boot screen element, resolved lazily so it works even if the module
+ *  script evaluates before the DOM is fully parsed. */
+let splash: HTMLElement | null = document.getElementById('app-splash')
 let bootFailed = false
+let splashRemoved = false
 
-function removeSplash(): void {
-  if (!splash) return
-  splash.classList.add('is-leaving')
-  splash.addEventListener('transitionend', () => splash.remove(), { once: true })
-  window.setTimeout(() => splash.remove(), 400)
+/** Removes the splash screen with a cross-fade. Safe to call multiple times. */
+function tryRemoveSplash(): void {
+  if (splashRemoved) return
+  const el = splash || document.getElementById('app-splash')
+  if (!el) return
+  splash = el
+  splashRemoved = true
+  el.classList.add('is-leaving')
+  el.addEventListener('transitionend', () => el.remove(), { once: true })
+  window.setTimeout(() => el.remove(), 400)
+}
+
+/** Absolute fallback: always remove the splash after 5 seconds, even if React
+ *  never commits or requestAnimationFrame never fires (WebView2 edge case). */
+window.setTimeout(() => {
+  if (!splashRemoved) {
+    const el = document.getElementById('app-splash')
+    if (el) {
+      el.classList.add('is-leaving')
+      window.setTimeout(() => el.remove(), 400)
+    }
+    splashRemoved = true
+  }
+}, 5000)
+
+/** Poll for the splash element if it wasn't available at module load time. */
+if (!document.getElementById('app-splash')) {
+  const poll = setInterval(() => {
+    const el = document.getElementById('app-splash')
+    if (el) {
+      clearInterval(poll)
+      if (!splashRemoved) {
+        splash = el
+        el.classList.add('is-leaving')
+        el.addEventListener('transitionend', () => el.remove(), { once: true })
+        window.setTimeout(() => el.remove(), 400)
+        splashRemoved = true
+      }
+    }
+  }, 50)
+  window.setTimeout(() => clearInterval(poll), 5000)
 }
 
 /** Renders the exact startup error on screen so the app never hangs silently on the splash. */
 function showStartupError(message: string): void {
   if (bootFailed) return
   bootFailed = true
-  removeSplash()
+  tryRemoveSplash()
   const root = document.getElementById('root')
   if (!root) return
   root.replaceChildren()
@@ -59,14 +97,10 @@ try {
     </StrictMode>,
   )
 
-  // Remove the inline boot screen as soon as React has taken over. The short
+  // Remove the boot screen as soon as React has taken over. The short
   // cross-fade is purely cosmetic; it never delays or gates application render.
   requestAnimationFrame(() => {
-    if (!splash) return
-    const removeSplash = () => splash.remove()
-    splash.classList.add('is-leaving')
-    splash.addEventListener('transitionend', removeSplash, { once: true })
-    window.setTimeout(removeSplash, 400)
+    tryRemoveSplash()
   })
 } catch (error) {
   showStartupError(error instanceof Error ? error.message : String(error))
