@@ -633,26 +633,28 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
   let quotaIdentity: QuotaIdentity | null = null
   let quotaSource: 'pro' | 'pack' | null = null
 
+  // Always compute the guest device hash so it is stored on the queue row and
+  // can be used for polling, regardless of VIP status.
+  const ipHash = hashClientIp(requestClientIp(request))
+  let deviceHash: string
+  let setCookie: string | null = null
+  let guest = false
+  if (userId) {
+    deviceHash = hashUserQuotaKey(userId)
+  } else {
+    const secret = guestQuotaSecret(env)
+    if (!secret) return json({ error: 'analysis_not_configured' }, 503)
+    const existing = verifyGuestCookieValue(readCookieValue(request.headers.get('cookie'), GUEST_COOKIE_NAME), secret)
+    const token = existing ?? newGuestToken()
+    if (!existing) setCookie = guestCookieHeader(token, secret, isSecureDeployment(env, request.url))
+    deviceHash = hashGuestDeviceToken(token)
+    guest = true
+  }
+  quotaIdentity = { deviceHash, ipHash, guest, setCookie }
+
   if (vipValid) {
     priority = 0
   } else {
-    const ipHash = hashClientIp(requestClientIp(request))
-    let deviceHash: string
-    let setCookie: string | null = null
-    let guest = false
-    if (userId) {
-      deviceHash = hashUserQuotaKey(userId)
-    } else {
-      const secret = guestQuotaSecret(env)
-      if (!secret) return json({ error: 'analysis_not_configured' }, 503)
-      const existing = verifyGuestCookieValue(readCookieValue(request.headers.get('cookie'), GUEST_COOKIE_NAME), secret)
-      const token = existing ?? newGuestToken()
-      if (!existing) setCookie = guestCookieHeader(token, secret, isSecureDeployment(env, request.url))
-      deviceHash = hashGuestDeviceToken(token)
-      guest = true
-    }
-    quotaIdentity = { deviceHash, ipHash, guest, setCookie }
-    const responseHeaders = cookieHeaders(setCookie)
     const baseQuery = 'select=id'
     const device = encodeURIComponent(deviceHash)
     const completedQuery = `${baseQuery}&guest_device_hash=eq.${device}&status=eq.completed&limit=${GUEST_LIMIT + 1}`
@@ -675,7 +677,7 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
       ipWindowQuery: ipWindowQuery.slice(0, 200),
       burstQuery: burstQuery.slice(0, 200),
     })
-    return json({ error: 'queue_unavailable' }, 502, responseHeaders)
+    return json({ error: 'queue_unavailable' }, 502, cookieHeaders(setCookie))
   }
     const completed = results[0]!.length
     const active = results[1]!.length
@@ -683,14 +685,14 @@ export async function handleAnalysisRequest(request: Request, env: AnalysisEnvir
     const burst = guest ? results[3]!.length : 0
 
     if (completed >= GUEST_LIMIT) {
-      return json({ error: 'quota_reached', message: QUOTA_REACHED_MESSAGE[payload.language], limit: GUEST_LIMIT, remaining_guest: 0 }, 429, responseHeaders)
+      return json({ error: 'quota_reached', message: QUOTA_REACHED_MESSAGE[payload.language], limit: GUEST_LIMIT, remaining_guest: 0 }, 429, cookieHeaders(setCookie))
     }
-    if (active > 0) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409, responseHeaders)
+    if (active > 0) return json({ error: 'analysis_in_progress', message: ANALYSIS_IN_PROGRESS_MESSAGE[payload.language] }, 409, cookieHeaders(setCookie))
     if (guest && ipWindow >= GUEST_IP_WINDOW_LIMIT) {
-      return json({ error: 'guest_ip_limit_reached', message: GUEST_IP_LIMIT_MESSAGE[payload.language] }, 429, responseHeaders)
+      return json({ error: 'guest_ip_limit_reached', message: GUEST_IP_LIMIT_MESSAGE[payload.language] }, 429, cookieHeaders(setCookie))
     }
     if (guest && burst >= GUEST_IP_BURST_LIMIT) {
-      return json({ error: 'rate_limited', message: GUEST_BURST_MESSAGE[payload.language] }, 429, responseHeaders)
+      return json({ error: 'rate_limited', message: GUEST_BURST_MESSAGE[payload.language] }, 429, cookieHeaders(setCookie))
     }
     remainingGuest = Math.max(0, GUEST_LIMIT - (completed + 1))
   }
