@@ -199,7 +199,7 @@ describe('analysis queue realtime transport', () => {
     expect(new Headers(init.headers).get('accept')).toBe('application/json')
 
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })))
-    await expect(fetchAnalysisJobRow('missing')).resolves.toBeNull()
+    await expect(fetchAnalysisJobRow('missing')).rejects.toThrow(/Analysis job not found/)
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ not: 'row' })))
     await expect(fetchAnalysisJobRow('odd')).resolves.toBeNull()
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 500 })))

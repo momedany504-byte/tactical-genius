@@ -66,7 +66,7 @@ export async function fetchAnalysisJob(jobId: string, signal?: AbortSignal): Pro
     } catch {
       throw new Error('The analysis status could not be read.')
     }
-    if (response.status === 404) return null
+    if (response.status === 404) throw new AnalysisPollError('Analysis job not found.', 404)
     if (!response.ok) throw new AnalysisPollError('The analysis status could not be read.', response.status)
     let body: unknown
     try { body = await response.json() } catch { return null }
